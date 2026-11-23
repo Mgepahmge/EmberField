@@ -789,8 +789,63 @@ namespace emberfield::io {
                     if (!pc.is<picojson::object>()) {
                         fail("INVALID_TYPE", p + "/preconditioner", "必须为对象");
                     }
-                    literal(required(pc, "kind", p + "/preconditioner"), p + "/preconditioner/kind", "identity");
-                    object(pc, p + "/preconditioner", {"kind"});
+                    const auto pp = p + "/preconditioner";
+                    const auto kind = text(required(pc, "kind", pp), pp + "/kind");
+                    auto& opts = c.linearSolver_.preconditioner_;
+                    if (kind == "identity") {
+                        opts.kind_ = PreconditionerKind::Identity;
+                    }
+                    else if (kind == "diagonal") {
+                        opts.kind_ = PreconditionerKind::Diagonal;
+                    }
+                    else if (kind == "blockSor") {
+                        opts.kind_ = PreconditionerKind::BlockSor;
+                    }
+                    else if (kind == "blockSsor") {
+                        opts.kind_ = PreconditionerKind::BlockSsor;
+                    }
+                    else if (kind == "blockCholesky") {
+                        opts.kind_ = PreconditionerKind::BlockCholesky;
+                    }
+                    else {
+                        fail("UNSUPPORTED_CAPABILITY", pp + "/kind", "未知预条件子");
+                    }
+                    if (opts.kind_ == PreconditionerKind::Identity || opts.kind_ == PreconditionerKind::Diagonal) {
+                        object(pc, pp, {"kind"});
+                    }
+                    else {
+                        if (opts.kind_ == PreconditionerKind::BlockSor) {
+                            object(pc, pp,
+                                   {"kind", "blockSize", "omega", "localSweeps", "direction", "maxDeviceBytes"});
+                        }
+                        else if (opts.kind_ == PreconditionerKind::BlockSsor) {
+                            object(pc, pp, {"kind", "blockSize", "omega", "maxDeviceBytes"});
+                        }
+                        else {
+                            object(pc, pp, {"kind", "blockSize", "maxDeviceBytes"});
+                        }
+                        if (has(pc, "blockSize")) {
+                            opts.blockSize_ = positive(pc.get("blockSize"), pp + "/blockSize");
+                        }
+                        if (has(pc, "omega")) {
+                            opts.omega_ = number(pc.get("omega"), pp + "/omega");
+                        }
+                        if (has(pc, "localSweeps")) {
+                            opts.localSweeps_ = positive(pc.get("localSweeps"), pp + "/localSweeps");
+                        }
+                        if (has(pc, "maxDeviceBytes")) {
+                            opts.maxDeviceBytes_ = positive(pc.get("maxDeviceBytes"), pp + "/maxDeviceBytes");
+                        }
+                        if (has(pc, "direction")) {
+                            const auto direction = text(pc.get("direction"), pp + "/direction");
+                            if (direction == "backward") {
+                                opts.backward_ = true;
+                            }
+                            else if (direction != "forward") {
+                                fail("INVALID_VALUE", pp + "/direction", "未知扫描方向");
+                            }
+                        }
+                    }
                 }
                 if (has(v, "relativeTolerance")) {
                     c.linearSolver_.relativeTolerance_ = number(v.get("relativeTolerance"), p + "/relativeTolerance");

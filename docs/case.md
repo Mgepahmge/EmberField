@@ -25,10 +25,35 @@
 | initialState | 仅瞬态且必填，defaultTemperature必填；overrides默认空，每项id、region、temperature |
 | time | 仅瞬态且必填，start/end/step；end>start，step>0；method仅backwardEuler；maxSteps默认1000000 |
 | discretization | family仅lagrangeContinuous，order默认1且正，quadrature仅auto |
-| linearSolver | method默认bicgstab，也接受cg；预条件子仅identity；relativeTolerance默认1e-8，absoluteTolerance默认1e-12，maxIterations默认1000；initialGuess默认zero，瞬态可用previousStep |
+| linearSolver | method默认bicgstab，也接受cg；预条件子默认identity，可选diagonal/blockSor/blockSsor/blockCholesky；relativeTolerance默认1e-8，absoluteTolerance默认1e-12，maxIterations默认1000；initialGuess默认zero，瞬态可用previousStep |
 | output | format为vtu；默认temperature，可选梯度/热流、编码、监测、热量与资源预算，详见[结果输出](results.md)；CLI输出路径覆盖directory；overwrite默认false；瞬态schedule默认每步，includeInitial/includeFinal默认true |
 
 显式整数选项不接受`1.0`或`1e0`；布尔不接受0/1。常量字段写为`{"kind":"constant","value":300}`。瞬态体源与边界还可使用下述时间表；材料和初态保持常量。尚不支持张量、温度依赖和空间表达式。
+
+
+### 局部预条件子
+
+`linearSolver.preconditioner`省略时保持Identity。`kind`与字段严格按下表选择：
+
+| kind | 可选字段与默认值 | 条件 |
+|---|---|---|
+| identity | 无 | 保留已有行为 |
+| diagonal | 无 | 正有限对角与有限倒数 |
+| blockSor | blockSize=32、omega=1、localSweeps=1、direction="forward"、maxDeviceBytes=536870912 | direction可为backward；仅BiCGStab，固定单向扫描 |
+| blockSsor | blockSize=32、omega=1、maxDeviceBytes=536870912 | 完整矩阵精确数值对称、正对角；一次规范SSOR动作 |
+| blockCholesky | blockSize=32、maxDeviceBytes=536870912 | 完整数值对称，每个局部主子块正定 |
+
+块大小为1..128，末块可短；omega有限且严格在(0,2)，localSweeps为1..INT_MAX整数，预算正。未知或不适用字段拒绝；SSOR不接收direction/localSweeps。预算覆盖局部候选快照、布局、缓存与因子，不是整个进程显存硬上限。
+
+~~~json
+"linearSolver": {
+  "method": "cg",
+  "preconditioner": {"kind": "blockSsor", "blockSize": 16, "omega": 1},
+  "relativeTolerance": 1e-8
+}
+~~~
+
+CG的完整矩阵正定性仍由调用方保证；局部Cholesky成功不能认证全局正定。运行摘要、TUI与规范case.json回写保留所选动作。已有算例的默认方法、预条件子和容差不变。
 
 ### 时间表
 

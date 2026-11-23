@@ -225,3 +225,48 @@ auto report = solver.apply(rhs, x);
 
 正式`runCase`保留四参数重载；六参数重载增加RunObserver及RunControl借用指针，
 分别提供阶段/批/迭代事件和原子取消。空观察者仍用普通逐行输出；Finished在数值资源释放后通知。
+
+
+## 点与局部块预条件动作
+
+`DiagonalPreconditioner<T,I>`在GPU提取正对角并保存逆对角，执行z=D^-1 r。
+`BlockRelaxation<T,I>`通过`BlockRelaxationOptions<T>`选择ForwardSor、BackwardSor、Ssor或Cholesky。
+每个CUDA线程独立串行处理一个连续主子块，块间采用Jacobi式独立校正，不在同一内核读取其它块更新值。
+omega=1的SOR即局部GS，omega=1的SSOR即局部SGS。
+
+默认块大小32、最大128，支持C++显式连续分界blockOffsets_（此时blockSize_须保持默认32）。
+SOR从零进行固定localSweeps_次单向扫描。SSOR一次动作严格为
+`omega*(2-omega)*(D+omega*U)^-1*D*(D+omega*L)^-1*r`，必须localSweeps_=1。
+Cholesky也要求localSweeps_=1、omega_=1，存储各块稠密下三角因子。
+SSOR/Cholesky对规范化完整输入做精确数值对称校验，正对角/主元失败直接抛异常，不回退。
+单向SOR通常非对称，不能注入标准CG；库接口由调用者保证，算例层主动拒绝。
+
+```cpp
+emberfield::BlockRelaxationOptions<double> options;
+options.method_ = emberfield::LocalRelaxation::Ssor;
+options.blockSize_ = 16;
+auto pc = std::make_unique<emberfield::BlockRelaxation<double>>(options);
+emberfield::Cg<double> solver({}, std::move(pc));
+```
+
+`BlockRelaxationSmoother<T,I>(options,outerSweeps=1,damping=1)`保留x初值，逐外扫描计算完整残差并执行x+=damping*B*(rhs-A*x)。
+它与局部预条件动作共享一次独立规范快照，各自拥有可变工作区；外扫描次数与SOR局部扫描次数分别控制。
+可通过AMG现有SmootherFactory注入，工厂应每次返回独立实例；不能据此宣称整个AMG周期可用于CG。
+本轮未实现SORX残差融合、阶段工厂、IC/ILU或图分块。
+
+setup事务性替换状态；失败保留旧状态。apply支持输入输出别名、四种内存策略，保留输出地址，复用设备缓存。
+GPU提取块内CSR、对角检查、精确对称检查和分解；apply只下载单整数状态，不重新分配或下载矩阵。
+构建中的计数/状态仍需少量主机回传，调用同步；不等同于完全异步或全进程免分配。
+内部布局使用size_t，来源支持32/64位索引，CUB扫描项数显式限制n<INT_MAX。
+maxDeviceBytes_默认512MiB，仅限制候选局部状态，旧状态并存和库隐藏临时资源不属于硬限制。
+
+## 局部预条件基准
+
+构建示例后运行`./build/example/local-preconditioners 128 5 32 16`。
+参数依次是二维边长、正式重复数、局部块行数、水平耦合权重；每组另预热一次。
+系统为A=S*L*S，L为带Dirichlet边界的五点算子，S为确定性正对角缩放，使用已知解生成rhs。
+CSV逐次记录预条件构建、100次apply平均耗时、完整求解器setup与solve、迭代次数、独立真实残差和最大解误差。
+CG用于Identity/Diagonal/SSOR/Cholesky，BiCGStab用于单向SOR；不同外层算法的迭代次数不可直接比较。
+相同容差不代表相同解误差，输出同时验证相对残差<=1e-8与最大绝对解误差<1e-3。
+独立pc_setup_ms是额外的分项探测，solver_setup_ms已包含求解器拥有的预条件对象，不能重复相加。
+局部行顺序与块大小会影响质量和串行成本；较少迭代不保证较低总耗时。

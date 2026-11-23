@@ -4,6 +4,7 @@
 #include <NVTXProfiler.cuh>
 #include <Simulation/Case/Validation.cuh>
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <limits>
 #include <set>
@@ -298,6 +299,23 @@ namespace emberfield::problem {
         const auto& s = c.linearSolver_;
         if (s.method_ != LinearMethod::BiCgStab && s.method_ != LinearMethod::Cg) {
             v.error("UNSUPPORTED_CAPABILITY", "/linearSolver/method", "未知线性方法");
+        }
+        const auto& pc = s.preconditioner_;
+        const bool sor = pc.kind_ == PreconditionerKind::BlockSor;
+        const bool ssor = pc.kind_ == PreconditionerKind::BlockSsor;
+        const bool chol = pc.kind_ == PreconditionerKind::BlockCholesky;
+        const bool simple = pc.kind_ == PreconditionerKind::Identity || pc.kind_ == PreconditionerKind::Diagonal;
+        if (!simple && !sor && !ssor && !chol) {
+            v.error("UNSUPPORTED_CAPABILITY", "/linearSolver/preconditioner/kind", "未知预条件子");
+        }
+        if (!pc.blockSize_ || pc.blockSize_ > 128 || !pc.maxDeviceBytes_ || !pc.localSweeps_ ||
+            pc.localSweeps_ > INT_MAX || !std::isfinite(pc.omega_) || pc.omega_ <= 0 || pc.omega_ >= 2 ||
+            (!sor && (pc.backward_ || pc.localSweeps_ != 1)) || ((simple || chol) && pc.omega_ != 1) ||
+            (simple && (pc.blockSize_ != 32 || pc.maxDeviceBytes_ != 536870912))) {
+            v.error("INVALID_VALUE", "/linearSolver/preconditioner", "预条件参数非法或不适用于该动作");
+        }
+        if (s.method_ == LinearMethod::Cg && sor) {
+            v.error("INVALID_MODE", "/linearSolver/preconditioner", "单向SOR不满足CG的对称正定预条件契约");
         }
         if (!std::isfinite(s.relativeTolerance_) || !std::isfinite(s.absoluteTolerance_) || s.relativeTolerance_ < 0 ||
             s.absoluteTolerance_ < 0 || (s.relativeTolerance_ == 0 && s.absoluteTolerance_ == 0) || !s.maxIterations_) {

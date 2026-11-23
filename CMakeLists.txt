@@ -26,6 +26,7 @@ add_library(emberfield STATIC src/version.cu src/DataStructure/Storage/Memory.cu
     src/FEM/Element/EvaluationError.cu src/FEM/Element/Geometry.cu src/FEM/Element/Quadrature.cu src/FEM/Element/Integration.cu
     src/Simulation/Thermal/ElementOperations.cu src/Simulation/Case/Conditions.cu src/Simulation/Case/Preparation.cu src/Simulation/Thermal/GpuElementOperations.cu src/Simulation/Case/GpuPreparation.cu)
 target_sources(emberfield PRIVATE src/Numerics/LinearAlgebra/CsrChecks.cu src/Numerics/LinearAlgebra/SpmvPlan.cu)
+target_sources(emberfield PRIVATE src/Solver/Preconditioner/LocalBlockExecution.cu)
 add_library(EmberField::emberfield ALIAS emberfield)
 target_sources(emberfield PRIVATE src/Simulation/Case/ScalarField.cu)
 target_sources(emberfield PRIVATE src/Simulation/Case/Temporal.cu)
@@ -136,3 +137,5 @@ write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/EmberFieldConfigVe
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/EmberFieldConfig.cmake"
     "${CMAKE_CURRENT_BINARY_DIR}/EmberFieldConfigVersion.cmake"
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/EmberField)
+
+target_sources(emberfield PRIVATE src/Simulation/Case/Definition.cu)

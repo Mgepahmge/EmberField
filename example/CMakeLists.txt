@@ -40,3 +40,6 @@ if(BUILD_TESTING)
     add_test(NAME MatrixMarketIntegration
         COMMAND solve-matrix "${PROJECT_SOURCE_DIR}/test/IO/Matrix/poisson.mtx" amg)
 endif()
+
+add_executable(local-preconditioners Solver/local-preconditioners.cu)
+target_link_libraries(local-preconditioners PRIVATE EmberField::emberfield)

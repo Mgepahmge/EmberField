@@ -9,6 +9,8 @@
 #include <Simulation/Case/Temporal.cuh>
 #include <Solver/Iterative/BiCgStab.cuh>
 #include <Solver/Iterative/Cg.cuh>
+#include <Solver/Preconditioner/BlockRelaxation.cuh>
+#include <Solver/Preconditioner/DiagonalPreconditioner.cuh>
 #include <algorithm>
 #include <chrono>
 #include <climits>
@@ -74,9 +76,10 @@ namespace emberfield::problem {
                  << "  规模         " << binding.mesh_->data().nodes_.size() << " 节点 / " << binding.active_.size()
                  << " 活动单元 / " << model.spatial().rowCount() << " DOF / " << model.spatial().nonZeroCount()
                  << " nnz\n"
-                 << "  求解器       " << (c.linearSolver_.method_ == LinearMethod::Cg ? "CG" : "BiCGStab")
-                 << " + Identity, rtol=" << c.linearSolver_.relativeTolerance_
-                 << ", atol=" << c.linearSolver_.absoluteTolerance_ << '\n';
+                 << "  求解器       " << (c.linearSolver_.method_ == LinearMethod::Cg ? "CG" : "BiCGStab") << " + "
+                 << preconditionerName(c.linearSolver_.preconditioner_.kind_)
+                 << ", rtol=" << c.linearSolver_.relativeTolerance_ << ", atol=" << c.linearSolver_.absoluteTolerance_
+                 << '\n';
             if (c.time_) {
                 text << "  时间         [" << c.time_->start_ << ", " << c.time_->end_ << "] s, dt=" << c.time_->step_
                      << " s (后向 Euler)\n";
@@ -115,19 +118,45 @@ namespace emberfield::problem {
             if (o.maxIterations_ > INT_MAX) {
                 throw std::length_error("迭代上限超出int");
             }
+            const auto& pc = o.preconditioner_;
+            (void)preconditionerName(pc.kind_);
+            std::unique_ptr<Preconditioner<double, assembly::Index>> preconditioner;
+            if (pc.kind_ == PreconditionerKind::Identity) {
+                preconditioner = std::make_unique<Identity<double, assembly::Index>>();
+            }
+            else if (pc.kind_ == PreconditionerKind::Diagonal) {
+                preconditioner = std::make_unique<DiagonalPreconditioner<double, assembly::Index>>();
+            }
+            else {
+                if (o.method_ == LinearMethod::Cg && pc.kind_ == PreconditionerKind::BlockSor) {
+                    throw std::invalid_argument("CG cannot use one-sided SOR");
+                }
+                if (pc.localSweeps_ > INT_MAX) {
+                    throw std::length_error("Local sweeps exceed int");
+                }
+                BlockRelaxationOptions<double> b;
+                b.method_ = pc.kind_ == PreconditionerKind::BlockSor
+                    ? (pc.backward_ ? LocalRelaxation::BackwardSor : LocalRelaxation::ForwardSor)
+                    : pc.kind_ == PreconditionerKind::BlockSsor ? LocalRelaxation::Ssor
+                                                                : LocalRelaxation::Cholesky;
+                b.blockSize_ = pc.blockSize_;
+                b.omega_ = pc.omega_;
+                b.localSweeps_ = static_cast<int>(pc.localSweeps_);
+                b.maxDeviceBytes_ = pc.maxDeviceBytes_;
+                preconditioner = std::make_unique<BlockRelaxation<double, assembly::Index>>(b);
+            }
             if (o.method_ == LinearMethod::Cg) {
                 CgOptions<double> p;
                 p.maxIterations_ = static_cast<int>(o.maxIterations_);
                 p.relativeTolerance_ = o.relativeTolerance_;
                 p.absoluteTolerance_ = o.absoluteTolerance_;
-                return std::make_unique<Cg<double, assembly::Index>>(p);
+                return std::make_unique<Cg<double, assembly::Index>>(p, std::move(preconditioner));
             }
             BiCgStabOptions<double> p;
             p.maxIterations_ = static_cast<int>(o.maxIterations_);
             p.relativeTolerance_ = o.relativeTolerance_;
             p.absoluteTolerance_ = o.absoluteTolerance_;
-            return std::make_unique<BiCgStab<double, assembly::Index>>(
-                p, std::make_unique<Identity<double, assembly::Index>>());
+            return std::make_unique<BiCgStab<double, assembly::Index>>(p, std::move(preconditioner));
         }
         /** @brief 数值状态的稳定字符串。@param status 求解终止状态。@pre 枚举有效。@return 机器字符串。@code auto
          * s=statusName(status); @endcode */
@@ -270,10 +299,13 @@ namespace emberfield::problem {
             printCaseSummary(input, binding.bound_->data(), model, observer);
             const auto meshPath = c.mesh_.path_.string();
             const auto caseName = c.name_.empty() ? input.stem().string() : c.name_;
+            const auto solverLabel =
+                std::string(c.linearSolver_.method_ == LinearMethod::Cg ? "CG + " : "BiCGStab + ") +
+                std::string(preconditionerName(c.linearSolver_.preconditioner_.kind_));
             CaseSummary summary{caseName,
                                 meshPath,
                                 c.time_ ? "Transient / Backward Euler" : "Steady",
-                                c.linearSolver_.method_ == LinearMethod::Cg ? "CG + Identity" : "BiCGStab + Identity",
+                                solverLabel,
                                 binding.bound_->data().mesh_->data().nodes_.size(),
                                 binding.bound_->data().active_.size(),
                                 model.spatial().rowCount(),

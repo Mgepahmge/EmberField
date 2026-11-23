@@ -148,9 +148,23 @@ namespace emberfield::io {
                                      {"order", count(c.discretization_.order_)},
                                      {"quadrature", J("auto")}});
         const auto& l = c.linearSolver_;
+        const auto& pc = l.preconditioner_;
+        O preconditioner{{"kind", J(std::string(preconditionerName(pc.kind_)))}};
+        if (pc.kind_ == PreconditionerKind::BlockSor || pc.kind_ == PreconditionerKind::BlockSsor ||
+            pc.kind_ == PreconditionerKind::BlockCholesky) {
+            preconditioner["blockSize"] = count(pc.blockSize_);
+            preconditioner["maxDeviceBytes"] = count(pc.maxDeviceBytes_);
+            if (pc.kind_ != PreconditionerKind::BlockCholesky) {
+                preconditioner["omega"] = J(pc.omega_);
+            }
+            if (pc.kind_ == PreconditionerKind::BlockSor) {
+                preconditioner["direction"] = J(pc.backward_ ? "backward" : "forward");
+                preconditioner["localSweeps"] = count(pc.localSweeps_);
+            }
+        }
         root["linearSolver"] =
             J(O{{"method", J(l.method_ == LinearMethod::Cg ? "cg" : "bicgstab")},
-                {"preconditioner", J(O{{"kind", J("identity")}})},
+                {"preconditioner", J(preconditioner)},
                 {"relativeTolerance", J(l.relativeTolerance_)},
                 {"absoluteTolerance", J(l.absoluteTolerance_)},
                 {"maxIterations", count(l.maxIterations_)},

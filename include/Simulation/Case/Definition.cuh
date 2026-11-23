@@ -126,10 +126,26 @@ namespace emberfield::problem {
     enum class LinearMethod { BiCgStab, Cg };
     /** @brief 数值初猜策略。 */
     enum class InitialGuess { Zero, PreviousStep };
-    /** @brief 第一版使用恒等预条件子，AMG完整协议尚未适配。
+    /// 算例可选的固定线性预条件动作。
+    enum class PreconditionerKind { Identity, Diagonal, BlockSor, BlockSsor, BlockCholesky };
+    /** @brief 保存局部预条件配置，不暴露求解模块或JSON类型。
+     * @code PreconditionerOptions pc; pc.kind_=PreconditionerKind::BlockSsor; @endcode */
+    struct PreconditionerOptions {
+        PreconditionerKind kind_{PreconditionerKind::Identity}; ///< 默认保留恒等动作。
+        std::size_t blockSize_{32}; ///< 连续块行数1..128。
+        double omega_{1}; ///< SOR/SSOR松弛系数，0<omega<2。
+        std::size_t localSweeps_{1}; ///< SOR固定扫描数；其它动作必须为1。
+        bool backward_{false}; ///< 仅BlockSor可指定后扫。
+        std::size_t maxDeviceBytes_{536870912}; ///< 局部计划候选设备预算。
+    };
+    /** @brief 返回预条件动作的稳定名字。@param kind 合法枚举。@pre 无。
+     * @return 协议字符串；非法枚举抛invalid_argument。@code auto name=preconditionerName(pc.kind_); @endcode */
+    std::string_view preconditionerName(PreconditionerKind kind);
+    /** @brief 保存线性求解与固定预条件配置。
      * @code LinearOptions options; options.method_=LinearMethod::Cg; @endcode */
     struct LinearOptions {
         LinearMethod method_{LinearMethod::BiCgStab}; ///< 方法。
+        PreconditionerOptions preconditioner_; ///< 固定线性预条件动作。
         double relativeTolerance_{1e-8}; ///< 非负相对容差。
         double absoluteTolerance_{1e-12}; ///< 非负绝对容差，至少一项为正。
         std::size_t maxIterations_{1000}; ///< 正迭代上限。

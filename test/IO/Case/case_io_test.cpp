@@ -3,6 +3,7 @@
  */
 #include <IO/Case/Case.cuh>
 #include <IO/Case/ResourceLimits.cuh>
+#include <IO/Case/Write.cuh>
 #include <clocale>
 #include <gtest/gtest.h>
 #include <sstream>
@@ -288,5 +289,48 @@ namespace {
         problem::CaseLimits limits;
         limits.maxDiagnostics_ = 0;
         EXPECT_THROW(parse(steady(), limits), std::invalid_argument);
+    }
+
+    TEST(CaseIO, LocalPreconditionerKindsRoundTripWithExactParameters) {
+        for (
+            const std::string pc :
+            {R"({"kind":"identity"})", R"({"kind":"diagonal"})",
+             R"({"kind":"blockSor","blockSize":16,"omega":1.3,"localSweeps":3,"direction":"backward","maxDeviceBytes":1234567})",
+             R"({"kind":"blockSsor","blockSize":128,"omega":0.8})", R"({"kind":"blockCholesky","blockSize":8})"}) {
+            auto text = steady();
+            replace(text, R"({"kind":"identity"})", pc);
+            auto a = parse(text);
+            ASSERT_TRUE(a.definition_) << pc;
+            auto b = parse(io::serializeCase(*a.definition_));
+            ASSERT_TRUE(b.definition_) << pc;
+            const auto& x = a.definition_->linearSolver_.preconditioner_;
+            const auto& y = b.definition_->linearSolver_.preconditioner_;
+            EXPECT_EQ(x.kind_, y.kind_);
+            EXPECT_EQ(x.blockSize_, y.blockSize_);
+            EXPECT_DOUBLE_EQ(x.omega_, y.omega_);
+            EXPECT_EQ(x.localSweeps_, y.localSweeps_);
+            EXPECT_EQ(x.backward_, y.backward_);
+            EXPECT_EQ(x.maxDeviceBytes_, y.maxDeviceBytes_);
+        }
+    }
+    TEST(CaseIO, RejectsInvalidLocalPreconditionerVariantsAndCgOneSidedSor) {
+        for (const std::string pc :
+             {R"({"kind":"diagonal","omega":1})", R"({"kind":"blockSsor","localSweeps":2})",
+              R"({"kind":"blockCholesky","omega":1})", R"({"kind":"blockSor","direction":"sideways"})",
+              R"({"kind":"blockSor","localSweeps":2147483648})", R"({"kind":"blockSsor","omega":2})",
+              R"({"kind":"blockSsor","blockSize":129})", R"({"kind":"blockSsor","blockSize":0})",
+              R"({"kind":"blockSsor","maxDeviceBytes":0})", R"({"kind":"blockSor","localSweeps":1.0})"}) {
+            auto text = steady();
+            replace(text, R"({"kind":"identity"})", pc);
+            EXPECT_FALSE(parse(text).definition_) << pc;
+        }
+        auto text = steady();
+        replace(text, "bicgstab", "cg");
+        replace(text, "identity", "blockSor");
+        EXPECT_FALSE(parse(text).definition_);
+        replace(text, "blockSor", "blockSsor");
+        EXPECT_TRUE(parse(text).definition_);
+        EXPECT_EQ(parse(steady()).definition_->linearSolver_.preconditioner_.kind_,
+                  problem::PreconditionerKind::Identity);
     }
 } // namespace

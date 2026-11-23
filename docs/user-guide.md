@@ -143,7 +143,7 @@ boundaryPolicy.defaultBoundary 目前仅能为 adiabatic（未指定外侧绝热
 | time.method、maxSteps | method 仅 backwardEuler；maxSteps 默认 1000000，为正整数。 |
 | discretization.family、order、quadrature | family 仅 lagrangeContinuous，order 默认 1，quadrature 仅 auto；当前可执行空间为一阶。 |
 | linearSolver.method | bicgstab（默认）或 cg；CG 仅应在离散系统满足对称正定前提时使用。 |
-| linearSolver.preconditioner | 仅 {"kind":"identity"}；独立求解组件中的 AMG 尚不能通过算例协议选择。 |
+| linearSolver.preconditioner | 默认 {"kind":"identity"}；可选diagonal、blockSor、blockSsor、blockCholesky，参数见[算例配置](case.md)。AMG尚未接入算例协议。 |
 | linearSolver.relativeTolerance、absoluteTolerance | 默认分别为 1e-8、1e-12；均非负且至少一个为正。 |
 | linearSolver.maxIterations、initialGuess | 默认 1000、zero；瞬态可设 previousStep，以前一接受温度作为数值初猜。 |
 
