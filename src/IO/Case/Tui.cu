@@ -7,12 +7,14 @@
 #include <iomanip>
 #include <iostream>
 #include <mutex>
-#include <poll.h>
 #include <sstream>
 #include <stdexcept>
-#include <sys/ioctl.h>
 #include <thread>
+#ifndef _WIN32
+#include <poll.h>
+#include <sys/ioctl.h>
 #include <unistd.h>
+#endif
 #include "Console.cuh"
 #include "ConvergenceProgress.cuh"
 #include "Tui.cuh"
@@ -27,6 +29,7 @@
 namespace emberfield::cli {
     TerminalCapabilities terminalCapabilities() noexcept {
         TerminalCapabilities caps;
+#ifndef _WIN32
         const char* term = std::getenv("TERM");
         caps.interactive_ =
             isatty(STDIN_FILENO) && isatty(STDOUT_FILENO) && term && *term && std::string_view(term) != "dumb";
@@ -35,6 +38,7 @@ namespace emberfield::cli {
             caps.columns_ = size.ws_col;
             caps.rows_ = size.ws_row;
         }
+#endif
         return caps;
     }
     UiMode selectUiMode(const std::string& requested, TerminalCapabilities caps) {

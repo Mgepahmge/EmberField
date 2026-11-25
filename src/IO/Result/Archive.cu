@@ -16,9 +16,12 @@
 #include <random>
 #include <sstream>
 #include <version.cuh>
+#include "../Case/Utf8Path.cuh"
 #include "Encoding.cuh"
 #ifdef _WIN32
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #endif
 namespace emberfield::io {
@@ -395,6 +398,7 @@ namespace emberfield::io {
                     throw std::length_error("旧清单超出读取预算");
                 }
                 data.assign(std::istreambuf_iterator<char>(old), {});
+                old.close();
             }
             if (!picojson::parse(manifest, data).empty() || !manifest.is<O>() || !manifest.contains("schemaVersion") ||
                 !manifest.get("schemaVersion").is<std::int64_t>() ||
@@ -409,7 +413,7 @@ namespace emberfield::io {
             auto path = s.directory_;
             path += ".backup-" + id;
             fs::rename(s.directory_, path);
-            backup = J(path.filename().generic_string());
+            backup = J(detail::pathUtf8(path.filename()));
         }
         fs::create_directories(s.directory_ / "fields");
         s.limit_ = options.limits_.maxOutputBytes_;
@@ -494,8 +498,8 @@ namespace emberfield::io {
               {"lastAcceptedTimeS", J()},
               {"completedSteps", J("0")},
               {"input",
-               J(O{{"caseFile", J(fs::absolute(input).generic_string())},
-                   {"meshFile", J(c.mesh_.path_.generic_string())},
+               J(O{{"caseFile", J(detail::pathUtf8(fs::absolute(input)))},
+                   {"meshFile", J(detail::pathUtf8(c.mesh_.path_))},
                    {"effectiveCase", effective},
                    {"timeEvaluation",
                     c.time_ ? J(O{{"sampling", J("backwardEulerRightEndpoint")},

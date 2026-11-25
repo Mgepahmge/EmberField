@@ -84,9 +84,9 @@ namespace {
             o.batchElements_ = batch;
             auto plan = buildThermalAssemblyPlan(p, o);
             auto model = assembleThermalModel(plan);
-            near(dense(model.spatial()), s);
-            near(dense(*model.capacity()), m);
-            near(host(model.load().values()), f);
+            expectNear(dense(model.spatial()), s);
+            expectNear(dense(*model.capacity()), m);
+            expectNear(host(model.load().values()), f);
             auto again = assembleThermalModel(plan);
             EXPECT_EQ(host(again.spatial().values()), host(model.spatial().values()));
             EXPECT_EQ(host(again.load().values()), host(model.load().values()));
@@ -131,7 +131,7 @@ namespace {
         bicg.setup(system.matrix());
         r = bicg.apply(system.rhs(), x);
         EXPECT_EQ(r.status_, SolveStatus::Converged);
-        near(host(x.values()), values);
+        expectNear(host(x.values()), values);
     }
     TEST_F(GpuAssembly, PureNeumannBalancedAndUnbalancedAreDistinguishedAndRejected) {
         auto c = casefixture::definition();
@@ -207,7 +207,7 @@ namespace {
                 Vector<double> x = previous;
                 auto r = cg.apply(s.rhs(), x);
                 EXPECT_EQ(r.status_, SolveStatus::Converged);
-                near(host(x.values()), initial);
+                expectNear(host(x.values()), initial);
             }
             EXPECT_THROW((void)buildThermalSteadySystem(model), std::invalid_argument);
             std::vector<double> invalid(initial.size(), -1);

@@ -3,8 +3,11 @@
 #include <IO/Case/CommandLine.cuh>
 #include <NVTXProfiler.cuh>
 #include <stdexcept>
+#include "Utf8Path.cuh"
 #ifdef _WIN32
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #else
 #include <unistd.h>
@@ -41,7 +44,7 @@ namespace emberfield::io {
     std::filesystem::path outputDirectory(const std::filesystem::path& input, const std::filesystem::path& root,
                                           const std::optional<std::string>& name) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::outputDirectory", emberfield::NvtxColor::Orange);
-        const auto folder = name.value_or(input.stem().string());
+        const auto folder = name.value_or(detail::pathUtf8(input.stem()));
         field::validateText(folder);
         if (folder.empty() || folder == "." || folder == ".." ||
             folder.find_first_of("/\\:<>\"|?*") != std::string::npos || folder.back() == '.' || folder.back() == ' ') {
@@ -66,6 +69,6 @@ namespace emberfield::io {
         if (root.empty()) {
             throw std::invalid_argument("output-root不能为空");
         }
-        return std::filesystem::absolute(root / folder).lexically_normal();
+        return std::filesystem::absolute(root / detail::pathFromUtf8(folder)).lexically_normal();
     }
 } // namespace emberfield::io

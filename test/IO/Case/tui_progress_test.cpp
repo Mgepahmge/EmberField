@@ -7,11 +7,24 @@
 #include <filesystem>
 #include <gtest/gtest.h>
 #include <limits>
+#ifdef _WIN32
+#include <process.h>
+#else
 #include <unistd.h>
+#endif
 #include "../../../src/IO/Case/ConvergenceProgress.cuh"
 namespace {
     using namespace emberfield;
     using cli::ConvergenceProgress;
+    /** @brief 返回平台进程号，隔离测试输出目录。无参数、无额外约束。
+     * @return 当前进程号。@code auto id = currentProcessId(); @endcode */
+    int currentProcessId() noexcept {
+#ifdef _WIN32
+        return _getpid();
+#else
+        return getpid();
+#endif
+    }
     TEST(ConvergenceProgress, UsesFirstCompletedIterationAndAllowsRegression) {
         ConvergenceProgress p;
         p.update({0, 20, 2, IterationKind::Initial, ResidualKind::True, {}});
@@ -187,7 +200,7 @@ namespace {
             GTEST_SKIP();
         }
         const auto base =
-            std::filesystem::temp_directory_path() / ("emberfield-time-observer-" + std::to_string(getpid()));
+            std::filesystem::temp_directory_path() / ("emberfield-time-observer-" + std::to_string(currentProcessId()));
         std::filesystem::remove_all(base);
         const auto input = std::filesystem::path(EMBERFIELD_SOURCE_DIR) / "example/cases/time-varying.json";
         RunCapture full;
@@ -252,7 +265,7 @@ namespace {
             GTEST_SKIP();
         }
         const auto directory =
-            std::filesystem::temp_directory_path() / ("emberfield-observer-" + std::to_string(getpid()));
+            std::filesystem::temp_directory_path() / ("emberfield-observer-" + std::to_string(currentProcessId()));
         std::filesystem::remove_all(directory);
         RunCapture capture;
         const auto result = problem::runCase(std::filesystem::path(EMBERFIELD_SOURCE_DIR) / "example/cases/steady.json",

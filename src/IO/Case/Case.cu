@@ -4,6 +4,7 @@
 #include <IO/Case/Case.cuh>
 #include <IO/Case/ResourceLimits.cuh>
 #include <NVTXProfiler.cuh>
+#include "Utf8Path.cuh"
 #define PICOJSON_USE_INT64
 #include <algorithm>
 #include <charconv>
@@ -584,7 +585,7 @@ namespace emberfield::io {
             }
             const auto& mesh = required(root, "mesh", "");
             object(mesh, "/mesh", {"path", "format", "coordinateScale"});
-            c.mesh_.path_ = text(required(mesh, "path", "/mesh"), "/mesh/path");
+            c.mesh_.path_ = detail::pathFromUtf8(text(required(mesh, "path", "/mesh"), "/mesh/path"));
             if (c.mesh_.path_.empty()) {
                 fail("INVALID_VALUE", "/mesh/path", "文件路径不能为空");
             }
@@ -873,7 +874,7 @@ namespace emberfield::io {
                        {"directory", "format", "fields", "overwrite", "schedule", "includeInitial", "includeFinal",
                         "encoding", "energy", "monitors", "limits"});
                 if (has(v, "directory")) {
-                    c.output_.directory_ = text(v.get("directory"), p + "/directory");
+                    c.output_.directory_ = detail::pathFromUtf8(text(v.get("directory"), p + "/directory"));
                 }
                 if (has(v, "format")) {
                     literal(v.get("format"), p + "/format", "vtu");

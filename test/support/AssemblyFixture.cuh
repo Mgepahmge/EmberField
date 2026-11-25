@@ -39,8 +39,8 @@ namespace assemblyfixture {
         return {n, n, r, c, v};
     }
     /** @brief 相对绝对混合逐项比较。@param a 结果。@param b 参照。@pre 无。
-     * @note 无返回，测试断言。@code near(a,b); @endcode */
-    inline void near(const std::vector<double>& a, const std::vector<double>& b) {
+     * @note 无返回，测试断言。@code expectNear(a,b); @endcode */
+    inline void expectNear(const std::vector<double>& a, const std::vector<double>& b) {
         ASSERT_EQ(a.size(), b.size());
         for (std::size_t i = 0; i < a.size(); ++i) {
             EXPECT_NEAR(a[i], b[i], 2e-11 * std::max(1., std::abs(b[i]))) << i;

@@ -44,7 +44,7 @@ namespace {
     /** @brief 构造时间字段算例。无参数无前提。@return 合法定义。@code auto c=timeCase(); @endcode */
     CaseDefinition timeCase() {
         auto c = casefixture::definition();
-        c.mesh_.path_ = "/tmp/plate.msh";
+        c.mesh_.path_ = std::filesystem::absolute("/tmp/plate.msh");
         casefixture::makeTransient(c);
         c.time_ = TimeOptions{0, 2, .75, 100};
         std::get<TemperatureBoundary>(c.boundaries_[0].value_).temperature_ = TimeTableScalar{{{0, 300}, {2, 320}}};
@@ -101,7 +101,7 @@ namespace {
     TEST(TimeField, JsonRoundTripAndStrictPhysicalValidation) {
         const auto c = timeCase();
         std::istringstream input(io::serializeCase(c));
-        auto r = io::readCase(input, "/tmp", "time.json");
+        auto r = io::readCase(input, std::filesystem::absolute("/tmp"), "time.json");
         ASSERT_TRUE(r.definition_);
         EXPECT_EQ(std::get<TimeTableScalar>(r.definition_->sources_[0].value_).points_,
                   std::get<TimeTableScalar>(c.sources_[0].value_).points_);
@@ -129,7 +129,7 @@ namespace {
             const auto open = text.find('{', start), close = text.find('}', open);
             text.replace(open, close - open + 1, replacement);
             std::istringstream stream(text);
-            EXPECT_FALSE(io::readCase(stream, "/tmp").definition_);
+            EXPECT_FALSE(io::readCase(stream, std::filesystem::absolute("/tmp")).definition_);
         }
     }
     TEST(TimeField, RejectsDirichletCurvesThatOnlyAgreeInitially) {
@@ -193,9 +193,9 @@ namespace {
             auto state = evaluateThermalState(plan, time);
             auto numeric = context.assemble(state);
             auto reference = assembleThermalModel(buildThermalAssemblyPlan(prepareTime(freeze(c, time))));
-            near(dense(numeric.model().spatial()), dense(reference.spatial()));
-            near(dense(*numeric.model().capacity()), dense(*reference.capacity()));
-            near(host(numeric.model().load().values()), host(reference.load().values()));
+            expectNear(dense(numeric.model().spatial()), dense(reference.spatial()));
+            expectNear(dense(*numeric.model().capacity()), dense(*reference.capacity()));
+            expectNear(host(numeric.model().load().values()), host(reference.load().values()));
             EXPECT_EQ(&*numeric.model().capacity(), &*first.model().capacity());
             EXPECT_EQ(numeric.matrixRevision(), time < 1 ? 1 : 2);
             EXPECT_EQ(host(numeric.model().spatial().rowOffsets()), host(first.model().spatial().rowOffsets()));
@@ -206,8 +206,8 @@ namespace {
             auto again = context.assemble(state);
             EXPECT_EQ(&again.model().load(), &numeric.model().load());
         }
-        near(dense(first.model().spatial()), firstS);
-        near(host(first.model().load().values()), firstF);
+        expectNear(dense(first.model().spatial()), firstS);
+        expectNear(host(first.model().load().values()), firstF);
         auto other = buildThermalEvolutionPlan(prepareTime(c));
         EXPECT_THROW((void)context.assemble(evaluateThermalState(other, 1)), std::invalid_argument);
         EXPECT_THROW((void)evaluateThermalState(plan, 3), std::invalid_argument);
@@ -247,8 +247,8 @@ namespace {
             a[d * n + d] = 1;
             rhs[d] = current.constraints()[cIndex];
         }
-        near(dense(system.matrix()), a);
-        near(host(system.rhs().values()), rhs);
+        expectNear(dense(system.matrix()), a);
+        expectNear(host(system.rhs().values()), rhs);
         EXPECT_THROW((void)buildThermalStepSystem(numeric, previous, current, step), std::invalid_argument);
         auto projected = systems::projectTemperatureState(previous, dofs, current.constraints());
         EXPECT_THROW((void)buildThermalStepSystem(numeric, projected, old, step), std::invalid_argument);
@@ -390,8 +390,8 @@ namespace {
         EXPECT_EQ(initial.matrixRevision(), current.matrixRevision());
         Vector<double> previous{std::span<const double>(std::vector<double>(4, 300))};
         auto system = buildThermalStepSystem(current, previous, initial.parameters(), TimeStep{1, 0, 1, 1});
-        near(dense(system.matrix()), {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1});
-        near(host(system.rhs().values()), {310, 310, 310, 310});
+        expectNear(dense(system.matrix()), {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1});
+        expectNear(host(system.rhs().values()), {310, 310, 310, 310});
         Vector<double> next{std::span<const double>(std::vector<double>(4, 310))};
         auto report = post.evaluate(current, next, &previous, &initial.parameters(), 1, 1).energy_;
         EXPECT_NEAR(*report.storagePowerW_, 390000, 1e-6);

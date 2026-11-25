@@ -13,6 +13,14 @@ set(CMAKE_CUDA_STANDARD 20)
 set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 set(CMAKE_CUDA_EXTENSIONS OFF)
 
+if(MSVC)
+    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
+    add_compile_options(
+        "$<$<COMPILE_LANGUAGE:CXX>:/utf-8>"
+        "$<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=/utf-8>"
+        "$<$<COMPILE_LANGUAGE:CUDA>:-Xcudafe=--no_multibyte_chars>")
+endif()
+
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 include(CTest)
@@ -64,7 +72,15 @@ foreach(cudaInclude IN LISTS CUDAToolkit_INCLUDE_DIRS)
 endforeach()
 set_target_properties(emberfield PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-option(EMBERFIELD_BUILD_TUI "Build interactive terminal UI" ON)
+if(WIN32)
+    set(emberfieldTuiDefault OFF)
+else()
+    set(emberfieldTuiDefault ON)
+endif()
+option(EMBERFIELD_BUILD_TUI "Build interactive terminal UI" ${emberfieldTuiDefault})
+if(WIN32 AND EMBERFIELD_BUILD_TUI)
+    message(FATAL_ERROR "The terminal backend currently requires POSIX. Configure Windows with EMBERFIELD_BUILD_TUI=OFF.")
+endif()
 add_executable(emberfield_cli src/main.cu src/IO/Case/Tui.cu)
 if(EMBERFIELD_BUILD_TUI)
     set(FTXUI_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)

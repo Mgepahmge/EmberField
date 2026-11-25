@@ -25,7 +25,7 @@ def check_directory(directory, transient, vtk_enabled):
     summary = json.loads((directory / "run-summary.json").read_text(encoding="utf-8"))
     assert summary["status"] == summary["solveStatus"] == summary["outputStatus"] == "completed"
     assert summary["lastAcceptedStep"] == summary["lastPersistedStep"]
-    assert summary["input"]["effectiveCase"]["output"]["directory"] == str(directory)
+    assert Path(summary["input"]["effectiveCase"]["output"]["directory"]) == directory
     for table in summary["tables"].values():
         if table is None:
             continue

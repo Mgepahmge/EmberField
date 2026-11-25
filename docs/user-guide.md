@@ -55,7 +55,7 @@ Driver API是CUDA驱动API版本，不是NVIDIA驱动软件包号；Memory*为�
 运行中Q/Esc/Ctrl-C或SIGINT/SIGTERM请求取消。在既有GPU调用及完整迭代求解结束后的安全边界检查，
 随后整理摘要并等待计算线程退出，返回130。终端断开同样请求取消；不强行终止CUDA，不提供暂停/重启。
 自动模式输出重定向时不输出ANSI控制序列，适合批处理；机器读取应使用结果目录的结构化文件。
-当前终端实现及PTY验收范围是Linux远程服务器，不声称已经验证原生Windows控制台。
+当前交互终端后端依赖POSIX，TUI及PTY验收范围是Linux。原生Windows构建默认关闭TUI，`--ui auto`使用普通控制台输出；显式`--ui tui`在计算前报错。Windows下显式启用`EMBERFIELD_BUILD_TUI`会在配置阶段报错。原生Windows计算与输出支持以该平台的构建和测试结果为准。
 
 ## 算例配置
 

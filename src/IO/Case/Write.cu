@@ -4,6 +4,7 @@
 #include <NVTXProfiler.cuh>
 #include <Simulation/Case/Validation.cuh>
 #include <picojson.h>
+#include "Utf8Path.cuh"
 namespace emberfield::io {
     namespace {
         using J = picojson::value;
@@ -69,7 +70,7 @@ namespace emberfield::io {
             throw std::invalid_argument("拒绝序列化非法算例");
         }
         O root{{"schemaVersion", count(c.schemaVersion_)}, {"name", J(c.name_)}, {"description", J(c.description_)}};
-        root["mesh"] = J(O{{"path", J(c.mesh_.path_.generic_string())},
+        root["mesh"] = J(O{{"path", J(detail::pathUtf8(c.mesh_.path_))},
                            {"format", J(c.mesh_.format_)},
                            {"coordinateScale", J(c.mesh_.coordinateScale_)}});
         O analysis{{"type", J(c.analysis_.type_ == AnalysisType::Steady ? "steady" : "transient")},
@@ -202,7 +203,7 @@ namespace emberfield::io {
             }
             monitors.emplace_back(q);
         }
-        O output{{"directory", J(o.directory_.generic_string())},
+        O output{{"directory", J(detail::pathUtf8(o.directory_))},
                  {"format", J("vtu")},
                  {"encoding", J(o.encoding_ == OutputEncoding::Ascii ? "ascii" : "appendedRaw")},
                  {"fields", J(fields)},

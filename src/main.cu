@@ -10,6 +10,7 @@
 #include <Simulation/Case/Run.cuh>
 #include <version.cuh>
 #include "IO/Case/Tui.cuh"
+#include "IO/Case/Utf8Path.cuh"
 
 #include <csignal>
 #include <cuda_runtime_api.h>
@@ -72,7 +73,7 @@ namespace {
         std::cout << "  版本         " << version.major_ << '.' << version.minor_ << '.' << version.patch_ << '\n';
         printHardware();
         std::cout << "  算例文件     " << input << '\n'
-                  << "  结果目录     " << output.string() << '\n'
+                  << "  结果目录     " << emberfield::io::detail::pathUtf8(output) << '\n'
                   << "  资源配置     " << (limits.empty() ? "模块默认值" : limits) << "\n\n"
                   << std::flush;
     }
@@ -131,18 +132,21 @@ int main(int argc, char** argv) {
             argv = app.ensure_utf8(argv);
             app.parse(argc, argv);
         }
-        const auto limits = resourceLimits.empty() ? emberfield::problem::ResourceLimits{}
-                                                   : emberfield::io::loadResourceLimits(resourceLimits);
+        const auto inputPath = emberfield::io::detail::pathFromUtf8(input);
+        const auto limits = resourceLimits.empty()
+            ? emberfield::problem::ResourceLimits{}
+            : emberfield::io::loadResourceLimits(emberfield::io::detail::pathFromUtf8(resourceLimits));
         const auto directory = emberfield::io::outputDirectory(
-            input, root.empty() ? emberfield::io::executableDirectory() : std::filesystem::path(root),
+            inputPath,
+            root.empty() ? emberfield::io::executableDirectory() : emberfield::io::detail::pathFromUtf8(root),
             output->count() ? std::optional<std::string>(name) : std::nullopt);
         const auto mode = emberfield::cli::selectUiMode(ui, emberfield::cli::terminalCapabilities());
         if (mode == emberfield::cli::UiMode::Tui) {
-            return emberfield::cli::runTui(input, directory, limits, noWait);
+            return emberfield::cli::runTui(inputPath, directory, limits, noWait);
         }
         printBanner(version, input, directory, resourceLimits);
         SignalGuard guard;
-        return emberfield::problem::runCase(input, directory, &interrupted, limits);
+        return emberfield::problem::runCase(inputPath, directory, &interrupted, limits);
     }
     catch (const CLI::ParseError& e) {
         return app.exit(e);

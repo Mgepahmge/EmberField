@@ -244,6 +244,7 @@ namespace {
         EXPECT_FALSE(fs::exists(directory / "temperature.pvd"));
         std::ifstream csvFile(directory / "monitors.csv");
         const std::string csv((std::istreambuf_iterator<char>(csvFile)), {});
+        csvFile.close();
         EXPECT_NE(csv.find("\"a,\"\"b\""), std::string::npos);
         {
             io::ResultArchive second(directory, temp.path_ / "case.json", model, plan);
@@ -327,6 +328,7 @@ namespace {
         archive.publishStep(r, &fields, true);
         std::ifstream before(temp.path_ / "run/run-summary.json");
         const std::string manifest((std::istreambuf_iterator<char>(before)), {});
+        before.close();
         archive.accepted(1, .1);
         auto next = plan.evaluate(model, t, &t, .1, 1, .1);
         r.step_ = 1;
@@ -340,6 +342,7 @@ namespace {
         EXPECT_THROW(archive.publishStep(r, &next, true), std::ios_base::failure);
         std::ifstream after(temp.path_ / "run/run-summary.json");
         EXPECT_EQ(std::string((std::istreambuf_iterator<char>(after)), {}), manifest);
+        after.close();
         archive.finish(false, "OUTPUT_IO", "故障注入", true);
         std::ifstream finished(temp.path_ / "run/run-summary.json");
         const std::string summary((std::istreambuf_iterator<char>(finished)), {});

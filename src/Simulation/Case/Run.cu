@@ -25,6 +25,7 @@
 #include <string>
 #include <utility>
 #include "../../IO/Case/Console.cuh"
+#include "../../IO/Case/Utf8Path.cuh"
 #include "StepSystemCache.cuh"
 namespace emberfield::problem {
     namespace {
@@ -69,10 +70,10 @@ namespace emberfield::problem {
                               const AssembledThermalModel& model, RunObserver& observer) {
             std::ostringstream text;
             const auto& c = binding.definition_;
-            text << "[算例] " << (c.name_.empty() ? input.stem().string() : c.name_) << '\n'
+            text << "[算例] " << (c.name_.empty() ? io::detail::pathUtf8(input.stem()) : c.name_) << '\n'
                  << "  分析         " << (c.analysis_.type_ == AnalysisType::Steady ? "稳态" : "瞬态") << " / "
                  << (c.analysis_.space_ == SpaceModel::Planar2d ? "二维平面" : "三维实体") << '\n'
-                 << "  网格         " << c.mesh_.path_.string() << '\n'
+                 << "  网格         " << io::detail::pathUtf8(c.mesh_.path_) << '\n'
                  << "  规模         " << binding.mesh_->data().nodes_.size() << " 节点 / " << binding.active_.size()
                  << " 活动单元 / " << model.spatial().rowCount() << " DOF / " << model.spatial().nonZeroCount()
                  << " nnz\n"
@@ -297,8 +298,8 @@ namespace emberfield::problem {
             double outputS = elapsed(stage), setupS = 0, solveS = 0, postprocessS = 0;
             const auto& constraints = prepared.prepared()->conditions()->constraints();
             printCaseSummary(input, binding.bound_->data(), model, observer);
-            const auto meshPath = c.mesh_.path_.string();
-            const auto caseName = c.name_.empty() ? input.stem().string() : c.name_;
+            const auto meshPath = io::detail::pathUtf8(c.mesh_.path_);
+            const auto caseName = c.name_.empty() ? io::detail::pathUtf8(input.stem()) : c.name_;
             const auto solverLabel =
                 std::string(c.linearSolver_.method_ == LinearMethod::Cg ? "CG + " : "BiCGStab + ") +
                 std::string(preconditionerName(c.linearSolver_.preconditioner_.kind_));
@@ -595,8 +596,8 @@ namespace emberfield::problem {
             {
                 std::ostringstream text;
                 text << "\n  用时         " << std::fixed << std::setprecision(3) << elapsed(started) << " s\n"
-                     << "  结果         " << output.string() << "\n"
-                     << "  摘要         " << (output / "run-summary.json").string() << '\n';
+                     << "  结果         " << io::detail::pathUtf8(output) << "\n"
+                     << "  摘要         " << io::detail::pathUtf8(output / "run-summary.json") << '\n';
                 message(text.str());
             }
             return 0;

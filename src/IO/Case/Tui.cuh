@@ -6,12 +6,12 @@
 namespace emberfield::cli {
     /** @brief 本次终端可用性。@code TerminalCapabilities caps; @endcode */
     struct TerminalCapabilities {
-        bool interactive_{}; ///< 输入输出均TTY且TERM可用。
+        bool interactive_{}; ///< POSIX输入输出均TTY且TERM可用；Windows后端固定false。
         int columns_{}, rows_{}; ///< 当前窗口尺寸，未知为零。
     };
     /** @brief 解析后的呈现选择。 */
     enum class UiMode { Plain, Tui };
-    /** @brief 查询终端，无参数无额外前提。@return TTY与当前尺寸，不初始化CUDA。
+    /** @brief 查询终端，无参数无额外前提。@return POSIX的TTY与当前尺寸；Windows返回默认不可用快照，不初始化CUDA。
      * @code auto caps=terminalCapabilities(); @endcode */
     TerminalCapabilities terminalCapabilities() noexcept;
     /** @brief 选择呈现模式。@param requested auto/tui/plain。@param capabilities 当前终端。

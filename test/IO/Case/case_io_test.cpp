@@ -44,7 +44,7 @@ namespace {
      * @return IO结果。@code auto r=parse(steady()); @endcode */
     io::CaseReadResult parse(const std::string& text, problem::CaseLimits limits = {}) {
         std::istringstream input(text);
-        return io::readCase(input, std::filesystem::path("/cases/plate"), "case.json", limits);
+        return io::readCase(input, std::filesystem::absolute("/cases/plate"), "case.json", limits);
     }
     TEST(CaseIO, ParsesFullSteadyWithExactLargeTagsAndBindsWithoutGpu) {
         auto r = parse(steady());
@@ -52,13 +52,27 @@ namespace {
         EXPECT_FALSE(r.diagnostics_.hasErrors());
         const auto& c = *r.definition_;
         EXPECT_EQ(c.analysis_.domain_.tag_, 9007199254740993LL);
-        EXPECT_EQ(c.mesh_.path_, "/cases/plate/meshes/plate.msh");
-        EXPECT_EQ(c.output_.directory_, "/cases/plate/out");
+        EXPECT_EQ(c.mesh_.path_, std::filesystem::absolute("/cases/plate/meshes/plate.msh"));
+        EXPECT_EQ(c.output_.directory_, std::filesystem::absolute("/cases/plate/out"));
         EXPECT_EQ(c.name_, "中文算例");
         EXPECT_DOUBLE_EQ(c.analysis_.thickness_.value(), 0.01);
         EXPECT_EQ(c.boundaries_.size(), 3);
         EXPECT_TRUE(bind(c).bound_);
         EXPECT_GT(r.locations_.at("/materials/0/conductivity").line_, 1);
+    }
+    TEST(CaseIO, RoundTripsUtf8MeshAndOutputPaths) {
+        auto text = steady();
+        replace(text, "meshes/plate.msh", "网格/薄板.msh");
+        replace(text, "\"directory\":\"out\"", "\"directory\":\"结果/温度\"");
+        const auto first = parse(text);
+        ASSERT_TRUE(first.definition_);
+        const auto base = std::filesystem::absolute("/cases/plate");
+        EXPECT_EQ(first.definition_->mesh_.path_, base / std::filesystem::path(u8"网格/薄板.msh"));
+        EXPECT_EQ(first.definition_->output_.directory_, base / std::filesystem::path(u8"结果/温度"));
+        const auto second = parse(io::serializeCase(*first.definition_));
+        ASSERT_TRUE(second.definition_);
+        EXPECT_EQ(second.definition_->mesh_.path_, first.definition_->mesh_.path_);
+        EXPECT_EQ(second.definition_->output_.directory_, first.definition_->output_.directory_);
     }
     TEST(CaseIO, ParsesFullTransientDefaultsAndOverrides) {
         auto text = steady();
@@ -283,7 +297,7 @@ namespace {
         EXPECT_TRUE(hasCode(io::loadCase("/nonexistent/case.json").diagnostics_, "IO_ERROR"));
         std::istringstream input;
         input.setstate(std::ios::badbit);
-        EXPECT_TRUE(hasCode(io::readCase(input, "/cases").diagnostics_, "IO_ERROR"));
+        EXPECT_TRUE(hasCode(io::readCase(input, std::filesystem::absolute("/cases")).diagnostics_, "IO_ERROR"));
         std::istringstream good(steady());
         EXPECT_THROW(io::readCase(good, "relative"), std::invalid_argument);
         problem::CaseLimits limits;

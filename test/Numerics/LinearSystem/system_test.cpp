@@ -23,8 +23,8 @@ namespace {
                     rhs[i] += mass[3 * i + j] / dt * t[j];
                 }
             }
-            near(dense(system.matrix()), ref);
-            near(host(system.rhs().values()), rhs);
+            expectNear(dense(system.matrix()), ref);
+            expectNear(host(system.rhs().values()), rhs);
             const std::vector<std::uint64_t> ids{0, 2};
             const std::vector<double> g{300, 320};
             auto final = applyDirichlet(system, ids, g);
@@ -33,8 +33,8 @@ namespace {
             ref = {1, 0, 0, 0, ref[4], 0, 0, 0, 1};
             rhs[0] = 300;
             rhs[2] = 320;
-            near(dense(final.matrix()), ref);
-            near(host(final.rhs().values()), rhs);
+            expectNear(dense(final.matrix()), ref);
+            expectNear(host(final.rhs().values()), rhs);
             EXPECT_EQ(dense(system.matrix()), before);
             EXPECT_EQ(host(final.matrix().rowOffsets()), host(system.matrix().rowOffsets()));
             EXPECT_EQ(host(final.matrix().columnIndices()), host(system.matrix().columnIndices()));
