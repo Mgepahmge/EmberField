@@ -3,7 +3,7 @@
  * @brief 演示通过公共头文件调用 EmberField 库版本查询接口。
  */
 
-#include <version.cuh>
+#include <Backend/version.cuh>
 
 #include <iostream>
 

@@ -21,7 +21,7 @@
 ## 读取与保存
 
 ```cpp
-#include <IO/Mesh/Msh.cuh>
+#include <Frontend/IO/Mesh/Msh.cuh>
 
 auto document = emberfield::io::loadMsh("input.msh");
 const auto& mesh = document.mesh_;

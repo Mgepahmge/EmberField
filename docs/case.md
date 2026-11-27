@@ -2,7 +2,7 @@
 
 ## 分层接口
 
-`problem::CaseDefinition`是与JSON、Mesh和CUDA无关的宿主值模型。`validateCase`校验程序化定义；`io::readCase/loadCase`负责严格配置协议；`problem::bindCase`接受定义与`shared_ptr<const mesh::Mesh>`，产生不可变`BoundCase`。调用方不得通过其他可变别名修改该Mesh。
+`problem::CaseDefinition`是与JSON、Mesh和CUDA无关的宿主值模型。`validateCase`校验程序化定义；`io::CaseDocument`在物理定义上增加网格文件来源及发布配置，`io::readCase/loadCase`返回该Frontend文档并负责严格配置协议；`problem::bindCase`接受定义与`shared_ptr<const mesh::Mesh>`，产生不可变`BoundCase`。调用方不得通过其他可变别名修改该Mesh。
 
 绑定拥有定义快照及网格共享所有权，单元引用使用块索引与块内索引，持久标签不充当数组下标。坐标缩放由`BoundCase::position`统一执行，不原地修改Mesh。求解器缓存、矩阵、初始猜测和时间状态不进入网格模型。
 

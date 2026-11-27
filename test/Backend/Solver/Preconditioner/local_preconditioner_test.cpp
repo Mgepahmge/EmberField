@@ -1,0 +1,444 @@
+/** @file local_preconditioner_test.cpp @brief 独立CPU参考验证局部设备动作、资源语义与外层求解。 */
+#include <Backend/Solver/Iterative/BiCgStab.cuh>
+#include <Backend/Solver/Iterative/Cg.cuh>
+#include <Backend/Solver/Preconditioner/BlockRelaxation.cuh>
+#include <Backend/Solver/Preconditioner/DiagonalPreconditioner.cuh>
+#include <Backend/Solver/Smoother/BlockRelaxationSmoother.cuh>
+#include <gtest/gtest.h>
+#include <limits>
+
+namespace {
+    using namespace emberfield;
+    /** @brief 有设备才执行。@code LocalPreconditioner f; @endcode */
+    class LocalPreconditioner : public ::testing::Test {
+    protected:
+        /** @brief 选择GPU0。无参数无前提。@note 无返回值。@code SetUp(); @endcode */
+        void SetUp() override {
+            int n{};
+            if (cudaGetDeviceCount(&n) != cudaSuccess || !n) {
+                GTEST_SKIP();
+            }
+            ASSERT_EQ(cudaSetDevice(0), cudaSuccess);
+        }
+    };
+    /** @brief 从稠密行主序生成CSR。@tparam T 标量。@tparam I 索引。@param a 数值。@param n 阶数。
+     * @pre a长度n*n。@return GPU矩阵。@code auto m=matrix<double,int>(a,n); @endcode */
+    template <linalg::Scalar T, CsrIndex I = int>
+    CsrMatrix<T, I> matrix(const std::vector<double>& a, int n) {
+        std::vector<I> rp{0}, ci;
+        std::vector<T> av;
+        for (int i = 0; i < n; ++i) {
+            for (int j = 0; j < n; ++j) {
+                if (a[i * n + j] != 0) {
+                    ci.push_back(j);
+                    av.push_back(T(a[i * n + j]));
+                }
+            }
+            rp.push_back(I(av.size()));
+        }
+        return CsrMatrix<T, I>(n, n, rp, ci, av);
+    }
+    /** @brief CPU按实际新旧值语义作局部扫描。@param a 稠密矩阵。@param b 输入。@param block 块行数。
+     * @param omega 权重。@param sweeps 次数。@param backward 方向。@param z 初值，可空。
+     * @pre 形状合法。@return 近似解。@code auto z=reference(a,b,2,1.,1,false); @endcode */
+    std::vector<double> reference(const std::vector<double>& a, const std::vector<double>& b, int block, double omega,
+                                  int sweeps, bool backward, std::vector<double> z = {}) {
+        const int n = int(b.size());
+        if (z.empty()) {
+            z.assign(n, 0);
+        }
+        for (int begin = 0; begin < n; begin += block) {
+            int end = std::min(n, begin + block);
+            for (int s = 0; s < sweeps; ++s) {
+                for (int row = 0; row < end - begin; ++row) {
+                    int i = backward ? end - 1 - row : begin + row;
+                    double sum = 0;
+                    for (int j = begin; j < end; ++j) {
+                        if (i != j) {
+                            sum += a[i * n + j] * z[j];
+                        }
+                    }
+                    z[i] = (1 - omega) * z[i] + omega * (b[i] - sum) / a[i * n + i];
+                }
+            }
+        }
+        return z;
+    }
+    const std::vector<double> dense{4,  -1, .5, 0,  0,  -1, 5,   -2, .3, 0,  .5,  -2, 6,
+                                    -1, .2, 0,  .3, -1, 4,  -.5, 0,  0,  .2, -.5, 3}; ///< 对称正定且有块外耦合。
+    const std::vector<double> right{1, -2, 3, 4, -1}; ///< 非平凡输入。
+
+    TEST_F(LocalPreconditioner, SorSsorMatchIndependentCpuAcrossPrecisionsAndWideIndices) {
+        const auto exercise = [&]<linalg::Scalar T, CsrIndex I>() {
+            auto a = matrix<T, I>(dense, 5);
+            std::vector<T> b(right.begin(), right.end());
+            Vector<T> rhs{std::span<const T>(b)}, z(5);
+            for (T omega : {T(.5), T(1), T(1.3), T(1.8)}) {
+                for (int block : {1, 2, 5}) {
+                    for (auto method :
+                         {LocalRelaxation::ForwardSor, LocalRelaxation::BackwardSor, LocalRelaxation::Ssor}) {
+                        BlockRelaxationOptions<T> o;
+                        o.method_ = method;
+                        o.omega_ = omega;
+                        o.blockSize_ = block;
+                        o.localSweeps_ = method == LocalRelaxation::Ssor ? 1 : 3;
+                        BlockRelaxation<T, I> p(o);
+                        p.setup(a);
+                        p.apply(rhs, z);
+                        auto expected = reference(dense, right, block, double(omega), o.localSweeps_,
+                                                  method == LocalRelaxation::BackwardSor);
+                        if (method == LocalRelaxation::Ssor) {
+                            expected = reference(dense, right, block, double(omega), 1, true, std::move(expected));
+                        }
+                        const auto actual = linalg::detail::hostCopy(z);
+                        for (int i = 0; i < 5; ++i) {
+                            EXPECT_NEAR(actual[i], expected[i], (std::same_as<T, float> ? 2e-6 : 2e-14));
+                        }
+                    }
+                }
+            }
+        };
+        exercise.template operator()<float, int>();
+        exercise.template operator()<double, std::int64_t>();
+        exercise.template operator()<double, long long>();
+    }
+    TEST_F(LocalPreconditioner, CholeskySolvesEachPrincipalBlockAndFullBlock) {
+        for (int block : {1, 2, 5}) {
+            BlockRelaxationOptions<double> o;
+            o.method_ = LocalRelaxation::Cholesky;
+            o.blockSize_ = block;
+            BlockRelaxation<double> p(o);
+            p.setup(matrix<double>(dense, 5));
+            Vector<double> rhs(right), z(5);
+            p.apply(rhs, z);
+            auto v = linalg::detail::hostCopy(z);
+            for (int i = 0; i < 5; ++i) {
+                double sum = 0;
+                for (int j = (i / block) * block; j < std::min(5, (i / block + 1) * block); ++j) {
+                    sum += dense[i * 5 + j] * v[j];
+                }
+                EXPECT_NEAR(sum, right[i], 2e-14);
+            }
+        }
+    }
+    TEST_F(LocalPreconditioner, AliasMemoryStrategiesSourceOwnershipAndSetupRollback) {
+        BlockRelaxation<double> p;
+        auto a = matrix<double>(dense, 5);
+        p.setup(a);
+        a.copyValuesFromHost(std::vector<double>(a.nonZeroCount(), 0));
+        for (MemoryStrategy strategy : {MemoryStrategy(GlobalMemory{}), MemoryStrategy(PinnedMemory{}),
+                                        MemoryStrategy(MappedMemory{}), MemoryStrategy(ManagedMemory{})}) {
+            Vector<double> b(std::span<const double>(right), strategy);
+            auto* address = b.values().data();
+            p.apply(b, b);
+            EXPECT_EQ(address, b.values().data());
+            auto expected = reference(dense, right, 5, 1., 1, false);
+            expected = reference(dense, right, 5, 1., 1, true, expected);
+            auto v = linalg::detail::hostCopy(b);
+            for (int i = 0; i < 5; ++i) {
+                EXPECT_NEAR(v[i], expected[i], 2e-14);
+            }
+        }
+        EXPECT_THROW(p.setup(a), std::invalid_argument);
+        Vector<double> rhs(right), z(5);
+        p.apply(rhs, z);
+        BlockRelaxation<double> moved(std::move(p));
+        EXPECT_THROW(p.apply(rhs, z), std::logic_error);
+        moved.apply(rhs, z);
+        Vector<double> shortVector(4);
+        EXPECT_THROW(moved.apply(shortVector, z), std::invalid_argument);
+    }
+    TEST_F(LocalPreconditioner, RejectsInvalidOptionsStructureSymmetryPivotsAndBudgets) {
+        BlockRelaxationOptions<double> o;
+        o.omega_ = 0;
+        EXPECT_THROW((BlockRelaxation<double>(o)), std::invalid_argument);
+        o = {};
+        o.localSweeps_ = 2;
+        EXPECT_THROW((BlockRelaxation<double>(o)), std::invalid_argument);
+        o = {};
+        o.blockSize_ = 129;
+        EXPECT_THROW((BlockRelaxation<double>(o)), std::invalid_argument);
+        o = {};
+        o.blockOffsets_ = {0, 2, 2, 5};
+        BlockRelaxation<double> invalid(o);
+        EXPECT_THROW(invalid.setup(matrix<double>(dense, 5)), std::invalid_argument);
+        o = {};
+        o.maxDeviceBytes_ = 1;
+        BlockRelaxation<double> tiny(o);
+        EXPECT_THROW(tiny.setup(matrix<double>(dense, 5)), std::length_error);
+        o = {};
+        BlockRelaxation<double> p(o);
+        auto asymmetric = dense;
+        asymmetric[1] = -.9;
+        EXPECT_THROW(p.setup(matrix<double>(asymmetric, 5)), std::invalid_argument);
+        auto bad = dense;
+        bad[0] = -1;
+        EXPECT_THROW(p.setup(matrix<double>(bad, 5)), std::invalid_argument);
+        o.method_ = LocalRelaxation::Cholesky;
+        BlockRelaxation<double> chol(o);
+        EXPECT_THROW(chol.setup(matrix<double>({1, 2, 2, 1}, 2)), std::invalid_argument);
+        EXPECT_THROW(p.setup(CsrMatrix<double>{}), std::invalid_argument);
+        auto nan = dense;
+        nan[0] = std::numeric_limits<double>::quiet_NaN();
+        EXPECT_THROW(p.setup(matrix<double>(nan, 5)), std::invalid_argument);
+    }
+    TEST_F(LocalPreconditioner, ExplicitBlocksDuplicateCanonicalizationAndNonfiniteOutputProtection) {
+        CsrMatrix<double> a(2, 2, std::vector<int>{0, 3, 5}, std::vector<int>{1, 0, 0, 1, 0},
+                            std::vector<double>{-1, 1, 1, 2, -1});
+        BlockRelaxationOptions<double> o;
+        o.blockOffsets_ = {0, 1, 2};
+        BlockRelaxation<double> p(o);
+        p.setup(a);
+        Vector<double> rhs(std::vector<double>{2, 4}), z(std::vector<double>{9, 8});
+        p.apply(rhs, z);
+        EXPECT_EQ(linalg::detail::hostCopy(z), (std::vector<double>{1, 2}));
+        Vector<double> bad(std::vector<double>{std::numeric_limits<double>::infinity(), 1});
+        EXPECT_THROW(p.apply(bad, z), std::runtime_error);
+        EXPECT_EQ(linalg::detail::hostCopy(z), (std::vector<double>{1, 2}));
+        CsrMatrix<double> zero(1, 1, std::vector<int>{0, 2}, std::vector<int>{0, 0}, std::vector<double>{1, -1});
+        EXPECT_THROW(p.setup(zero), std::invalid_argument);
+    }
+    TEST_F(LocalPreconditioner, DiagonalHasPositiveContractAliasAndIndependentStorage) {
+        DiagonalPreconditioner<double, long long> p;
+        Vector<double> rhs(right), z(5);
+        EXPECT_THROW(p.apply(rhs, z), std::logic_error);
+        p.setup(matrix<double, long long>(dense, 5));
+        p.apply(rhs, rhs);
+        auto v = linalg::detail::hostCopy(rhs);
+        for (int i = 0; i < 5; ++i) {
+            EXPECT_DOUBLE_EQ(v[i], right[i] / dense[i * 5 + i]);
+        }
+        EXPECT_THROW(p.setup(matrix<double, long long>({-1}, 1)), std::invalid_argument);
+        Vector<double> bad(std::vector<double>{1, 2, std::numeric_limits<double>::quiet_NaN(), 4, 5});
+        EXPECT_THROW(p.apply(bad, z), std::runtime_error);
+    }
+    TEST_F(LocalPreconditioner, SmootherPreservesInitialGuessAndAliasAcrossOuterSweeps) {
+        auto a = matrix<double>(dense, 5);
+        BlockRelaxationOptions<double> o;
+        o.blockSize_ = 2;
+        BlockRelaxationSmoother<double> smoother(o, 3, .8);
+        smoother.setup(a);
+        std::vector<double> initial{1, -1, .5, 2, 3};
+        Vector<double> rhs(right), x(initial);
+        smoother.apply(rhs, x);
+        auto expected = initial;
+        for (int k = 0; k < 3; ++k) {
+            auto residual = right;
+            for (int i = 0; i < 5; ++i) {
+                for (int j = 0; j < 5; ++j) {
+                    residual[i] -= dense[i * 5 + j] * expected[j];
+                }
+            }
+            auto d = reference(dense, residual, 2, 1., 1, false);
+            d = reference(dense, residual, 2, 1., 1, true, d);
+            for (int i = 0; i < 5; ++i) {
+                expected[i] += .8 * d[i];
+            }
+        }
+        auto actual = linalg::detail::hostCopy(x);
+        for (int i = 0; i < 5; ++i) {
+            EXPECT_NEAR(actual[i], expected[i], 2e-13);
+        }
+        x.copyFromHost(right);
+        smoother.apply(x, x);
+        EXPECT_TRUE(std::isfinite(linalg::detail::hostCopy(x)[0]));
+    }
+    TEST_F(LocalPreconditioner, CgAndBiCgStabConvergeWithTrueResidualAndAmgSmootherFactory) {
+        auto a = matrix<double>(dense, 5);
+        Vector<double> rhs(right), x(std::vector<double>(5));
+        CgOptions<double> cg;
+        cg.relativeTolerance_ = 1e-11;
+        Cg<double> solver(cg, std::make_unique<BlockRelaxation<double>>());
+        solver.setup(a);
+        EXPECT_EQ(solver.apply(rhs, x).status_, SolveStatus::Converged);
+        BlockRelaxationOptions<double> o;
+        o.method_ = LocalRelaxation::ForwardSor;
+        o.blockSize_ = 2;
+        BiCgStabOptions<double> bi;
+        bi.relativeTolerance_ = 1e-10;
+        BiCgStab<double> other(bi, std::make_unique<BlockRelaxation<double>>(o));
+        other.setup(a);
+        x.copyFromHost(std::vector<double>(5));
+        EXPECT_EQ(other.apply(rhs, x).status_, SolveStatus::Converged);
+        o.method_ = LocalRelaxation::Ssor;
+        AmgOptions<double> amgOptions;
+        amgOptions.coarseRows_ = 2;
+        for (auto cycle : {AmgCycle::V, AmgCycle::W, AmgCycle::F}) {
+            amgOptions.cycle_ = cycle;
+            auto amg = std::make_unique<Amg<double>>(
+                amgOptions, [o]() { return std::make_unique<BlockRelaxationSmoother<double>>(o); });
+            BiCgStab<double> multigrid(bi, std::move(amg));
+            multigrid.setup(a);
+            x.copyFromHost(std::vector<double>(5));
+            EXPECT_EQ(multigrid.apply(rhs, x).status_, SolveStatus::Converged);
+        }
+    }
+    TEST_F(LocalPreconditioner, DeviceSwitchRestorationAndWrongDeviceRejection) {
+        int count{};
+        ASSERT_EQ(cudaGetDeviceCount(&count), cudaSuccess);
+        if (count < 2) {
+            GTEST_SKIP();
+        }
+        BlockRelaxation<double> p;
+        p.setup(matrix<double>(dense, 5));
+        Vector<double> b(right), z(5);
+        ASSERT_EQ(cudaSetDevice(1), cudaSuccess);
+        p.apply(b, z);
+        int current{};
+        ASSERT_EQ(cudaGetDevice(&current), cudaSuccess);
+        EXPECT_EQ(current, 1);
+        Vector<double> other(5);
+        EXPECT_THROW(p.apply(other, z), std::invalid_argument);
+        ASSERT_EQ(cudaSetDevice(0), cudaSuccess);
+    }
+
+    TEST_F(LocalPreconditioner, SsorOperatorIsSymmetricPositiveAndLinear) {
+        for (double omega : {0.4, 1., 1.7}) {
+            BlockRelaxationOptions<double> o;
+            o.omega_ = omega;
+            o.blockSize_ = 2;
+            BlockRelaxation<double> p(o);
+            p.setup(matrix<double>(dense, 5));
+            std::vector<double> op(25);
+            Vector<double> rhs(5), z(5);
+            for (int j = 0; j < 5; ++j) {
+                std::vector<double> e(5);
+                e[j] = 1;
+                rhs.copyFromHost(e);
+                p.apply(rhs, z);
+                auto v = linalg::detail::hostCopy(z);
+                for (int i = 0; i < 5; ++i) {
+                    op[i * 5 + j] = v[i];
+                }
+            }
+            double quadratic = 0;
+            for (int i = 0; i < 5; ++i) {
+                for (int j = 0; j < 5; ++j) {
+                    EXPECT_NEAR(op[i * 5 + j], op[j * 5 + i], 1e-14);
+                    quadratic += right[i] * op[i * 5 + j] * right[j];
+                }
+            }
+            EXPECT_GT(quadratic, 0);
+            auto factor = op;
+            for (int i = 0; i < 5; ++i) {
+                for (int j = 0; j <= i; ++j) {
+                    double v = factor[i * 5 + j];
+                    for (int k = 0; k < j; ++k) {
+                        v -= factor[i * 5 + k] * factor[j * 5 + k];
+                    }
+                    if (i == j) {
+                        ASSERT_GT(v, 0);
+                        factor[i * 5 + j] = std::sqrt(v);
+                    }
+                    else {
+                        factor[i * 5 + j] = v / factor[j * 5 + j];
+                    }
+                }
+            }
+            rhs.copyFromHost(right);
+            p.apply(rhs, z);
+            auto actual = linalg::detail::hostCopy(z);
+            for (int i = 0; i < 5; ++i) {
+                double expected = 0;
+                for (int j = 0; j < 5; ++j) {
+                    expected += op[i * 5 + j] * right[j];
+                }
+                EXPECT_NEAR(actual[i], expected, 2e-14);
+            }
+        }
+    }
+    TEST_F(LocalPreconditioner, MaximumBlockShortTailAndMoreThanOneThreadBlock) {
+        constexpr int n = 513;
+        std::vector<double> d(n * n), b(n, 1);
+        for (int i = 0; i < n; ++i) {
+            d[i * n + i] = 4;
+            if (i) {
+                d[i * n + i - 1] = -1;
+                d[(i - 1) * n + i] = -1;
+            }
+        }
+        auto a = matrix<double, long long>(d, n);
+        for (std::size_t block : {1, 128}) {
+            BlockRelaxationOptions<double> o;
+            o.blockSize_ = block;
+            o.method_ = LocalRelaxation::Cholesky;
+            BlockRelaxation<double, long long> p(o);
+            p.setup(a);
+            Vector<double> rhs(b), z(n);
+            p.apply(rhs, z);
+            auto v = linalg::detail::hostCopy(z);
+            for (int i = 0; i < n; ++i) {
+                double value = 4 * v[i];
+                if (i % block) {
+                    value -= v[i - 1];
+                }
+                if ((i + 1) % block && i + 1 < n) {
+                    value -= v[i + 1];
+                }
+                EXPECT_NEAR(value, 1, 2e-14);
+            }
+        }
+    }
+
+    TEST_F(LocalPreconditioner, FloatCholeskyWideIndicesRollbackAndSmootherAliasOracle) {
+        BlockRelaxationOptions<float> o;
+        o.method_ = LocalRelaxation::Cholesky;
+        BlockRelaxation<float, long long> p(o);
+        auto a = matrix<float, long long>(dense, 5);
+        p.setup(a);
+        std::vector<float> b(right.begin(), right.end());
+        Vector<float> rhs(b), x(5);
+        p.apply(rhs, x);
+        auto original = linalg::detail::hostCopy(x);
+        EXPECT_THROW(p.setup(matrix<float, long long>({1, 2, 2, 1}, 2)), std::invalid_argument);
+        p.apply(rhs, x);
+        EXPECT_EQ(original, linalg::detail::hostCopy(x));
+        for (int i = 0; i < 5; ++i) {
+            double value = 0;
+            for (int j = 0; j < 5; ++j) {
+                value += dense[i * 5 + j] * original[j];
+            }
+            EXPECT_NEAR(value, right[i], 2e-6);
+        }
+        BlockRelaxationOptions<double> d;
+        d.blockSize_ = 2;
+        BlockRelaxationSmoother<double> smoother(d, 2, .7);
+        smoother.setup(matrix<double>(dense, 5));
+        auto expected = right;
+        for (int sweep = 0; sweep < 2; ++sweep) {
+            auto residual = right;
+            for (int i = 0; i < 5; ++i) {
+                for (int j = 0; j < 5; ++j) {
+                    residual[i] -= dense[i * 5 + j] * expected[j];
+                }
+            }
+            auto correction = reference(dense, residual, 2, 1., 1, false);
+            correction = reference(dense, residual, 2, 1., 1, true, correction);
+            for (int i = 0; i < 5; ++i) {
+                expected[i] += .7 * correction[i];
+            }
+        }
+        for (MemoryStrategy strategy : {MemoryStrategy(GlobalMemory{}), MemoryStrategy(PinnedMemory{}),
+                                        MemoryStrategy(MappedMemory{}), MemoryStrategy(ManagedMemory{})}) {
+            Vector<double> alias(std::span<const double>(right), strategy);
+            auto* address = alias.values().data();
+            smoother.apply(alias, alias);
+            EXPECT_EQ(address, alias.values().data());
+            auto result = linalg::detail::hostCopy(alias);
+            for (int i = 0; i < 5; ++i) {
+                EXPECT_NEAR(result[i], expected[i], 2e-13);
+            }
+        }
+        Vector<double> good(right), output(right),
+            bad(std::vector<double>{1, 2, 3, 4, std::numeric_limits<double>::quiet_NaN()});
+        EXPECT_THROW(smoother.apply(bad, output), std::runtime_error);
+        EXPECT_EQ(linalg::detail::hostCopy(output), right);
+        EXPECT_THROW(smoother.setup(matrix<double>({1, 2, 3, 1}, 2)), std::invalid_argument);
+        output.copyFromHost(right);
+        smoother.apply(good, output);
+        auto result = linalg::detail::hostCopy(output);
+        for (int i = 0; i < 5; ++i) {
+            EXPECT_NEAR(result[i], expected[i], 2e-13);
+        }
+    }
+} // namespace

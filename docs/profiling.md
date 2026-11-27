@@ -16,7 +16,7 @@ EMBERFIELD_ENABLE_NVTX默认OFF。ON时CMake通过EmberField::emberfield的PUBLI
 ## 作用域接口
 
 ~~~cpp
-#include <NVTXProfiler.cuh>
+#include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 
 void assemble() {
     EMBERFIELD_NVTX_SCOPE("assembly");

@@ -108,7 +108,7 @@ INP INCLUDE 只读取数据文件。
 
 ## 验证方法
 
-`test/IO/Case/test_conversion.py` 使用标准库 unittest，覆盖解析、集合、单位、热源、热流、
+`test/Frontend/IO/Case/test_conversion.py` 使用标准库 unittest，覆盖解析、集合、单位、热源、热流、
 对流、瞬态显式适配、拓扑与拒绝语义；传入 `--executable build-output/emberfield` 后，
 将转换产物交给真实 CLI，通过四面体体源、表面热流、对流、均匀瞬态温升以及 Elmer 三角形
 的解析答案检查整个转换—组装—求解链。

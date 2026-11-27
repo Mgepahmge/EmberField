@@ -1,7 +1,7 @@
 /** @file poisson-amg.cu
  * @brief 使用 Jacobi、AMG、BiCGStab 求解二维 Poisson 五点离散系统。
  */
-#include <Solver/Iterative/BiCgStab.cuh>
+#include <Backend/Solver/Iterative/BiCgStab.cuh>
 #include <iostream>
 
 /** @brief 构造已知解为一的二维系统并输出求解报告，无参数。

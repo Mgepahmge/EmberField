@@ -213,8 +213,10 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CUDA_STANDARD 20)
 find_package(EmberField 0.1 CONFIG REQUIRED)
 add_executable(heat-client main.cu)
-target_link_libraries(heat-client PRIVATE EmberField::emberfield)
+target_link_libraries(heat-client PRIVATE EmberField::frontend)
 ~~~
+
+需要文件读取或完整运行时链接 `EmberField::frontend`；纯内存计算链接 `EmberField::emberfield`，只使用Core数据/算法时链接 `EmberField::core`。三者依赖方向和内存会话见[架构与内存API](architecture.md)。
 
 配置时设置合适的 CMAKE_CUDA_ARCHITECTURES 和 CMAKE_PREFIX_PATH。主要入口如下，参数、异常与对象生命周期的完整契约以对应公开头文件的 Doxygen 注释为准：
 
@@ -234,8 +236,8 @@ target_link_libraries(heat-client PRIVATE EmberField::emberfield)
 若只需要完整运行，main.cu 可以写为：
 
 ~~~cpp
-#include <IO/Case/ResourceLimits.cuh>
-#include <Simulation/Case/Run.cuh>
+#include <Frontend/IO/Case/ResourceLimits.cuh>
+#include <Frontend/Run.cuh>
 #include <exception>
 #include <iostream>
 
@@ -254,10 +256,10 @@ int main() {
 如果只想检查输入并取得活动域自由度数，不必组装或求解：
 
 ~~~cpp
-#include <IO/Case/Case.cuh>
-#include <IO/Mesh/Msh.cuh>
-#include <Simulation/Case/Binding.cuh>
-#include <Simulation/Case/TemperatureSpace.cuh>
+#include <Frontend/IO/Case/Case.cuh>
+#include <Frontend/IO/Mesh/Msh.cuh>
+#include <Backend/Case/Binding.cuh>
+#include <Backend/Case/TemperatureSpace.cuh>
 #include <exception>
 #include <iostream>
 #include <memory>

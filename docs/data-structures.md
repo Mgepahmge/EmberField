@@ -1,6 +1,6 @@
 # 基础数据结构
 
-公共头文件位于 `include/DataStructure/`，命名空间为 `emberfield`。链接 `EmberField::emberfield` 即可使用。
+公共头文件位于 `include/Core/DataStructure/`，命名空间为 `emberfield`。链接 `EmberField::emberfield` 即可使用。
 
 ## 内存策略与所有权
 
@@ -32,7 +32,7 @@ CUDA 错误抛出含原始错误码的 `CudaError`；尺寸、结构或可访问
 析构不抛异常并尽力释放资源，运行时关闭或设备丢失时无法保证 CUDA 释放操作成功。
 
 ```cpp
-#include <DataStructure/Storage/CudaBuffer.cuh>
+#include <Core/DataStructure/Storage/CudaBuffer.cuh>
 #include <array>
 
 const std::array<double, 3> input{1.0, 2.0, 3.0};
@@ -71,7 +71,7 @@ auto* devicePointer = target.deviceData();
 `copyDataFrom` 还要求形状完全一致。复制赋值覆盖形状、数据及策略，移动后来源为 0 行 0 列。
 
 ```cpp
-#include <DataStructure/Storage/DenseMatrix.cuh>
+#include <Core/DataStructure/Storage/DenseMatrix.cuh>
 
 emberfield::DenseMatrix<double> matrix(2, 3, emberfield::PinnedMemory{});
 matrix.at(1, 2) = 7.0;
@@ -100,7 +100,7 @@ matrix.changeMemoryType(emberfield::GlobalMemory{});
 失败时保持原矩阵，过程中需要额外临时存储。
 
 ```cpp
-#include <DataStructure/Storage/CsrMatrix.cuh>
+#include <Core/DataStructure/Storage/CsrMatrix.cuh>
 
 const int offsets[]{0, 1, 2};
 const int columns[]{0, 1};

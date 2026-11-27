@@ -26,7 +26,7 @@ apply 为同步调用，接受 global/pinned/mapped/managed 向量，保留输�
 
 ## Jacobi 平滑器
 
-`<Solver/Smoother/Jacobi.cuh>` 中的 `Jacobi<T,I>(sweeps, weight)` 使用加权 Jacobi：
+`<Backend/Solver/Smoother/Jacobi.cuh>` 中的 `Jacobi<T,I>(sweeps, weight)` 使用加权 Jacobi：
 `x <- x + weight * D^-1 * (b-A*x)`。默认两次扫描，权重为 2/3。
 setup 合并重复 CSR 元素，检查缺失、零及倒数不有限的对角线。
 失败的 setup 保留旧状态；无 setup、尺寸不匹配或跨设备调用抛异常。
@@ -36,7 +36,7 @@ GPU Jacobi 内核与库调用使用默认流并同步返回。
 
 ## AMG 预条件子
 
-`<Solver/Preconditioner/Amg.cuh>` 的 `Amg<T,I>` 使用 GPU 原生聚合构造层次，算法参考
+`<Backend/Solver/Preconditioner/Amg.cuh>` 的 `Amg<T,I>` 使用 GPU 原生聚合构造层次，算法参考
 作者的非公开项目 YHAMG-GPU。层次构造分为以下阶段：
 
 1. GPU 检查 CSR 是否规范；必要时按坐标排序、重复项求和，保留显式零。
@@ -60,7 +60,7 @@ GPU Jacobi 内核与库调用使用默认流并同步返回。
 float 与 64 位索引在 GPU 边界转换，迭代计算保持原类型，原生图仍受 int32 容量限制。
 
 `AmgOptions::cycle_` 使用公共枚举 `AmgCycle` 在以下三种调度中选择；调度实现封装于
-`src/Solver/Preconditioner/Amg.cu`，通过受约束的运算适配器组合每层操作：
+`src/Backend/Solver/Preconditioner/Amg.cu`，通过受约束的运算适配器组合每层操作：
 
 | 循环 | 递归与初值语义 |
 | --- | --- |
@@ -91,9 +91,9 @@ setup 以完整临时状态构建，失败保留旧状态。一般非对称、�
 
 ## BiCGStab 求解器
 
-`<Solver/Iterative/BiCgStab.cuh>` 的 `BiCgStab<T,I>` 实现右预条件 BiCGStab，默认使用 AMG。
+`<Backend/Solver/Iterative/BiCgStab.cuh>` 的 `BiCgStab<T,I>` 实现右预条件 BiCGStab，默认使用 AMG。
 可通过构造函数传入任意 `std::unique_ptr<Preconditioner<T,I>>`；
-`<Solver/Preconditioner/Identity.cuh>` 提供恒等预条件子，适用于无预条件基线验证。
+`<Backend/Solver/Preconditioner/Identity.cuh>` 提供恒等预条件子，适用于无预条件基线验证。
 本项目不使用 cuSOLVER。
 
 ```cpp
@@ -122,13 +122,13 @@ BiCGStab 的 setup 失败会清空就绪状态，因为注入预条件子的内�
 
 ## CG 求解器
 
-`<Solver/Iterative/Cg.cuh>` 提供 `Cg<T,I>` 和 `CgOptions<T>`。默认组合恒等预条件子，
+`<Backend/Solver/Iterative/Cg.cuh>` 提供 `Cg<T,I>` 和 `CgOptions<T>`。默认组合恒等预条件子，
 对应普通 CG；也可注入 `std::unique_ptr<Preconditioner<T,I>>` 实现 PCG。
 矩阵必须对称正定，预条件动作必须固定、线性且对称正定。
 恒等预条件子满足 CG 的数学要求；使用 AMG 时还必须满足下述组合条件。
 
 ```cpp
-#include <Solver/Iterative/Cg.cuh>
+#include <Backend/Solver/Iterative/Cg.cuh>
 
 emberfield::CgOptions<double> options;
 options.relativeTolerance_ = 1e-10;

@@ -1,9 +1,9 @@
 /** @file prepare-inspect.cu
  * @brief 从完整算例检查几何、物理条件和流式主机/GPU局部贡献，不生成全局矩阵。
  */
-#include <IO/Case/Case.cuh>
-#include <IO/Mesh/Msh.cuh>
-#include <Simulation/Case/GpuPreparation.cuh>
+#include <Backend/Case/GpuPreparation.cuh>
+#include <Frontend/IO/Case/Case.cuh>
+#include <Frontend/IO/Mesh/Msh.cuh>
 #include <algorithm>
 #include <cmath>
 #include <iostream>

@@ -1,0 +1,66 @@
+/** @file LocalBlock.cuh @brief 借用设备数组的启动接口，不分配资源。 */
+#pragma once
+#include <Core/DataStructure/Scalar.cuh>
+#include <Core/DataStructure/Solver/BlockAction.cuh>
+#include <Core/DataStructure/Storage/CsrMatrix.cuh>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+namespace emberfield::operators::local {
+    using preconditioner::detail::BlockAction;
+    /** @brief 提取对角，可选择正值约束。@tparam T 标量。@param n 行数。@param rp 偏移。
+     * @param ci 列号。@param av 数值。@param wide 宽索引。@param inv 逆对角输出。
+     * @param positive 是否要求正。@param status 状态。@pre 规范有限CSR。@note 无返回值。
+     * @code diagonalKernel(n,rp,ci,av,false,d,true,status); @endcode */
+    template <linalg::Scalar T>
+    void diagonalKernel(std::size_t n, const void* rp, const void* ci, const T* av, bool wide, T* inv, bool positive,
+                        int* status);
+
+    /** @brief 并行对角缩放。@tparam T 标量。@param n 长度。@param inv 逆对角。
+     * @param rhs 输入。@param out 输出。@param status 状态。@pre 地址合法。@note 无返回值。
+     * @code scaleKernel(n,d,r,z,s); @endcode */
+    template <linalg::Scalar T>
+    void scaleKernel(std::size_t n, const T* inv, const T* rhs, T* out, int* status);
+
+    /** @brief 验证完整矩阵数值对称性，缺失转置项按零处理。@tparam T 标量。
+     * @param n 行数。@param rp 偏移。@param ci 列号。@param av 数值。@param wide 宽索引。
+     * @param status 状态。@pre 规范有限方阵。@note 无返回值。
+     * @code symmetryKernel(n,rp,ci,av,false,s); @endcode */
+    template <linalg::Scalar T>
+    void symmetryKernel(std::size_t n, const void* rp, const void* ci, const T* av, bool wide, int* status);
+
+    /** @brief 每线程一块计数局部非零。@param q 块数。@param blocks 分界。@param rp 原偏移。
+     * @param ci 列号。@param wide 索引宽度。@param counts 行计数，首项为零。
+     * @pre 地址有效。@note 无返回值。@code countKernel(q,b,rp,ci,w,c); @endcode */
+    void countKernel(std::size_t q, const std::size_t* blocks, const void* rp, const void* ci, bool wide,
+                     std::size_t* counts);
+
+    /** @brief 按规范原行序填充局部CSR。@tparam T 标量。@param q 块数。@param blocks 分界。
+     * @param rp 原偏移。@param ci 原列号。@param av 原数值。@param wide 索引宽度。
+     * @param localRp 局部偏移。@param localCi 块内列号输出。@param localAv 数值输出。
+     * @pre 已计数并扫描。@note 无返回值。@code fillKernel(q,b,rp,ci,av,w,p,c,v); @endcode */
+    template <linalg::Scalar T>
+    void fillKernel(std::size_t q, const std::size_t* blocks, const void* rp, const void* ci, const T* av, bool wide,
+                    const std::size_t* localRp, std::size_t* localCi, T* localAv);
+
+    /** @brief 分解每个局部SPD块，下三角因子行主序保存。@tparam T 标量。
+     * @param q 块数。@param blocks 分界。@param fp 稠密块偏移。@param rp 局部偏移。
+     * @param ci 局部列号。@param av 局部数值。@param factor 因子输出。@param status 状态。
+     * @pre 数值对称正对角，未必正定。@note 无返回值。@code factorKernel(q,b,fp,rp,ci,av,f,s); @endcode
+     */
+    template <linalg::Scalar T>
+    void factorKernel(std::size_t q, const std::size_t* blocks, const std::size_t* fp, const std::size_t* rp,
+                      const std::size_t* ci, const T* av, T* factor, int* status);
+
+    /** @brief 每线程块内固定顺序求解，不读取邻块解。@tparam T 标量。
+     * @param q 块数。@param blocks 分界。@param rp 局部偏移。@param ci 局部列号。
+     * @param av 局部数值。@param inv 逆对角。@param fp 因子偏移，可空。@param factor 因子，可空。
+     * @param action 动作。@param omega 因子。@param sweeps 固定扫描数。@param rhs 输入。
+     * @param z 输出。@param aux 辅助向量。@param status 状态。@pre 状态成功建立。
+     * @note 无返回值。@code solveKernel(q,b,rp,ci,av,d,fp,f,a,w,s,r,z,y,e); @endcode */
+    template <linalg::Scalar T>
+    void solveKernel(std::size_t q, const std::size_t* blocks, const std::size_t* rp, const std::size_t* ci,
+                     const T* av, const T* inv, const std::size_t* fp, const T* factor, BlockAction action, T omega,
+                     int sweeps, const T* rhs, T* z, T* aux, int* status);
+
+} // namespace emberfield::operators::local

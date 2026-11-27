@@ -1,9 +1,9 @@
 /** @file case-inspect.cu
  * @brief 展示独立配置加载、MSH读取与算例绑定，输出阶段诊断而不伪装执行求解。
  */
-#include <IO/Case/Case.cuh>
-#include <IO/Mesh/Msh.cuh>
-#include <Simulation/Case/Binding.cuh>
+#include <Backend/Case/Binding.cuh>
+#include <Frontend/IO/Case/Case.cuh>
+#include <Frontend/IO/Mesh/Msh.cuh>
 #include <exception>
 #include <iostream>
 #include <memory>

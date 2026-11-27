@@ -1,8 +1,8 @@
 /** @file local-preconditioners.cu @brief 在相同已知解系统上比较固定局部预条件动作。 */
-#include <Solver/Iterative/BiCgStab.cuh>
-#include <Solver/Iterative/Cg.cuh>
-#include <Solver/Preconditioner/BlockRelaxation.cuh>
-#include <Solver/Preconditioner/DiagonalPreconditioner.cuh>
+#include <Backend/Solver/Iterative/BiCgStab.cuh>
+#include <Backend/Solver/Iterative/Cg.cuh>
+#include <Backend/Solver/Preconditioner/BlockRelaxation.cuh>
+#include <Backend/Solver/Preconditioner/DiagonalPreconditioner.cuh>
 #include <algorithm>
 #include <chrono>
 #include <cmath>

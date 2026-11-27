@@ -1,0 +1,36 @@
+/** @file Metadata.cuh @brief 输出所需的静态元数据和Backend到Frontend的显式适配。 */
+#pragma once
+#include <Core/DataStructure/Case/Results.cuh>
+#include <Frontend/IO/Case/Document.cuh>
+namespace emberfield::problem {
+    class AssembledThermalModel;
+    class ThermalPostprocessPlan;
+} // namespace emberfield::problem
+namespace emberfield::io {
+    /** @brief 物理组字典条目。@code PhysicalGroupMetadata group{2,11,"plate"}; @endcode */
+    struct PhysicalGroupMetadata {
+        int dimension_;
+        std::int64_t tag_;
+        std::optional<std::string> name_; ///< 维数、标签和可选名称。
+    };
+    /** @brief 输出摘要需要的值及共享不可变网格，不拥有计算计划。
+     * @code auto metadata=makeArchiveMetadata(document,model,postprocess); @endcode */
+    struct ArchiveMetadata {
+        CaseDocument document_; ///< 有效物理及来源/发布选项。
+        std::shared_ptr<const mesh::Mesh> mesh_; ///< 原始不可变网格身份。
+        std::shared_ptr<const field::VisualizationGrid> grid_; ///< 已准备的可视化网格。
+        std::vector<problem::MonitorLocation> monitors_; ///< 类型化监测定位。
+        std::vector<PhysicalGroupMetadata> physicalGroups_; ///< 已出现物理组。
+        unsigned dimension_{}; ///< 物理维数。
+        std::size_t dofCount_{}, nonzeros_{}; ///< 已组装系统规模。
+    };
+    /** @brief 从计算结果提取发布数据，随后可以销毁计算计划。
+     * @param document 来源及发布选项。@param model 同源模型。@param postprocess 同源后处理计划。
+     * @pre 三者同源。@return 拥有元数据和网格共享所有权。
+     * @code auto metadata=makeArchiveMetadata(doc,model,plan); @endcode */
+    ArchiveMetadata makeArchiveMetadata(const CaseDocument& document, const problem::AssembledThermalModel& model,
+                                        const problem::ThermalPostprocessPlan& postprocess);
+    /** @brief 编码监测定位字典。@param locations 类型化定位。@pre 位置完整有效。
+     * @return JSON数组UTF-8文本。@code auto json=serializeMonitorLocations(plan.monitorLocations()); @endcode */
+    std::string serializeMonitorLocations(std::span<const problem::MonitorLocation> locations);
+} // namespace emberfield::io

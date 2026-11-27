@@ -1,0 +1,21 @@
+/** @file Aggregation.cuh @brief 显式借用匹配和吸收工作区的AMG算法。 */
+#pragma once
+namespace emberfield::algorithms::solver {
+    /** @brief 同步互选匹配的固定轮数递推。
+     * @param rows 图阶数。@param offsets CSR偏移。@param columns 列号。@param values 正边权。
+     * @param rounds 轮数1..8。@param mates 已初始化为-1的可写配对。@param proposals rows长scratch。
+     * @pre 对称正权无自环图，当前设备及数组有效，不与CSR交叠。
+     * @note 无；库失败抛异常。@code matching(n,rp,ci,a,8,mates,proposals); @endcode */
+    void matching(int rows, const int* offsets, const int* columns, const double* values, int rounds, int* mates,
+                  int* proposals);
+    /** @brief 使用两轮完整快照吸收单点；输出最终map和成员表。
+     * @param rows 图阶数。@param coarse 聚合数。@param offsets CSR偏移。@param columns 列号。@param values 权重。
+     * @param map rows长可写映射。@param nextMap rows长scratch。@param sizes coarse+1长可写大小。
+     * @param memberSlots coarse*4长可写成员表。@param proposals rows长提议scratch。
+     * @param weights rows长提议权重scratch。
+     * @pre 初始成员表有效，聚合最多4点，各可写数组互不交叠且当前设备有效。
+     * @note 无；失败后候选scratch可能部分修改，调用方丢弃未完成构建。
+     * @code absorbSingletons(n,nc,rp,ci,a,map,next,sizes,members,p,w); @endcode */
+    void absorbSingletons(int rows, int coarse, const int* offsets, const int* columns, const double* values, int* map,
+                          int* nextMap, int* sizes, int* memberSlots, int* proposals, double* weights);
+} // namespace emberfield::algorithms::solver

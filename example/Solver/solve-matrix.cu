@@ -1,9 +1,9 @@
 /** @file solve-matrix.cu
  * @brief 读取真实稀疏矩阵，通过构造已知解验证求解器的收敛与前向误差。
  */
-#include <IO/Matrix/MatrixMarket.cuh>
-#include <Solver/Iterative/BiCgStab.cuh>
-#include <Solver/Preconditioner/Identity.cuh>
+#include <Backend/Solver/Iterative/BiCgStab.cuh>
+#include <Backend/Solver/Preconditioner/Identity.cuh>
+#include <Frontend/IO/Matrix/MatrixMarket.cuh>
 #include <chrono>
 #include <fstream>
 #include <iomanip>

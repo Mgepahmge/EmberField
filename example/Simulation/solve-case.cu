@@ -1,11 +1,11 @@
 /** @file solve-case.cu
  * @brief 加载完整JSON与MSH，GPU组装稳态或多步后向Euler系统并调用已有求解器。
  */
-#include <IO/Case/Case.cuh>
-#include <IO/Mesh/Msh.cuh>
-#include <Simulation/Case/System.cuh>
-#include <Solver/Iterative/BiCgStab.cuh>
-#include <Solver/Iterative/Cg.cuh>
+#include <Backend/Case/System.cuh>
+#include <Backend/Solver/Iterative/BiCgStab.cuh>
+#include <Backend/Solver/Iterative/Cg.cuh>
+#include <Frontend/IO/Case/Case.cuh>
+#include <Frontend/IO/Mesh/Msh.cuh>
 #include <iostream>
 #include <limits>
 namespace {

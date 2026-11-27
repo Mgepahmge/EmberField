@@ -1,9 +1,9 @@
 /** @file storage.cu
  * @brief 演示向量、稠密矩阵、CSR 矩阵以及不同内存策略上的内核访问。
  */
-#include <DataStructure/Storage/CsrMatrix.cuh>
-#include <DataStructure/Storage/DenseMatrix.cuh>
-#include <DataStructure/Storage/Vector.cuh>
+#include <Core/DataStructure/Storage/CsrMatrix.cuh>
+#include <Core/DataStructure/Storage/DenseMatrix.cuh>
+#include <Core/DataStructure/Storage/Vector.cuh>
 
 #include <array>
 #include <iostream>

@@ -1,9 +1,9 @@
 /** @file space-inspect.cu
  * @brief 从算例配置建立并检查有限元空间，可验证MSH保存重载后的持久身份映射。
  */
-#include <IO/Case/Case.cuh>
-#include <IO/Mesh/Msh.cuh>
-#include <Simulation/Case/TemperatureSpace.cuh>
+#include <Backend/Case/TemperatureSpace.cuh>
+#include <Frontend/IO/Case/Case.cuh>
+#include <Frontend/IO/Mesh/Msh.cuh>
 #include <algorithm>
 #include <exception>
 #include <iostream>

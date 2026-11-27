@@ -1,7 +1,7 @@
 /** @file linear-algebra.cu
  * @brief 展示向量运算符与 cuSPARSE 矩阵向量积。
  */
-#include <Numerics/LinearAlgebra/LinearAlgebra.cuh>
+#include <Backend/Solver/LinearAlgebra/LinearAlgebra.cuh>
 #include <iostream>
 
 /** @brief 执行线性代数示例；无参数、无额外约束。

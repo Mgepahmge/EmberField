@@ -13,7 +13,7 @@
 ## 独立使用
 
 ```cpp
-#include <FEM/Space/Space.cuh>
+#include <Backend/FEM/Space/Space.cuh>
 
 using namespace emberfield;
 std::vector<mesh::CellRef> active{{0, 0}, {0, 1}};
@@ -38,7 +38,7 @@ if (result.space_) {
 ## 从算例准备空间
 
 ```cpp
-#include <Simulation/Case/TemperatureSpace.cuh>
+#include <Backend/Case/TemperatureSpace.cuh>
 auto space = emberfield::problem::buildTemperatureSpace(*binding.bound_);
 ```
 
