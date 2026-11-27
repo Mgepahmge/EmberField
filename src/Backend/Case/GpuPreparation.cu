@@ -1,5 +1,9 @@
-/** @file GpuPreparation.cu
+/**
+ * @file src/Backend/Case/GpuPreparation.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 批量适配物性和条件，所有局部积分及源向量叠加在GPU执行。
+ *
+ * @details 用于内存算例流程，与文件解析及结果发布解耦。
  */
 #include <Backend/Case/GpuPreparation.cuh>
 #include <Backend/Case/Temporal.cuh>
@@ -9,9 +13,17 @@
 #include "ThermalSampling.cuh"
 namespace emberfield::problem {
     namespace {
-        /** @brief 在分配积分表前检查实体及平坦数组预算。@param count 实体数。
-         * @param scalars 每实体最大数组长度。@param limits 预算。@pre 无。
-         * @note 无返回值，非法参数invalid_argument，超额length_error。@code budget(n,48,limits); @endcode */
+        /*!
+         * @brief 在分配积分表前检查实体及平坦数组预算。
+         * @param[in] count 实体数。
+         * @param[in] scalars 每实体最大数组长度。
+         * @param[in] limits 预算。
+         * @pre 无。
+         * @note 无返回值，非法参数invalid_argument，超额length_error。
+         * @code
+         * budget(n,48,limits);
+         * @endcode
+         */
         void budget(std::size_t count, std::size_t scalars, thermal::GpuBatchLimits limits) {
             if (!count || !limits.maxElements_ || !limits.maxScalars_) {
                 throw std::invalid_argument("GPU请求非空且预算为正");

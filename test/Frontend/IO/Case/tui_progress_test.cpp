@@ -1,4 +1,4 @@
-/** @file tui_progress_test.cpp @brief 验证残差指标、观察契约及数值结果不变。 */
+
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
 #include <Backend/Solver/Iterative/Cg.cuh>
 #include <Frontend/Run.cuh>
@@ -16,8 +16,8 @@
 namespace {
     using namespace emberfield;
     using cli::ConvergenceProgress;
-    /** @brief 返回平台进程号，隔离测试输出目录。无参数、无额外约束。
-     * @return 当前进程号。@code auto id = currentProcessId(); @endcode */
+
+
     int currentProcessId() noexcept {
 #ifdef _WIN32
         return _getpid();
@@ -70,19 +70,19 @@ namespace {
                   SolveStatus::NonFinite});
         EXPECT_FALSE(p.fraction());
     }
-    /** @brief 固定容量避免无异常回调内分配。@code Capture capture; @endcode */
+
     struct Capture final : IterationObserver<double> {
-        std::array<IterationInfo<double>, 256> events_{}; ///< 有界事件。
-        std::size_t size_{}; ///< 已记录事件数。
-        /** @brief 保存事件。@param info 标量。@pre 无。@note 无返回值。@code onIteration(info); @endcode */
+        std::array<IterationInfo<double>, 256> events_{};
+        std::size_t size_{};
+
         void onIteration(const IterationInfo<double>& info) noexcept override {
             if (size_ < events_.size()) {
                 events_[size_++] = info;
             }
         }
     };
-    /** @brief 在同一个固定SPD系统上比较有无观察者。@param bicg 是否使用BiCGStab。
-     * @pre CUDA可用。@note 无返回值。@code compareSolve(false); @endcode */
+
+
     void compareSolve(bool bicg) {
         int devices = 0;
         if (cudaGetDeviceCount(&devices) != cudaSuccess || !devices) {
@@ -154,12 +154,12 @@ namespace {
         EXPECT_EQ(destination.setObserver(nullptr), nullptr);
         EXPECT_EQ(source.setObserver(nullptr), &capture);
     }
-    /** @brief 实际运行事件的无分配检查器。@code RunCapture capture; @endcode */
+
     struct RunCapture final : problem::RunObserver {
-        problem::RunControl* control_{}; ///< 可选在首个提交后取消。
-        std::size_t total_{}, committed_{}, started_{}, accepted_{}, finished_{}; ///< 协议计数。
-        std::array<std::size_t, 5> workTotals_{}; ///< 实际执行类别分母。
-        /** @brief 校验批计数。@param info 批快照。@pre 无。@note 无返回值。@code onProgress(info); @endcode */
+        problem::RunControl* control_{};
+        std::size_t total_{}, committed_{}, started_{}, accepted_{}, finished_{};
+        std::array<std::size_t, 5> workTotals_{};
+
         void onProgress(const problem::ProgressInfo& info) noexcept override {
             valid_ &= !info.determinate_ || info.completed_ <= info.total_;
             if (info.determinate_) {
@@ -167,9 +167,9 @@ namespace {
                     std::max(workTotals_[static_cast<int>(info.work_)], info.total_);
             }
         }
-        bool valid_{true}; ///< 回调内只累计判定，断言在调用后执行。
-        int code_{-1}; ///< 最终退出码。
-        /** @brief 检查事件。@param e 事件。@pre 无。@note 无返回值。@code onEvent(e); @endcode */
+        bool valid_{true};
+        int code_{-1};
+
         void onEvent(const problem::RunEvent& e) noexcept override {
             using problem::RunEventKind;
             if (e.kind_ == RunEventKind::Metadata) {

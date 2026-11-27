@@ -1,6 +1,3 @@
-/** @file data_structure_test.cpp
- * @brief 验证存储策略传播、跨类型数据复制、矩阵不变量及非法输入处理。
- */
 #include <Core/DataStructure/Storage/CsrMatrix.cuh>
 #include <Core/DataStructure/Storage/DenseMatrix.cuh>
 #include <Core/DataStructure/Storage/Vector.cuh>
@@ -13,7 +10,7 @@
 #include <type_traits>
 #include <utility>
 
-/** @brief 包含数据结构单元测试及测试辅助设施。 */
+
 namespace {
     using namespace emberfield;
 
@@ -29,9 +26,7 @@ namespace {
     static_assert(std::is_nothrow_move_assignable_v<DenseMatrix<double>>);
     static_assert(std::is_nothrow_move_assignable_v<CsrMatrix<double>>);
 
-    /** @brief 构造测试策略。@param type 类型。@pre type 为已定义枚举值。@return 策略。
-     * @code auto strategy = strategyFor(MemoryType::Global); @endcode
-     */
+
     MemoryStrategy strategyFor(MemoryType type) {
         switch (type) {
         case MemoryType::Global:
@@ -46,9 +41,7 @@ namespace {
         throw std::invalid_argument("Unknown memory type");
     }
 
-    /** @brief 检查测试设备是否可用。@param reason 不可用原因。@pre reason 有效。
-     * @return 可用时为真。@code std::string reason; const bool ready = cudaAvailable(reason); @endcode
-     */
+
     bool cudaAvailable(std::string& reason) {
         int count{};
         const auto result = cudaGetDeviceCount(&count);
@@ -64,9 +57,7 @@ namespace {
         return true;
     }
 
-    /** @brief 检查测试内存类型支持情况。@param type 类型。@pre 已选定设备 0。
-     * @return 支持时为真。@code const bool supported = supports(MemoryType::Mapped); @endcode
-     */
+
     bool supports(MemoryType type) {
         int result{};
         if (type == MemoryType::Mapped) {
@@ -78,9 +69,7 @@ namespace {
         return true;
     }
 
-    /** @brief 验证空缓冲区的类型传播和空指针行为，无参数、无额外约束、无返回值。
-     * @code ./build/test/emberfield_tests --gtest_filter=BufferTest.emptyOwnership @endcode
-     */
+
     TEST(BufferTest, emptyOwnership) {
         CudaBuffer<int> source(PinnedMemory{});
         CudaBuffer<int> target(MappedMemory{});
@@ -103,18 +92,14 @@ namespace {
         EXPECT_TRUE(source.empty());
     }
 
-    /** @brief 验证分配前的字节数溢出检查，无参数、无额外约束、无返回值。
-     * @code ./build/test/emberfield_tests --gtest_filter=BufferTest.rejectsSizeOverflow @endcode
-     */
+
     TEST(BufferTest, rejectsSizeOverflow) {
         const auto count = std::numeric_limits<std::size_t>::max() / sizeof(double) + 1;
         EXPECT_THROW((CudaBuffer<double>(count)), std::length_error);
         EXPECT_THROW((DenseMatrix<double>(std::numeric_limits<std::size_t>::max(), 2)), std::length_error);
     }
 
-    /** @brief 验证空缓冲区拒绝错误的主机数组长度，无参数、无额外约束、无返回值。
-     * @code ./build/test/emberfield_tests --gtest_filter=BufferTest.rejectsHostSizeMismatch @endcode
-     */
+
     TEST(BufferTest, rejectsHostSizeMismatch) {
         CudaBuffer<int> buffer;
         std::array<int, 1> values{1};
@@ -122,9 +107,7 @@ namespace {
         EXPECT_THROW(buffer.copyToHost(values), std::invalid_argument);
     }
 
-    /** @brief 验证空矩阵移动后的维度以及形状校验，无参数、无额外约束、无返回值。
-     * @code ./build/test/emberfield_tests --gtest_filter=DenseMatrixTest.emptyShapeAndMove @endcode
-     */
+
     TEST(DenseMatrixTest, emptyShapeAndMove) {
         DenseMatrix<double> source(3, 0, PinnedMemory{});
         DenseMatrix<double> target(std::move(source));
@@ -141,9 +124,7 @@ namespace {
         EXPECT_EQ(target.rowCount(), 3);
     }
 
-    /** @brief 验证 CSR 数组长度与端点错误在分配前被拒绝，无参数、无额外约束、无返回值。
-     * @code ./build/test/emberfield_tests --gtest_filter=CsrMatrixTest.rejectsInvalidSizesAndEndpoints @endcode
-     */
+
     TEST(CsrMatrixTest, rejectsInvalidSizesAndEndpoints) {
         const std::array<int, 3> offsets{0, 1, 2};
         const std::array<int, 2> columns{0, 1};
@@ -157,9 +138,7 @@ namespace {
         EXPECT_THROW((CsrMatrix<double>(2, 2, badEnd, columns, values)), std::invalid_argument);
     }
 
-    /** @brief 验证 CSR 偏移和列索引的合法性检查，无参数、无额外约束、无返回值。
-     * @code ./build/test/emberfield_tests --gtest_filter=CsrMatrixTest.rejectsInvalidIndices @endcode
-     */
+
     TEST(CsrMatrixTest, rejectsInvalidIndices) {
         const std::array<int, 4> decreasing{0, 2, 1, 2};
         const std::array<int, 4> negative{0, -1, 1, 2};
@@ -176,9 +155,7 @@ namespace {
         EXPECT_THROW((CsrMatrix<double>(2, 2, offsets, oversizedColumns, values)), std::invalid_argument);
     }
 
-    /** @brief 验证 CSR 索引类型范围检查和默认空对象，无参数、无额外约束、无返回值。
-     * @code ./build/test/emberfield_tests --gtest_filter=CsrMatrixTest.indexOverflowAndEmptyMove @endcode
-     */
+
     TEST(CsrMatrixTest, indexOverflowAndEmptyMove) {
         EXPECT_THROW((CsrMatrix<double>(std::numeric_limits<std::size_t>::max(), 2, {}, {}, {})), std::length_error);
         CsrMatrix<double> source;
@@ -194,14 +171,9 @@ namespace {
         target = std::move(targetAlias);
     }
 
-    /** @brief 为全部源、目标内存类型组合提供真实 CUDA 测试环境。
-     * @code ./build/test/emberfield_tests --gtest_filter=allMemoryPairs* @endcode
-     */
+
     class CudaTransferTest : public ::testing::TestWithParam<std::tuple<MemoryType, MemoryType>> {
     protected:
-        /** @brief 初始化设备并跳过不支持的类型，无参数、无额外约束、无返回值。
-         * @code SetUp(); @endcode
-         */
         void SetUp() override {
             std::string reason;
             if (!cudaAvailable(reason)) {
@@ -213,9 +185,7 @@ namespace {
         }
     };
 
-    /** @brief 验证跨类型只复制数据与深拷贝赋值，无参数。@pre CUDA 可用。@note 无返回值。
-     * @code ./build/test/emberfield_tests --gtest_filter=*copyDataAndAssignment* @endcode
-     */
+
     TEST_P(CudaTransferTest, copyDataAndAssignment) {
         const auto [sourceType, targetType] = GetParam();
         const std::array<int, 4> expected{1, -2, 3, 7};
@@ -243,10 +213,7 @@ namespace {
         EXPECT_EQ(actual, expected);
     }
 
-    /** @brief 验证转换保留数据、移动接管所有权及主机设备视图，无参数。
-     * @pre CUDA 可用。@note 无返回值。
-     * @code ./build/test/emberfield_tests --gtest_filter=*conversionAndMove* @endcode
-     */
+
     TEST_P(CudaTransferTest, conversionAndMove) {
         const auto [sourceType, targetType] = GetParam();
         const std::array<int, 4> expected{3, 1, 4, 1};
@@ -289,10 +256,7 @@ namespace {
                                                 ::testing::Values(MemoryType::Global, MemoryType::Pinned,
                                                                   MemoryType::Mapped, MemoryType::Managed)));
 
-    /** @brief 验证组合向量在全部内存策略配对下的所有权与复制语义，无参数。
-     * @pre CUDA 可用。@note 无返回值。
-     * @code ./build/test/emberfield_tests --gtest_filter=VectorTest.* @endcode
-     */
+
     TEST(VectorTest, composedStoragePreservesOwnershipAndPolicy) {
         std::string reason;
         if (!cudaAvailable(reason)) {
@@ -345,8 +309,7 @@ namespace {
         }
     }
 
-    /** @brief 验证稠密矩阵布局与所有权，无参数。@pre CUDA 可用。@note 无返回值。
-     * @code ./build/test/emberfield_tests --gtest_filter=DenseMatrixTest.storageAndValueSemantics @endcode */
+
     TEST(DenseMatrixTest, storageAndValueSemantics) {
         std::string reason;
         if (!cudaAvailable(reason)) {
@@ -375,9 +338,7 @@ namespace {
         EXPECT_EQ(moved.at(1, 2), 6);
     }
 
-    /** @brief 验证 CSR 三缓冲区的一致性及深拷贝，无参数。@pre CUDA 可用。@note 无返回值。
-     * @code ./build/test/emberfield_tests --gtest_filter=CsrMatrixTest.storageAndValueSemantics @endcode
-     */
+
     TEST(CsrMatrixTest, storageAndValueSemantics) {
         std::string reason;
         if (!cudaAvailable(reason)) {
@@ -415,10 +376,7 @@ namespace {
         EXPECT_EQ(emptyRows.nonZeroCount(), 0);
     }
 
-    /** @brief 验证设备归属、上下文恢复以及跨设备复制的拒绝行为，无参数。
-     * @pre 至少两个 CUDA 设备可用。@note 无返回值。
-     * @code ./build/test/emberfield_tests --gtest_filter=BufferTest.deviceOwnership @endcode
-     */
+
     TEST(BufferTest, deviceOwnership) {
         std::string reason;
         if (!cudaAvailable(reason)) {

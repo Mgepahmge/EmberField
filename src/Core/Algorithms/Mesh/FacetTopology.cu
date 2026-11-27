@@ -1,13 +1,25 @@
-/** @file FacetTopology.cu @brief 不分配容器的侧枚举与确定性排序。 */
+/**
+ * @file src/Core/Algorithms/Mesh/FacetTopology.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 不分配容器的侧枚举与确定性排序。
+ *
+ * @details 按计算步骤组织操作，并显式接收输入与可写工作区。
+ */
+
+/**
+ * @namespace emberfield::algorithms::mesh
+ * @brief 枚举并归并网格侧面，构造邻接关系。
+ */
+
 #include <Core/Algorithms/Mesh/FacetTopology.cuh>
 #include <algorithm>
 #include <stdexcept>
 namespace emberfield::algorithms::mesh {
     namespace {
         struct SideLayout {
-            std::array<std::array<Index, 4>, 6> nodes_{};
-            std::array<std::size_t, 6> sizes_{};
-            std::size_t count_{};
+            std::array<std::array<Index, 4>, 6> nodes_{}; //!< 此单元的各侧节点编号。
+            std::array<std::size_t, 6> sizes_{}; //!< 各局部侧的节点数。
+            std::size_t count_{}; //!< 有效的局部侧数。
             SideLayout() = default;
             SideLayout(std::initializer_list<std::initializer_list<Index>> sides) {
                 for (auto side : sides) {

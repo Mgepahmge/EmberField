@@ -1,6 +1,3 @@
-/** @file assembly_test.cpp
- * @brief 独立符号图、分量及GPU稳定散加的正确性与失败保护测试。
- */
 #include <limits>
 #include <numeric>
 #include "support/AssemblyFixture.cuh"

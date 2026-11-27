@@ -1,7 +1,16 @@
-#include <Core/Algorithms/Thermal/BackwardEuler.cuh>
-/** @file Operations.cu
+/**
+ * @file src/Backend/Thermal/LinearSystem/Operations.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief GPU校验规范模式、组合后向Euler系数并从原始矩阵同步消元全部规定值。
+ *
+ * @details 形成稳态或后向欧拉候选系统，组合离散分量，并保留规定温度消元前后的矩阵关系。
  */
+#include <Core/Algorithms/Thermal/BackwardEuler.cuh>
+/**
+ * @namespace emberfield::systems
+ * @brief 构建带约束的稳态或瞬态线性系统。
+ */
+
 #include <Backend/Solver/LinearAlgebra/IterationContext.cuh>
 #include <Backend/Thermal/LinearSystem/Operations.cuh>
 #include <Backend/Thermal/LinearSystem/StepPlan.cuh>
@@ -12,20 +21,46 @@
 #include "../../../Core/DataStructure/Execution/DeviceChecks.cuh"
 namespace emberfield::systems {
     namespace detail {
-        /** @brief 接管已通过检查的系统候选。
-         * @code auto s=SystemAccess::make(std::move(a),std::move(b)); @endcode */
+        /**
+         * @class emberfield::systems::detail::SystemAccess
+         * @brief 接管已通过检查的系统候选。
+         * @code
+         * auto s=SystemAccess::make(std::move(a),std::move(b));
+         * @endcode
+         */
         class SystemAccess {
         public:
-            /** @brief 接管组合值。@param a 矩阵。@param b 右端。@pre 全部验证成功。
-             * @return 拥有系统。@code auto s=make(a,b); @endcode */
+            /*!
+             * @brief 接管组合值。
+             * @param[in] a 矩阵。
+             * @param[in] b 右端。
+             * @pre 全部验证成功。
+             * @return 拥有系统。
+             * @code
+             * auto s=make(a,b);
+             * @endcode
+             */
             static LinearSystem make(Matrix a, Vector<double> b) { return LinearSystem(std::move(a), std::move(b)); }
         };
     } // namespace detail
     namespace {
 
 
-        /** @brief 校验规范矩阵。@param a 输入。@pre 无。@note 无返回；非法输入invalid_argument。
-         * @code validate(a); @endcode */
+        /*!
+         * @brief 校验规范矩阵。
+
+
+         * @param[in] a 输入。
+
+
+         * @pre 无。
+
+
+         * @note 无返回；非法输入invalid_argument。
+         * @code
+         * validate(a);
+         * @endcode
+         */
         void validate(const Matrix& a) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::systems::validate", emberfield::NvtxColor::Cyan);
             if (!a.rowCount() || a.rowCount() != a.columnCount()) {
@@ -45,8 +80,17 @@ namespace emberfield::systems {
                 throw std::invalid_argument("系统CSR必须规范、含全对角且数值有限");
             }
         }
-        /** @brief 校验向量形状、设备与有限性。@param x 向量。@param n 维度。@param dev 设备。
-         * @pre 无。@note 无返回；非法输入invalid_argument。@code validate(x,n,dev); @endcode */
+        /*!
+         * @brief 校验向量形状、设备与有限性。
+         * @param[in] x 向量。
+         * @param[in] n 维度。
+         * @param[in] dev 设备。
+         * @pre 无。
+         * @note 无返回；非法输入invalid_argument。
+         * @code
+         * validate(x,n,dev);
+         * @endcode
+         */
         void validate(const Vector<double>& x, std::size_t n, int dev) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::systems::validate", emberfield::NvtxColor::Cyan);
             if (x.size() != n) {
@@ -190,16 +234,31 @@ namespace emberfield::systems {
     }
 
     namespace detail {
-        /** @brief 固定系统资源与独占右端暂存。@code Impl p(s,m,dt,dofs); @endcode */
+        /**
+         * @brief 固定系统资源与独占右端暂存。
+         * @code
+         * Impl p(s,m,dt,dofs);
+         * @endcode
+         */
         struct BackwardEulerPlan::Impl {
-            Matrix original_, eliminated_; ///< 未消元与已消元独立矩阵。
-            std::unique_ptr<linalg::IterationContext<double, assembly::Index>> mass_; ///< 拥有M/dt快照和乘法资源。
-            std::vector<std::uint64_t> dofs_; ///< 固定有序约束集合。
-            CudaBuffer<unsigned char> mask_; ///< 固定约束掩码。
-            CudaBuffer<double> prescribed_; ///< 当前稠密g暂存。
-            /** @brief 创建固定矩阵和资源。@param spatial S。@param capacity M。@param dt 步长。
-             * @param dofs 固定约束集合。@pre 同原后向Euler前提。@note 无。
-             * @code Impl p(s,m,dt,dofs); @endcode */
+            Matrix original_, //!< 消元前的系统矩阵。
+                eliminated_; //!< 应用规定温度条件后的矩阵。
+            std::unique_ptr<linalg::IterationContext<double, assembly::Index>> mass_; //!< 拥有M/dt快照和乘法资源。
+            std::vector<std::uint64_t> dofs_; //!< 固定有序约束集合。
+            CudaBuffer<unsigned char> mask_; //!< 固定约束掩码。
+            CudaBuffer<double> prescribed_; //!< 当前稠密g暂存。
+            /*!
+             * @brief 创建固定矩阵和资源。
+             * @param[in] spatial S。
+             * @param[in] capacity M。
+             * @param[in] dt 步长。
+             * @param[in] dofs 固定约束集合。
+             * @pre 同原后向Euler前提。
+             * @note 无。
+             * @code
+             * Impl p(s,m,dt,dofs);
+             * @endcode
+             */
             Impl(const Matrix& spatial, const Matrix& capacity, double dt, std::span<const std::uint64_t> dofs) :
                 dofs_(dofs.begin(), dofs.end()) {
                 if (!std::isfinite(dt) || dt <= 0) {

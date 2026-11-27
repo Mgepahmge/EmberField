@@ -1,4 +1,10 @@
-/** @file StorageValidation.cu @brief CSR结构检查的启动策略。 */
+/**
+ * @file src/Core/Operators/Sparse/StorageValidation.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief CSR结构检查的启动策略。
+ *
+ * @details 将计算请求转成设备操作，借用调用方提供的执行资源。
+ */
 #include <Core/Kernel/Sparse/StorageValidation.cuh>
 #include <Core/Operators/Sparse/StorageValidation.cuh>
 #include <algorithm>

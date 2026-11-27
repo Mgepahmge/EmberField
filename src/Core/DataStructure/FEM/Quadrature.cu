@@ -1,5 +1,9 @@
-/** @file Quadrature.cu
+/**
+ * @file src/Core/DataStructure/FEM/Quadrature.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 实现区间、三角形和四面体的一次与二次求积目录。
+ *
+ * @details 提供可跨计算层使用的数据表示及资源约定。
  */
 #include <Core/DataStructure/FEM/Quadrature.cuh>
 #include <cmath>

@@ -1,5 +1,9 @@
-/** @file Pvd.cu
+/**
+ * @file src/Frontend/IO/Result/Pvd.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 编码仅引用完整相对路径的ParaView时间索引。
+ *
+ * @details 在文件协议和内存数据表示之间转换。
  */
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <Frontend/IO/Result/Pvd.cuh>

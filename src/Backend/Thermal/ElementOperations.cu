@@ -1,4 +1,10 @@
-/** @file ElementOperations.cu @brief 管理局部结果存储并适配借用积分表。 */
+/**
+ * @file src/Backend/Thermal/ElementOperations.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 管理局部结果存储并适配借用积分表。
+ *
+ * @details 向算例层提供热传导计算接口及运行状态。
+ */
 #include <Backend/Thermal/ElementOperations.cuh>
 #include <Core/Algorithms/Thermal/ElementIntegration.cuh>
 #include "LocalResultAccess.cuh"

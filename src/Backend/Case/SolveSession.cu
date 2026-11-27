@@ -1,4 +1,10 @@
-/** @file SolveSession.cu @brief 管理内存求解状态，不执行结果发布。 */
+/**
+ * @file src/Backend/Case/SolveSession.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 管理内存求解状态，不执行结果发布。
+ *
+ * @details 用于内存算例流程，与文件解析及结果发布解耦。
+ */
 #include <Backend/Case/SolveSession.cuh>
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
 #include <Backend/Solver/Iterative/Cg.cuh>
@@ -55,14 +61,27 @@ namespace emberfield::problem {
             return std::make_unique<BiCgStab<double, assembly::Index>>(p, std::move(preconditioner));
         }
     } // namespace
+    /**
+     * @struct SolveSession::Impl
+     * @brief 持有求解器、当前候选解和接受残差检查资源。
+     */
     struct SolveSession::Impl {
-        LinearOptions options_; ///< 固定配置。
-        std::unique_ptr<Solver<double, assembly::Index>> solver_; ///< 拥有求解器及其预条件资源。
-        std::unique_ptr<linalg::IterationContext<double, assembly::Index>> acceptance_; ///< 真实残差检查计划。
-        std::optional<std::size_t> revision_; ///< 成功绑定的矩阵修订。
-        bool ready_{}, solved_{}; ///< 成功准备与收敛状态。
-        std::optional<double> dt_; ///< 成功绑定的实际步长。
-        Vector<double> candidate_, residual_; ///< 候选及复核工作区，不与调用者历史状态别名。
+        LinearOptions options_; //!< 固定配置。
+        std::unique_ptr<Solver<double, assembly::Index>> solver_; //!< 拥有求解器及其预条件资源。
+        std::unique_ptr<linalg::IterationContext<double, assembly::Index>> acceptance_; //!< 真实残差检查计划。
+        std::optional<std::size_t> revision_; //!< 成功绑定的矩阵修订。
+        bool ready_{}, //!< 是否已成功准备求解状态。
+            solved_{}; //!< 当前候选是否已收敛。
+        std::optional<double> dt_; //!< 成功绑定的实际步长。
+        Vector<double> candidate_, //!< 候选温度解。
+            residual_; //!< 真实残差复核工作向量。
+        /*!
+         * @brief 根据固定配置创建会话内部的求解器。
+         * @param[in] options 用于选择算法、预条件器和容差的配置。
+         * @param[in,out] observer 可空的借用观察者。
+         * @pre 观察者须覆盖订阅期间。
+         * @note 无返回值。
+         */
         explicit Impl(LinearOptions options, IterationObserver<double>* observer) :
             options_(options), solver_(solver(options)) {
             solver_->setObserver(observer);

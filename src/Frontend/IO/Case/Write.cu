@@ -1,4 +1,10 @@
-/** @file Write.cu @brief 独立的类型化算例JSON输出适配。 */
+/**
+ * @file src/Frontend/IO/Case/Write.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 独立的类型化算例JSON输出适配。
+ *
+ * @details 在文件协议和内存数据表示之间转换。
+ */
 #define PICOJSON_USE_INT64
 #include <Backend/Case/Validation.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
@@ -11,15 +17,31 @@ namespace emberfield::io {
         using O = picojson::object;
         using A = picojson::array;
         using namespace problem;
-        /** @brief 整数直接序列化，避免double。@param n 无符号整数。@pre int64可表示。@return JSON整数。@code auto
-         * v=count(2); @endcode */
+        /*!
+         * @brief 整数直接序列化，避免double。
+         * @param[in] n 无符号整数。
+         * @pre int64可表示。
+         * @return JSON整数。
+         * @code
+         * auto
+         * v=count(2);
+         * @endcode
+         */
         J count(std::uint64_t n) {
             if (n > INT64_MAX) {
                 throw std::length_error("JSON整数超出int64");
             }
             return J(static_cast<std::int64_t>(n));
         }
-        /** @brief 标量场回显。@param s 常量场。@pre 有效。@return 场对象。@code auto j=scalar(s); @endcode */
+        /*!
+         * @brief 标量场回显。
+         * @param[in] s 常量场。
+         * @pre 有效。
+         * @return 场对象。
+         * @code
+         * auto j=scalar(s);
+         * @endcode
+         */
         J scalar(const ScalarField& s) {
             if (std::holds_alternative<ConstantScalar>(s)) {
                 return J(O{{"kind", J("constant")}, {"value", J(evaluate(s))}});
@@ -34,7 +56,14 @@ namespace emberfield::io {
                        {"outside", J(t.outside_ == TimeOutside::Error ? "error" : "hold")},
                        {"points", J(points)}});
         }
-        /** @brief 选择器递归回显。@param r 有限深度树。@pre 有效。@return 选择器JSON。@code auto j=region(r); @endcode
+        /*!
+         * @brief 选择器递归回显。
+         * @param[in] r 有限深度树。
+         * @pre 有效。
+         * @return 选择器JSON。
+         * @code
+         * auto j=region(r);
+         * @endcode
          */
         J region(const RegionSelector& r) {
             O o;

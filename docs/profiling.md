@@ -1,5 +1,9 @@
 # NVTX 性能分析标签
 
+## 解释耗时的边界
+
+NVTX 范围表示应用阶段和 CPU 侧调用边界。分析 GPU 异步工作时，把标签与同一时间线上的 kernel、拷贝和同步事件对齐。嵌套范围的包容时间已包括子范围，报告总耗时时应避免重复相加。
+
 使用T-BLAEQ的NVTXProfiler适配实现，为Nsight Systems提供RAII主机范围。头文件为NVTXProfiler.cuh；来源、许可证与修改说明见third-party/NVTXProfiler/NOTICE。
 
 ## 构建开关

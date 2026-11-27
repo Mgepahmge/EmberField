@@ -1,12 +1,7 @@
-/** @file linear-algebra.cu
- * @brief 展示向量运算符与 cuSPARSE 矩阵向量积。
- */
 #include <Backend/Solver/LinearAlgebra/LinearAlgebra.cuh>
 #include <iostream>
 
-/** @brief 执行线性代数示例；无参数、无额外约束。
- * @return 成功返回零。@code ./linear-algebra @endcode
- */
+
 int main() {
     using namespace emberfield;
     const std::vector<int> offsets{0, 2, 4}, columns{0, 1, 0, 1};

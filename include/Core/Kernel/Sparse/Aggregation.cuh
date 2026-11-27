@@ -1,4 +1,16 @@
-/** @file Aggregation.cuh @brief 设备计算实现。 */
+/**
+ * @file include/Core/Kernel/Sparse/Aggregation.cuh
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 设备计算实现。
+ *
+ * @details 设备函数由对应 Operator 配置并启动，调用方按接口准备设备存储。
+ */
+
+/**
+ * @namespace emberfield::kernels::aggregation
+ * @brief 执行稀疏强连接、聚集和层间转移。
+ */
+
 #pragma once
 #include <Core/DataStructure/Scalar.cuh>
 #include <Core/DataStructure/Storage/CudaBuffer.cuh>
@@ -7,15 +19,50 @@
 #include <cstdint>
 namespace emberfield::kernels::aggregation {
     using Key = unsigned long long;
-    /** @brief 将行列拼为键。@param r 行。@param c 列。@pre 非负。@return 键。@code key(1,2); @endcode */
+    /*!
+     * @brief 将行列拼为键。
+     * @param[in] r 行。
+     * @param[in] c 列。
+     * @pre 非负。
+     * @return 键。
+     * @code
+     * key(1,2);
+     * @endcode
+     */
     __device__ Key key(int r, int c) { return (Key(unsigned(r)) << 32) | unsigned(c); }
 
-    /** @brief 压缩坐标键。@param r 行。@param c 列。@param bits 列位宽。
-     * @pre 位宽可容纳列。@return 键。@code sortKey(1,2,8); @endcode */
+    /*!
+     * @brief 压缩坐标键。
+
+     * @param[in] r 行。
+
+     * @param[in] c 列。
+
+     * @param[in] bits 列位宽。
+     * @pre 位宽可容纳列。
+
+     * @return 键。
+
+     * @code
+     * sortKey(1,2,8);
+     * @endcode
+     */
     __device__ Key sortKey(int r, int c, int bits) { return (Key(unsigned(r)) << bits) | unsigned(c); }
 
-    /** @brief 对称边哈希，用于匹配强度相同时的确定性选择。
-     * @param i 端点。@param j 端点。@pre 非负。@return 优先级。@code edgePriority(1,2); @endcode */
+    /*!
+     * @brief 对称边哈希，用于匹配强度相同时的确定性选择。
+     * @param[in] i 端点。
+
+     * @param[in] j 端点。
+
+     * @pre 非负。
+
+     * @return 优先级。
+
+     * @code
+     * edgePriority(1,2);
+     * @endcode
+     */
     __device__ Key edgePriority(int i, int j) {
         Key h = key(min(i, j), max(i, j));
         h = (h ^ (h >> 30)) * 0xbf58476d1ce4e5b9ULL;
@@ -23,18 +70,21 @@ namespace emberfield::kernels::aggregation {
         return h ^ (h >> 31);
     }
 
-    /** @brief 逐条映射矩阵坐标，为规范化或直接 Galerkin 生成键值数组。
-     * @param n 本阶段维度或条目数。
-     * @param rowOffsets 当前设备上的rowOffsets数组或参数。
-     * @param columnIndices 当前设备上的columnIndices数组或参数。
-     * @param entries 当前设备上的entries数组或参数。
-     * @param map 当前设备上的map数组或参数。
-     * @param keys 当前设备上的keys数组或参数。
-     * @param values 当前设备上的values数组或参数。
-     * @param bits 当前设备上的bits数组或参数。
+    /*!
+     * @brief 逐条映射矩阵坐标，为规范化或直接 Galerkin 生成键值数组。
+     * @param[in] n 本阶段维度或条目数。
+     * @param[in] rowOffsets 当前设备上的rowOffsets数组或参数。
+     * @param[in] columnIndices 当前设备上的columnIndices数组或参数。
+     * @param[in] entries 当前设备上的entries数组或参数。
+     * @param[in] map 当前设备上的map数组或参数。
+     * @param[in] keys 当前设备上的keys数组或参数。
+     * @param[in] values 当前设备上的values数组或参数。
+     * @param[in] bits 当前设备上的bits数组或参数。
      * @pre 上一阶段的结构与维度有效，当前设备正确，各数组容量满足对应阶段要求。
      * @note 无返回值。
-     * @code mapEntries<<<blocks,256>>>(n,rowOffsets,columnIndices,entries,map,keys,values,bits); @endcode
+     * @code
+     * mapEntries<<<blocks,256>>>(n,rowOffsets,columnIndices,entries,map,keys,values,bits);
+     * @endcode
      */
     __global__ void mapEntries(int n, const int* rowOffsets, const int* columnIndices, const double* entries,
                                const int* map, Key* keys, double* values, int bits) {
@@ -48,18 +98,22 @@ namespace emberfield::kernels::aggregation {
         }
     }
 
-    /** @brief 解包唯一坐标并统计每行条目数。
-     * @param nnz 输入条目数。
-     * @param keys 排序坐标键。
-     * @param v 归并后的数值。
-     * @param counts 行条目计数。
-     * @param columnIndices CSR 列索引。
-     * @param entries CSR 系数。
-     * @param bits 键的列位宽。
+    /*!
+     * @brief 解包唯一坐标并统计每行条目数。
+     * @param[in] nnz 输入条目数。
+     * @param[in] keys 排序坐标键。
+     * @param[in] v 归并后的数值。
+     * @param[in] counts 行条目计数。
+     * @param[in] columnIndices CSR 列索引。
+     * @param[in] entries CSR 系数。
+     * @param[in] bits 键的列位宽。
      * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
      * @note 无返回值。
      * @details 行计数供后续排他扫描生成 CSR 偏移，不改变已排序条目顺序。
-     * @code unpack(nnz,keys,v,counts,columnIndices,entries,bits); @endcode */
+     * @code
+     * unpack(nnz,keys,v,counts,columnIndices,entries,bits);
+     * @endcode
+     */
     __global__ void unpack(int nnz, const Key* keys, const double* v, int* counts, int* columnIndices, double* entries,
                            int bits) {
         int j = blockIdx.x * blockDim.x + threadIdx.x;
@@ -71,17 +125,21 @@ namespace emberfield::kernels::aggregation {
         entries[j] = v[j];
     }
 
-    /** @brief 校验本层数值与对角倒数，同时计算行最大非对角强度。
-     * @param n 本阶段工作维度。
-     * @param rowOffsets CSR 行偏移。
-     * @param columnIndices CSR 列索引。
-     * @param a 输入矩阵或系数。
-     * @param bad 错误标志。
-     * @param maximum 行最大非对角强度。
+    /*!
+     * @brief 校验本层数值与对角倒数，同时计算行最大非对角强度。
+     * @param[in] n 本阶段工作维度。
+     * @param[in] rowOffsets CSR 行偏移。
+     * @param[in] columnIndices CSR 列索引。
+     * @param[in] a 输入矩阵或系数。
+     * @param[in] bad 错误标志。
+     * @param[in] maximum 行最大非对角强度。
      * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
      * @note 无返回值。
      * @details 每行独立扫描，错误通过整数标志归并；最大强度缓存在 setup 工作区。
-     * @code validate(n,rowOffsets,columnIndices,a,bad,maximum); @endcode */
+     * @code
+     * validate(n,rowOffsets,columnIndices,a,bad,maximum);
+     * @endcode
+     */
     __global__ void validate(int n, const int* rowOffsets, const int* columnIndices, const double* a, int* bad,
                              double* maximum) {
         int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -108,17 +166,21 @@ namespace emberfield::kernels::aggregation {
         }
     }
 
-    /** @brief 检查 CSR 边界、索引、有限值及列有序唯一性。
-     * @param n 本阶段工作维度。
-     * @param nnz 输入条目数。
-     * @param rowOffsets CSR 行偏移。
-     * @param columnIndices CSR 列索引。
-     * @param entries CSR 系数。
-     * @param flags 扫描或校验标志。
+    /*!
+     * @brief 检查 CSR 边界、索引、有限值及列有序唯一性。
+     * @param[in] n 本阶段工作维度。
+     * @param[in] nnz 输入条目数。
+     * @param[in] rowOffsets CSR 行偏移。
+     * @param[in] columnIndices CSR 列索引。
+     * @param[in] entries CSR 系数。
+     * @param[in] flags 扫描或校验标志。
      * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
      * @note 无返回值。
      * @details 标志位 1 表示需要排序归并，位 2 表示非法结构或非有限系数。
-     * @code checkCanonical(n,nnz,rowOffsets,columnIndices,entries,flags); @endcode */
+     * @code
+     * checkCanonical(n,nnz,rowOffsets,columnIndices,entries,flags);
+     * @endcode
+     */
     __global__ void checkCanonical(int n, int nnz, const int* rowOffsets, const int* columnIndices,
                                    const double* entries, int* flags) {
         int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -142,22 +204,24 @@ namespace emberfield::kernels::aggregation {
         }
     }
 
-    /** @brief 计数或填充双向强边；空键指针表示计数，否则使用扫描后的行写入偏移。
-     * @param n 本阶段维度或条目数。
-     * @param rowOffsets 当前设备上的rowOffsets数组或参数。
-     * @param columnIndices 当前设备上的columnIndices数组或参数。
-     * @param entries 当前设备上的entries数组或参数。
-     * @param maximum 当前设备上的maximum数组或参数。
-     * @param threshold 当前设备上的threshold数组或参数。
-     * @param keys 当前设备上的keys数组或参数。
-     * @param weights 当前设备上的weights数组或参数。
-     * @param count 当前设备上的count数组或参数。
-     * @param bits 当前设备上的bits数组或参数。
+    /*!
+     * @brief 计数或填充双向强边；空键指针表示计数，否则使用扫描后的行写入偏移。
+     * @param[in] n 本阶段维度或条目数。
+     * @param[in] rowOffsets 当前设备上的rowOffsets数组或参数。
+     * @param[in] columnIndices 当前设备上的columnIndices数组或参数。
+     * @param[in] entries 当前设备上的entries数组或参数。
+     * @param[in] maximum 当前设备上的maximum数组或参数。
+     * @param[in] threshold 当前设备上的threshold数组或参数。
+     * @param[in] keys 当前设备上的keys数组或参数。
+     * @param[in] weights 当前设备上的weights数组或参数。
+     * @param[in] count 当前设备上的count数组或参数。
+     * @param[in] bits 当前设备上的bits数组或参数。
      * @pre 上一阶段的结构与维度有效，当前设备正确，各数组容量满足对应阶段要求。
      * @note 无返回值。
      * @code
      * strength<<<blocks,256>>>(n,rowOffsets,columnIndices,entries,maximum,threshold,keys,weights,count,bits);
-     * @endcode */
+     * @endcode
+     */
     __global__ void strength(int n, const int* rowOffsets, const int* columnIndices, const double* entries,
                              const double* maximum, double threshold, Key* keys, double* weights, int* count,
                              int bits) {
@@ -185,17 +249,21 @@ namespace emberfield::kernels::aggregation {
         }
     }
 
-    /** @brief 基于固定匹配快照为每个未匹配点选择最优邻居。
-     * @param n 本阶段工作维度。
-     * @param rowOffsets CSR 行偏移。
-     * @param columnIndices CSR 列索引。
-     * @param weights 强度或排序候选权重。
-     * @param mate 当前配对端点。
-     * @param proposal 每个细点的提议。
+    /*!
+     * @brief 基于固定匹配快照为每个未匹配点选择最优邻居。
+     * @param[in] n 本阶段工作维度。
+     * @param[in] rowOffsets CSR 行偏移。
+     * @param[in] columnIndices CSR 列索引。
+     * @param[in] weights 强度或排序候选权重。
+     * @param[in] mate 当前配对端点。
+     * @param[in] proposal 每个细点的提议。
      * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
      * @note 无返回值。
      * @details 按权重、对称边哈希降序、邻点编号升序决定唯一提议；不在本内核更新匹配。
-     * @code propose(n,rowOffsets,columnIndices,weights,mate,proposal); @endcode */
+     * @code
+     * propose(n,rowOffsets,columnIndices,weights,mate,proposal);
+     * @endcode
+     */
     __global__ void propose(int n, const int* rowOffsets, const int* columnIndices, const double* weights,
                             const int* mate, int* proposal) {
         int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -227,14 +295,18 @@ namespace emberfield::kernels::aggregation {
         proposal[i] = best;
     }
 
-    /** @brief 接受互相提议的端点对。
-     * @param n 本阶段工作维度。
-     * @param proposal 每个细点的提议。
-     * @param mate 当前配对端点。
+    /*!
+     * @brief 接受互相提议的端点对。
+     * @param[in] n 本阶段工作维度。
+     * @param[in] proposal 每个细点的提议。
+     * @param[in] mate 当前配对端点。
      * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
      * @note 无返回值。
      * @details 全部提议已由上一内核写完；每个线程仅写本端点，避免读写快照混用。
-     * @code accept(n,proposal,mate); @endcode */
+     * @code
+     * accept(n,proposal,mate);
+     * @endcode
+     */
     __global__ void accept(int n, const int* proposal, int* mate) {
         int i = blockIdx.x * blockDim.x + threadIdx.x;
         if (i >= n) {
@@ -246,14 +318,18 @@ namespace emberfield::kernels::aggregation {
         }
     }
 
-    /** @brief 标记未匹配点或匹配对较小端点为根。
-     * @param n 本阶段工作维度。
-     * @param mate 当前配对端点。
-     * @param flags 扫描或校验标志。
+    /*!
+     * @brief 标记未匹配点或匹配对较小端点为根。
+     * @param[in] n 本阶段工作维度。
+     * @param[in] mate 当前配对端点。
+     * @param[in] flags 扫描或校验标志。
      * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
      * @note 无返回值。
      * @details 额外尾哨兵为零，后续排他扫描同时产生连续编号和聚合总数。
-     * @code roots(n,mate,flags); @endcode */
+     * @code
+     * roots(n,mate,flags);
+     * @endcode
+     */
     __global__ void roots(int n, const int* mate, int* flags) {
         int i = blockIdx.x * blockDim.x + threadIdx.x;
         if (i <= n) {
@@ -261,15 +337,19 @@ namespace emberfield::kernels::aggregation {
         }
     }
 
-    /** @brief 用根前缀和生成每个细点的连续聚合编号。
-     * @param n 本阶段工作维度。
-     * @param mate 当前配对端点。
-     * @param prefix 排他前缀和。
-     * @param map 细到粗聚合映射，规范化时允许为空。
+    /*!
+     * @brief 用根前缀和生成每个细点的连续聚合编号。
+     * @param[in] n 本阶段工作维度。
+     * @param[in] mate 当前配对端点。
+     * @param[in] prefix 排他前缀和。
+     * @param[in] map 细到粗聚合映射，规范化时允许为空。
      * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
      * @note 无返回值。
      * @details 配对两端读取相同根编号；未匹配点读取自身编号。
-     * @code assign(n,mate,prefix,map); @endcode */
+     * @code
+     * assign(n,mate,prefix,map);
+     * @endcode
+     */
     __global__ void assign(int n, const int* mate, const int* prefix, int* map) {
         int i = blockIdx.x * blockDim.x + threadIdx.x;
         if (i < n) {
@@ -277,14 +357,18 @@ namespace emberfield::kernels::aggregation {
         }
     }
 
-    /** @brief 原地组合细到中间层和中间到粗层的映射。
-     * @param n 本阶段工作维度。
-     * @param map 细到粗聚合映射，规范化时允许为空。
-     * @param second 中间到粗层映射。
+    /*!
+     * @brief 原地组合细到中间层和中间到粗层的映射。
+     * @param[in] n 本阶段工作维度。
+     * @param[in] map 细到粗聚合映射，规范化时允许为空。
+     * @param[in] second 中间到粗层映射。
      * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
      * @note 无返回值。
      * @details 每线程只改一个细点，第二映射只读且与输出不别名。
-     * @code compose(n,map,second); @endcode */
+     * @code
+     * compose(n,map,second);
+     * @endcode
+     */
     __global__ void compose(int n, int* map, const int* second) {
         int i = blockIdx.x * blockDim.x + threadIdx.x;
         if (i < n) {
@@ -292,19 +376,21 @@ namespace emberfield::kernels::aggregation {
         }
     }
 
-    /** @brief 按第一阶段映射收缩图，过滤内部边，生成待最大权归并的跨聚合边。
-     * @param n 本阶段维度或条目数。
-     * @param rowOffsets 当前设备上的rowOffsets数组或参数。
-     * @param columnIndices 当前设备上的columnIndices数组或参数。
-     * @param entries 当前设备上的entries数组或参数。
-     * @param map 当前设备上的map数组或参数。
-     * @param offsets 当前设备上的offsets数组或参数。
-     * @param keys 当前设备上的keys数组或参数。
-     * @param values 当前设备上的values数组或参数。
-     * @param bits 当前设备上的bits数组或参数。
+    /*!
+     * @brief 按第一阶段映射收缩图，过滤内部边，生成待最大权归并的跨聚合边。
+     * @param[in] n 本阶段维度或条目数。
+     * @param[in] rowOffsets 当前设备上的rowOffsets数组或参数。
+     * @param[in] columnIndices 当前设备上的columnIndices数组或参数。
+     * @param[in] entries 当前设备上的entries数组或参数。
+     * @param[in] map 当前设备上的map数组或参数。
+     * @param[in] offsets 当前设备上的offsets数组或参数。
+     * @param[in] keys 当前设备上的keys数组或参数。
+     * @param[in] values 当前设备上的values数组或参数。
+     * @param[in] bits 当前设备上的bits数组或参数。
      * @pre 上一阶段的结构与维度有效，当前设备正确，各数组容量满足对应阶段要求。
      * @note 无返回值。
-     * @code mapGraph<<<blocks,256>>>(n,rowOffsets,columnIndices,entries,map,offsets,keys,values,bits);
+     * @code
+     * mapGraph<<<blocks,256>>>(n,rowOffsets,columnIndices,entries,map,offsets,keys,values,bits);
      * @endcode
      */
     __global__ void mapGraph(int n, const int* rowOffsets, const int* columnIndices, const double* entries,
@@ -328,15 +414,19 @@ namespace emberfield::kernels::aggregation {
         }
     }
 
-    /** @brief 按聚合编号写入最多四个成员槽。
-     * @param n 本阶段工作维度。
-     * @param map 细到粗聚合映射，规范化时允许为空。
-     * @param sizes 各聚合成员数。
-     * @param members 排序成员表。
+    /*!
+     * @brief 按聚合编号写入最多四个成员槽。
+     * @param[in] n 本阶段工作维度。
+     * @param[in] map 细到粗聚合映射，规范化时允许为空。
+     * @param[in] sizes 各聚合成员数。
+     * @param[in] members 排序成员表。
      * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
      * @note 无返回值。
      * @details 整数原子计数只决定临时槽位；随后排序保证最终成员次序确定。
-     * @code slotMembers(n,map,sizes,members); @endcode */
+     * @code
+     * slotMembers(n,map,sizes,members);
+     * @endcode
+     */
     __global__ void slotMembers(int n, const int* map, int* sizes, int* members) {
         int i = blockIdx.x * blockDim.x + threadIdx.x;
         if (i >= n) {
@@ -346,14 +436,18 @@ namespace emberfield::kernels::aggregation {
         members[size_t(c) * 4 + slot] = i;
     }
 
-    /** @brief 对每个聚合的最多四个成员按细点编号排序。
-     * @param n 本阶段工作维度。
-     * @param sizes 各聚合成员数。
-     * @param members 排序成员表。
+    /*!
+     * @brief 对每个聚合的最多四个成员按细点编号排序。
+     * @param[in] n 本阶段工作维度。
+     * @param[in] sizes 各聚合成员数。
+     * @param[in] members 排序成员表。
      * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
      * @note 无返回值。
      * @details 固定小容量使用插入排序，与原子填充的到达顺序无关。
-     * @code sortMembers(n,sizes,members); @endcode */
+     * @code
+     * sortMembers(n,sizes,members);
+     * @endcode
+     */
     __global__ void sortMembers(int n, const int* sizes, int* members) {
         int c = blockIdx.x * blockDim.x + threadIdx.x;
         if (c >= n) {
@@ -370,20 +464,22 @@ namespace emberfield::kernels::aggregation {
         }
     }
 
-    /** @brief 单点基于轮前快照向大小为二或三的聚合提议，强度相同取较小目标编号。
-     * @param n 本阶段维度或条目数。
-     * @param rowOffsets 当前设备上的rowOffsets数组或参数。
-     * @param columnIndices 当前设备上的columnIndices数组或参数。
-     * @param weights 当前设备上的weights数组或参数。
-     * @param map 当前设备上的map数组或参数。
-     * @param sizes 当前设备上的sizes数组或参数。
-     * @param proposal 当前设备上的proposal数组或参数。
-     * @param scores 当前设备上的scores数组或参数。
+    /*!
+     * @brief 单点基于轮前快照向大小为二或三的聚合提议，强度相同取较小目标编号。
+     * @param[in] n 本阶段维度或条目数。
+     * @param[in] rowOffsets 当前设备上的rowOffsets数组或参数。
+     * @param[in] columnIndices 当前设备上的columnIndices数组或参数。
+     * @param[in] weights 当前设备上的weights数组或参数。
+     * @param[in] map 当前设备上的map数组或参数。
+     * @param[in] sizes 当前设备上的sizes数组或参数。
+     * @param[in] proposal 当前设备上的proposal数组或参数。
+     * @param[in] scores 当前设备上的scores数组或参数。
      * @pre 上一阶段的结构与维度有效，当前设备正确，各数组容量满足对应阶段要求。
      * @note 无返回值。
      * @code
      * proposeAbsorption<<<blocks,256>>>(n,rowOffsets,columnIndices,weights,map,sizes,proposal,scores);
-     * @endcode */
+     * @endcode
+     */
     __global__ void proposeAbsorption(int n, const int* rowOffsets, const int* columnIndices, const double* weights,
                                       const int* map, const int* sizes, int* proposal, double* scores) {
         int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -409,21 +505,23 @@ namespace emberfield::kernels::aggregation {
         scores[i] = score;
     }
 
-    /** @brief 目标按剩余容量接收单点来源，按强度降序及细点编号升序排序，并写入新映射。
-     * @param coarse 本阶段维度或条目数。
-     * @param rowOffsets 当前设备上的rowOffsets数组或参数。
-     * @param columnIndices 当前设备上的columnIndices数组或参数。
-     * @param sizes 当前设备上的sizes数组或参数。
-     * @param members 当前设备上的members数组或参数。
-     * @param proposal 当前设备上的proposal数组或参数。
-     * @param scores 当前设备上的scores数组或参数。
-     * @param nextMap 当前设备上的nextMap数组或参数。
+    /*!
+     * @brief 目标按剩余容量接收单点来源，按强度降序及细点编号升序排序，并写入新映射。
+     * @param[in] coarse 本阶段维度或条目数。
+     * @param[in] rowOffsets 当前设备上的rowOffsets数组或参数。
+     * @param[in] columnIndices 当前设备上的columnIndices数组或参数。
+     * @param[in] sizes 当前设备上的sizes数组或参数。
+     * @param[in] members 当前设备上的members数组或参数。
+     * @param[in] proposal 当前设备上的proposal数组或参数。
+     * @param[in] scores 当前设备上的scores数组或参数。
+     * @param[in] nextMap 当前设备上的nextMap数组或参数。
      * @pre 上一阶段的结构与维度有效，当前设备正确，各数组容量满足对应阶段要求。
      * @note 无返回值。
      * @details 通过去重避免同一来源被多个成员的邻接重复接收，最多接收两点，禁止轮内级联。
      * @code
      * acceptAbsorption<<<blocks,256>>>(coarse,rowOffsets,columnIndices,sizes,members,proposal,scores,nextMap);
-     * @endcode */
+     * @endcode
+     */
     __global__ void acceptAbsorption(int coarse, const int* rowOffsets, const int* columnIndices, const int* sizes,
                                      const int* members, const int* proposal, const double* scores, int* nextMap) {
         int c = blockIdx.x * blockDim.x + threadIdx.x;
@@ -461,14 +559,18 @@ namespace emberfield::kernels::aggregation {
         }
     }
 
-    /** @brief 标记非空聚合，供前缀扫描压缩空编号。
-     * @param n 本阶段工作维度。
-     * @param sizes 各聚合成员数。
-     * @param flags 扫描或校验标志。
+    /*!
+     * @brief 标记非空聚合，供前缀扫描压缩空编号。
+     * @param[in] n 本阶段工作维度。
+     * @param[in] sizes 各聚合成员数。
+     * @param[in] flags 扫描或校验标志。
      * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
      * @note 无返回值。
      * @details 包含额外零哨兵，不直接修改当前细到粗映射。
-     * @code occupied(n,sizes,flags); @endcode */
+     * @code
+     * occupied(n,sizes,flags);
+     * @endcode
+     */
     __global__ void occupied(int n, const int* sizes, int* flags) {
         int c = blockIdx.x * blockDim.x + threadIdx.x;
         if (c <= n) {
@@ -476,16 +578,20 @@ namespace emberfield::kernels::aggregation {
         }
     }
 
-    /** @brief 把固定四槽成员表按扫描偏移压缩为有序成员 CSR，并累计规模直方图。
-     * @param coarse 本阶段维度或条目数。
-     * @param sizes 当前设备上的sizes数组或参数。
-     * @param slots 当前设备上的slots数组或参数。
-     * @param offsets 当前设备上的offsets数组或参数。
-     * @param out 当前设备上的out数组或参数。
-     * @param histogram 当前设备上的histogram数组或参数。
+    /*!
+     * @brief 把固定四槽成员表按扫描偏移压缩为有序成员 CSR，并累计规模直方图。
+     * @param[in] coarse 本阶段维度或条目数。
+     * @param[in] sizes 当前设备上的sizes数组或参数。
+     * @param[in] slots 当前设备上的slots数组或参数。
+     * @param[in] offsets 当前设备上的offsets数组或参数。
+     * @param[out] out 当前设备上的out数组或参数。
+     * @param[in] histogram 当前设备上的histogram数组或参数。
      * @pre 上一阶段的结构与维度有效，当前设备正确，各数组容量满足对应阶段要求。
      * @note 无返回值。
-     * @code packMembers<<<blocks,256>>>(coarse,sizes,slots,offsets,out,histogram); @endcode */
+     * @code
+     * packMembers<<<blocks,256>>>(coarse,sizes,slots,offsets,out,histogram);
+     * @endcode
+     */
     __global__ void packMembers(int coarse, const int* sizes, const int* slots, const int* offsets, int* out,
                                 int* histogram) {
         int c = blockIdx.x * blockDim.x + threadIdx.x;
@@ -500,13 +606,29 @@ namespace emberfield::kernels::aggregation {
         }
     }
 
-    /** @brief 在单线程块共享内存中执行最多 64 阶的部分主元 LU。
-     * @param n 阶数。@param rowOffsets CSR 偏移。@param columnIndices 列号。@param a 系数。
-     * @param lu 输出因子。@param pivots 逐步主元。@param bad 奇异或非有限标志。
-     * @pre n 在 1..64，规范 CSR，以 64 线程启动单个块。@note 无返回值。
+    /*!
+     * @brief 在单线程块共享内存中执行最多 64 阶的部分主元 LU。
+     * @param[in] n 阶数。
+
+     * @param[in] rowOffsets CSR 偏移。
+
+     * @param[in] columnIndices 列号。
+
+     * @param[in] a 系数。
+     * @param[out] lu 输出因子。
+
+     * @param[in] pivots 逐步主元。
+
+     * @param[in] bad 奇异或非有限标志。
+     * @pre n 在 1..64，规范 CSR，以 64 线程启动单个块。
+
+     * @note 无返回值。
      * @details 以矩阵最大绝对值缩放 64*epsilon 阈值。选主元、换行、消元间均块同步。
      * 失败状态由全部线程统一读取并退出，避免同步分歧。
-     * @code factor<<<1,64>>>(n,rp,ci,a,lu,pivots,bad); @endcode */
+     * @code
+     * factor<<<1,64>>>(n,rp,ci,a,lu,pivots,bad);
+     * @endcode
+     */
     __global__ void factor(int n, const int* rowOffsets, const int* columnIndices, const double* a, double* lu,
                            int* pivots, int* bad) {
         __shared__ double m[64 * 64], rowScale[64], scale;
@@ -575,16 +697,20 @@ namespace emberfield::kernels::aggregation {
         }
     }
 
-    /** @brief 使用缓存主元和 LU 在 GPU 上求解粗方程。
-     * @param n 本阶段工作维度。
-     * @param lu 缓存 LU。
-     * @param pivots 逐步交换主元。
-     * @param b 右端项。
-     * @param x 输出近似解。
+    /*!
+     * @brief 使用缓存主元和 LU 在 GPU 上求解粗方程。
+     * @param[in] n 本阶段工作维度。
+     * @param[in] lu 缓存 LU。
+     * @param[in] pivots 逐步交换主元。
+     * @param[in] b 右端项。
+     * @param[out] x 输出近似解。
      * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
      * @note 无返回值。
      * @details 单块先置换右端，再依次前后代入，共享 double 向量允许 rhs/x 别名。
-     * @code triangular(n,lu,pivots,b,x); @endcode */
+     * @code
+     * triangular(n,lu,pivots,b,x);
+     * @endcode
+     */
     template <linalg::Scalar T>
     __global__ void triangular(int n, const double* lu, const int* pivots, const T* b, T* x) {
         __shared__ double v[64];
@@ -622,16 +748,20 @@ namespace emberfield::kernels::aggregation {
         }
     }
 
-    /** @brief 按有序成员表逐聚合求和限制细向量。
-     * @param n 本阶段工作维度。
-     * @param rowOffsets CSR 行偏移。
-     * @param members 排序成员表。
-     * @param fine 细向量。
-     * @param coarse 粗层维度或粗向量。
+    /*!
+     * @brief 按有序成员表逐聚合求和限制细向量。
+     * @param[in] n 本阶段工作维度。
+     * @param[in] rowOffsets CSR 行偏移。
+     * @param[in] members 排序成员表。
+     * @param[in] fine 细向量。
+     * @param[in] coarse 粗层维度或粗向量。
      * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
      * @note 无返回值。
      * @details 每个粗点由单线程写入，不用浮点原子操作；运算次序由成员编号确定。
-     * @code restrictKernel(n,rowOffsets,members,fine,coarse); @endcode */
+     * @code
+     * restrictKernel(n,rowOffsets,members,fine,coarse);
+     * @endcode
+     */
     template <linalg::Scalar T>
     __global__ void restrictKernel(int n, const int* rowOffsets, const int* members, const T* fine, T* coarse) {
         int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -644,15 +774,19 @@ namespace emberfield::kernels::aggregation {
         }
     }
 
-    /** @brief 按细到粗映射延拓并累加粗层修正。
-     * @param n 本阶段工作维度。
-     * @param map 细到粗聚合映射，规范化时允许为空。
-     * @param coarse 粗层维度或粗向量。
-     * @param fine 细向量。
+    /*!
+     * @brief 按细到粗映射延拓并累加粗层修正。
+     * @param[in] n 本阶段工作维度。
+     * @param[in] map 细到粗聚合映射，规范化时允许为空。
+     * @param[in] coarse 粗层维度或粗向量。
+     * @param[in] fine 细向量。
      * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
      * @note 无返回值。
      * @details 每个细点只读一个粗值并更新自身，保留细层当前近似解。
-     * @code prolongKernel(n,map,coarse,fine); @endcode */
+     * @code
+     * prolongKernel(n,map,coarse,fine);
+     * @endcode
+     */
     template <linalg::Scalar T>
     __global__ void prolongKernel(int n, const int* map, const T* coarse, T* fine) {
         int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -661,6 +795,16 @@ namespace emberfield::kernels::aggregation {
         }
     }
 
+    /*!
+     * @brief 按元素将设备数组转换为目标数值类型。
+     * @tparam A 输入元素类型。
+     * @tparam B 可从 A 转换的输出元素类型。
+     * @param[in] n 元素数。
+     * @param[in] in 长度为 n 的设备输入数组。
+     * @param[out] out 长度为 n 的设备输出数组。
+     * @pre 输入值须可安全转换为目标类型，输入输出不得部分重叠。
+     * @note 每个线程转换一个元素，无返回值。
+     */
     template <BufferElement A, BufferElement B>
         requires std::convertible_to<A, B>
     __global__ void convert(size_t n, const A* in, B* out) {

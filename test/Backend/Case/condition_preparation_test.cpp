@@ -1,6 +1,3 @@
-/** @file condition_preparation_test.cpp
- * @brief 验证真实绑定条件的共享节点冲突、阶段报告和局部配置适配。
- */
 #include <Backend/Case/Preparation.cuh>
 #include <cmath>
 #include <gtest/gtest.h>
@@ -10,8 +7,8 @@ namespace {
     using namespace emberfield;
     using namespace problem;
     using namespace casefixture;
-    /** @brief 创建联合准备结果。@param c 定义。@param m 网格。@param o 策略。
-     * @pre 定义静态合法并能绑定。@return 准备结果。@code auto r=prepare(definition()); @endcode */
+
+
     PreparationResult prepare(const CaseDefinition& c, mesh::MeshData m = meshData(), PreparationOptions o = {}) {
         auto bound = casefixture::bind(c, std::move(m));
         if (!bound.bound_) {

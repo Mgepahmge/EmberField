@@ -1,4 +1,10 @@
-/** @file Spmv.cu @brief cuSPARSE调用与工作区查询，不拥有计划。 */
+/**
+ * @file src/Core/Operators/Sparse/Spmv.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief cuSPARSE调用与工作区查询，不拥有计划。
+ *
+ * @details 将计算请求转成设备操作，借用调用方提供的执行资源。
+ */
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <Core/Operators/Sparse/Spmv.cuh>
 #include <Core/Operators/Utilities.cuh>

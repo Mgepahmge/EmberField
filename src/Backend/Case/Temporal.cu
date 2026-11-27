@@ -1,4 +1,10 @@
-/** @file Temporal.cu @brief 时间快照、事件调度及按依赖更新的GPU热组装。 */
+/**
+ * @file src/Backend/Case/Temporal.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 时间快照、事件调度及按依赖更新的GPU热组装。
+ *
+ * @details 用于内存算例流程，与文件解析及结果发布解耦。
+ */
 #include <Backend/Case/Temporal.cuh>
 #include <Backend/Solver/LinearAlgebra/Operations.cuh>
 #include <Core/Algorithms/Thermal/TimeAdvance.cuh>
@@ -13,8 +19,17 @@
 
 namespace emberfield::problem {
     namespace {
-        /** @brief 收集单场区间内节点。@param field 场。@param time 区间。@param events 输出。
-         * @pre 已验证。@note 无返回。@code appendEvents(f,t,e); @endcode */
+        /*!
+         * @brief 收集单场区间内节点。
+         * @param[in] field 场。
+         * @param[in] time 区间。
+         * @param[out] events 输出。
+         * @pre 已验证。
+         * @note 无返回。
+         * @code
+         * appendEvents(f,t,e);
+         * @endcode
+         */
         void appendEvents(const ScalarField& field, const TimeOptions& time, std::vector<double>& events) {
             if (const auto* table = std::get_if<TimeTableScalar>(&field)) {
                 for (const auto& p : table->points_) {
@@ -24,8 +39,15 @@ namespace emberfield::problem {
                 }
             }
         }
-        /** @brief 检查运行设备。@param expected 设备。@pre CUDA可用。@note 无返回，错误异常。
-         * @code requireDevice(id); @endcode */
+        /*!
+         * @brief 检查运行设备。
+         * @param[in] expected 设备。
+         * @pre CUDA可用。
+         * @note 无返回，错误异常。
+         * @code
+         * requireDevice(id);
+         * @endcode
+         */
         void requireDevice(int expected) {
             int device = -1;
             const auto error = cudaGetDevice(&device);
@@ -36,8 +58,16 @@ namespace emberfield::problem {
                 throw std::invalid_argument("演化上下文当前CUDA设备错配");
             }
         }
-        /** @brief 按现有GPU预算限制批大小。@param p 计划。@param scalars 最大局部标量数。
-         * @pre 正预算。@return 正批大小。@code auto n=batchSize(p,48); @endcode */
+        /*!
+         * @brief 按现有GPU预算限制批大小。
+         * @param[in] p 计划。
+         * @param[in] scalars 最大局部标量数。
+         * @pre 正预算。
+         * @return 正批大小。
+         * @code
+         * auto n=batchSize(p,48);
+         * @endcode
+         */
         std::size_t batchSize(const ThermalAssemblyPlan& p, std::size_t scalars) {
             const auto& o = p.options();
             const auto n = std::min({o.batchElements_, o.gpuLimits_.maxElements_, o.gpuLimits_.maxScalars_ / scalars});
@@ -46,9 +76,18 @@ namespace emberfield::problem {
             }
             return n;
         }
-        /** @brief GPU计算一类完整体源向量。@param plan 计划。@param state 数值参数。
-         * @param observer 可空借用观察者。@param execution 同源串行稳定映射缓存。
-         * @pre 同源。@return 设备载荷。@code auto f=volumeLoad(p,s,observer,execution); @endcode */
+        /*!
+         * @brief GPU计算一类完整体源向量。
+         * @param[in] plan 计划。
+         * @param[in] state 数值参数。
+         * @param[in,out] observer 可空借用观察者。
+         * @param[in] execution 同源串行稳定映射缓存。
+         * @pre 同源。
+         * @return 设备载荷。
+         * @code
+         * auto f=volumeLoad(p,s,observer,execution);
+         * @endcode
+         */
         Vector<double> volumeLoad(const ThermalAssemblyPlan& plan, const EvaluatedThermalState& state,
                                   ProgressObserver* observer,
                                   std::shared_ptr<assembly::detail::DeviceAssemblyPlan> execution) {
@@ -95,11 +134,21 @@ namespace emberfield::problem {
             }
             return std::move(result).release().load_;
         }
-        /** @brief GPU计算通量或对流类，保持自然项原顺序。@param plan 计划。@param state 参数。
-         * @param flux 是否通量。@param matrix 是否组装H。@param observer 可空借用观察者。
-         * @param execution 同源串行稳定映射缓存。@pre 同源。@return
+        /*!
+         * @brief GPU计算通量或对流类，保持自然项原顺序。
+         * @param[in] plan 计划。
+         * @param[in] state 参数。
+         * @param[in] flux 是否通量。
+         * @param[in] matrix 是否组装H。
+         * @param[in,out] observer 可空借用观察者。
+         * @param[in] execution 同源串行稳定映射缓存。
+         * @pre 同源。
+         * @return
          * 当前类矩阵载荷。
-         * @code auto h=boundaryValues(p,s,false,true); @endcode */
+         * @code
+         * auto h=boundaryValues(p,s,false,true);
+         * @endcode
+         */
         assembly::AssemblyValues boundaryValues(const ThermalAssemblyPlan& plan, const EvaluatedThermalState& state,
                                                 bool flux, bool matrix, ProgressObserver* observer,
                                                 std::shared_ptr<assembly::detail::DeviceAssemblyPlan> execution) {
@@ -261,18 +310,23 @@ namespace emberfield::problem {
         const auto& t = *plan_->assemblyPlan()->prepared()->bound()->data().definition_.time_;
         algorithms::thermal::acceptTimeStep(t, plan_->events(), step, state_);
     }
-    /** @brief 独占运行缓存，所有返回资源只读共享。 */
+    /**
+     * @brief 独占运行缓存，所有返回资源只读共享。
+     */
     struct ThermalEvolutionContext::Impl {
-        std::shared_ptr<const ThermalEvolutionPlan> plan_; ///< 来源。
-        ProgressObserver* observer_{}; ///< 借用观察者，覆盖上下文生命周期。
-        int device_{}; ///< 固定设备。
-        std::shared_ptr<const assembly::Matrix> k_, spatial_; ///< 固定K与当前S。
-        std::shared_ptr<const std::optional<assembly::Matrix>> mass_; ///< 固定M。
-        std::shared_ptr<const Vector<double>> volume_, flux_, ambient_; ///< 三类载荷。
-        std::shared_ptr<const Vector<double>> load_; ///< 当前总载荷。
-        std::shared_ptr<const EvaluatedThermalState> last_; ///< 上次数值依赖。
-        std::size_t revision_{}; ///< 当前S版本。
-        std::shared_ptr<assembly::detail::DeviceAssemblyPlan> assemblyExecution_; ///< 同源稳定映射缓存。
+        std::shared_ptr<const ThermalEvolutionPlan> plan_; //!< 来源。
+        ProgressObserver* observer_{}; //!< 借用观察者，覆盖上下文生命周期。
+        int device_{}; //!< 固定设备。
+        std::shared_ptr<const assembly::Matrix> k_, //!< 不随当前时刻参数变化的导热分量。
+            spatial_; //!< 当前空间算子。
+        std::shared_ptr<const std::optional<assembly::Matrix>> mass_; //!< 固定M。
+        std::shared_ptr<const Vector<double>> volume_, //!< 当前体热源载荷。
+            flux_, //!< 当前热流边界载荷。
+            ambient_; //!< 当前环境温度载荷。
+        std::shared_ptr<const Vector<double>> load_; //!< 当前总载荷。
+        std::shared_ptr<const EvaluatedThermalState> last_; //!< 上次数值依赖。
+        std::size_t revision_{}; //!< 当前S版本。
+        std::shared_ptr<assembly::detail::DeviceAssemblyPlan> assemblyExecution_; //!< 同源稳定映射缓存。
     };
     ThermalEvolutionContext::ThermalEvolutionContext(std::shared_ptr<const ThermalEvolutionPlan> plan) :
         ThermalEvolutionContext(std::move(plan), nullptr) {}

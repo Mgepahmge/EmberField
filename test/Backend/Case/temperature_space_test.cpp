@@ -1,6 +1,3 @@
-/** @file temperature_space_test.cpp
- * @brief 验证算例与独立有限元空间的单向适配，保留未完成物理检查。
- */
 #include <Backend/Case/TemperatureSpace.cuh>
 #include <gtest/gtest.h>
 #include <stdexcept>

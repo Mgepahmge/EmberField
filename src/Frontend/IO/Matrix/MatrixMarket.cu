@@ -1,5 +1,9 @@
-/** @file MatrixMarket.cu
+/**
+ * @file src/Frontend/IO/Matrix/MatrixMarket.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 校验 Matrix Market 文件并将坐标条目整理为主机 CSR。
+ *
+ * @details 在文件协议和内存数据表示之间转换。
  */
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <Frontend/IO/Matrix/MatrixMarket.cuh>
@@ -11,10 +15,20 @@
 #include <string>
 
 namespace emberfield::io {
-    /** @brief 包含 Matrix Market 文本解析的内部辅助操作。 */
+    /**
+     * @brief 包含 Matrix Market 文本解析的内部辅助操作。
+     */
     namespace {
-        /** @brief 读取下一条非空非注释行。@param input 输入。@param line 输出。
-         * @pre 流有效。@return 是否读到有效行。@code while (nextLine(input, line)) {} @endcode */
+        /*!
+         * @brief 读取下一条非空非注释行。
+         * @param[in] input 输入。
+         * @param[out] line 输出。
+         * @pre 流有效。
+         * @return 是否读到有效行。
+         * @code
+         * while (nextLine(input, line)) {}
+         * @endcode
+         */
         bool nextLine(std::istream& input, std::string& line) {
             while (std::getline(input, line)) {
                 const auto first = line.find_first_not_of(" \t\r");
@@ -24,8 +38,15 @@ namespace emberfield::io {
             }
             return false;
         }
-        /** @brief 检查一行是否含额外字段。@param row 已解析行。@pre 无额外约束。
-         * @note 无返回值。@code requireEnd(row); @endcode */
+        /*!
+         * @brief 检查一行是否含额外字段。
+         * @param[in] row 已解析行。
+         * @pre 无额外约束。
+         * @note 无返回值。
+         * @code
+         * requireEnd(row);
+         * @endcode
+         */
         void requireEnd(std::istringstream& row) {
             std::string extra;
             if (row >> extra) {
@@ -57,12 +78,16 @@ namespace emberfield::io {
             throw std::runtime_error("Invalid Matrix Market dimensions");
         }
         requireEnd(dimensions);
-        /** @brief 保存单条坐标，转换期间独占。
-         * @code Entry entry{0, 1, 2.0}; @endcode */
+        /**
+         * @brief 保存单条坐标，转换期间独占。
+         * @code
+         * Entry entry{0, 1, 2.0};
+         * @endcode
+         */
         struct Entry {
-            int row_; ///< 零基行。
-            int column_; ///< 零基列。
-            double value_; ///< 数值。
+            int row_; //!< 零基行。
+            int column_; //!< 零基列。
+            double value_; //!< 数值。
         };
         std::vector<Entry> entries;
         entries.reserve(static_cast<std::size_t>(count));

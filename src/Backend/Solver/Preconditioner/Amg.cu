@@ -1,9 +1,20 @@
-#include <Backend/Solver/LinearAlgebra/CsrFactory.cuh>
-#include <Core/Algorithms/Solver/Aggregation.cuh>
-/** @file Amg.cu
+/**
+ * @file src/Backend/Solver/Preconditioner/Amg.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 实现 AMG 专属的聚合、传输、粗层 LU、循环与层次状态。
  * @details 算法参考非公开 YHAMG-GPU，内部运算以函数与组合解耦，仅供本模块使用。
  */
+#include <Backend/Solver/LinearAlgebra/CsrFactory.cuh>
+#include <Core/Algorithms/Solver/Aggregation.cuh>
+/**
+ * @namespace emberfield
+ * @brief 提供 EmberField 的通用数据结构、算例计算和求解接口。
+ */
+/**
+ * @namespace emberfield::multigrid
+ * @brief 封装仅依赖 GPU 数组的 setup 与传输内核。
+ */
+
 #include <Backend/Solver/LinearAlgebra/IterationValidation.cuh>
 #include <Backend/Solver/LinearAlgebra/Operations.cuh>
 #include <Backend/Solver/Preconditioner/Amg.cuh>
@@ -27,97 +38,198 @@
 namespace emberfield {
     namespace {
         namespace multigrid {
-            /** @brief 组合拥有分片常数延拓的映射与排序成员表。
+            /**
+             * @brief 组合拥有分片常数延拓的映射与排序成员表。
              * @details 每个细点恰好属于一个聚合，每聚合最多四点。P[i,map[i]]=1，R=P^T。
              * offsets/members 按细点编号排序，限制逐聚合求和，不使用浮点原子操作。
-             * @code auto transfer = setup.aggregate(graph,8,true); @endcode */
+             * @code
+             * auto transfer = setup.aggregate(graph,8,true);
+             * @endcode
+             */
             struct AggregateTransfer {
-                CudaBuffer<int> aggregate_, offsets_, members_; ///< 映射、成员偏移、排序成员。
-                int fineRows_{}, coarseRows_{}; ///< 两层维度。
-                std::array<int, 4> histogram_{}; ///< 一到四点聚合数。
+                CudaBuffer<int> aggregate_, //!< 从细层到聚集体的映射。
+                    offsets_, //!< 各聚集体在成员数组的偏移。
+                    members_; //!< 按聚集体分组的细层成员。
+                int fineRows_{}, //!< 细层矩阵行数。
+                    coarseRows_{}; //!< 粗层矩阵行数。
+                std::array<int, 4> histogram_{}; //!< 一到四点聚合数。
             };
-            /** @brief GPU 小规模部分主元 LU 的所有者，失败时保留状态供调用方选择 Jacobi。
-             * @code auto factor = factorCoarse(matrix); @endcode */
+            /**
+             * @brief GPU 小规模部分主元 LU 的所有者，失败时保留状态供调用方选择 Jacobi。
+             * @code
+             * auto factor = factorCoarse(matrix);
+             * @endcode
+             */
             struct CoarseFactor {
-                CudaBuffer<double> lu_; ///< 最多 64 阶稠密 LU，以 double 累积。
-                CudaBuffer<int> pivots_; ///< 逐步行交换主元。
-                bool factored_{false}, singular_{false}; ///< 成功与奇异标志。
-                int rows_{}; ///< 因子维度。
+                CudaBuffer<double> lu_; //!< 最多 64 阶稠密 LU，以 double 累积。
+                CudaBuffer<int> pivots_; //!< 逐步行交换主元。
+                bool factored_{false}, //!< 粗层因子是否已生成。
+                    singular_{false}; //!< 粗层矩阵是否已被判为奇异。
+                int rows_{}; //!< 因子维度。
             };
-            /** @brief 复用 CUB 排序、归并、扫描工作区的独立聚合运算集。
+            /**
+             * @brief 复用 CUB 排序、归并、扫描工作区的独立聚合运算集。
              * @details 不持有层次或循环，不调用平滑器。强图、匹配、收缩、吸收和粗矩阵全部在 GPU 上执行。
              * 原生图索引为 int，权重与归并为 double，与参考实现一致。更宽索引或 float 的转换在组件边界进行。
              * 每次运算同步返回，调用方需先选择矩阵所属设备；实例不可并发调用。
              * @par 算法
              * 强图双向最大归并；固定轮数的同步互选匹配；收缩后再次匹配；可选两轮单点吸收；
              * 每聚合最多四点；Ac 直接映射细层坐标并求和，非零数不增加。不平滑或截断延拓。
-             * @code GpuAggregation setup; auto a=setup.canonical(matrix); auto g=setup.strength(a,.25); @endcode */
+             * @code
+             * GpuAggregation setup; auto a=setup.canonical(matrix); auto g=setup.strength(a,.25);
+             * @endcode
+             */
             class GpuAggregation {
             public:
-                /** @brief 分配复用工作区。@param compactKeys 使用最少位数的坐标键。
-                 * @pre 当前设备有效。@note 无返回值。@code GpuAggregation setup(true); @endcode */
+                /*!
+                 * @brief 分配复用工作区。
+                 * @param[in] compactKeys 使用最少位数的坐标键。
+                 * @pre 当前设备有效。
+                 * @note 无返回值。
+                 * @code
+                 * GpuAggregation setup(true);
+                 * @endcode
+                 */
                 explicit GpuAggregation(bool compactKeys = false);
-                /** @brief 释放工作区，无参数。@pre 无并发访问。@note 无返回值。
-                 * @code { GpuAggregation setup; } @endcode */
+                /**
+                 * @brief 释放工作区，无参数。
+                 * @pre 无并发访问。
+                 * @note 无返回值。
+                 * @code
+                 * { GpuAggregation setup; }
+                 * @endcode
+                 */
                 ~GpuAggregation();
-                GpuAggregation(const GpuAggregation&) = delete; ///< 工作区不可复制。
-                GpuAggregation& operator=(const GpuAggregation&) = delete; ///< 工作区不可复制。
-                /** @brief GPU 排序并求和重复条目；已规范时仅复制。
-                 * @param a 输入方阵。@pre 非空、有限、合法，rows<INT_MAX，nnz<=INT_MAX/2。
-                 * @return 规范矩阵。@code auto canonicalA=setup.canonical(a); @endcode */
+                GpuAggregation(const GpuAggregation&) = delete; //!< 工作区不可复制。
+                GpuAggregation& operator=(const GpuAggregation&) = delete; //!< 工作区不可复制。
+                /*!
+                 * @brief GPU 排序并求和重复条目；已规范时仅复制。
+                 * @param[in] a 输入方阵。
+                 * @pre 非空、有限、合法，rows<INT_MAX，nnz<=INT_MAX/2。
+                 * @return 规范矩阵。
+                 * @code
+                 * auto canonicalA=setup.canonical(a);
+                 * @endcode
+                 */
                 CsrMatrix<double> canonical(const CsrMatrix<double>& a);
-                /** @brief 校验有限值、非零对角及有限倒数，并缓存行最大非对角强度。
-                 * @param a 规范方阵。@pre 当前设备正确。@note 无返回值；不合法抛异常。
-                 * @code setup.validate(a); @endcode */
+                /*!
+                 * @brief 校验有限值、非零对角及有限倒数，并缓存行最大非对角强度。
+                 * @param[in] a 规范方阵。
+                 * @pre 当前设备正确。
+                 * @note 无返回值；不合法抛异常。
+                 * @code
+                 * setup.validate(a);
+                 * @endcode
+                 */
                 void validate(const CsrMatrix<double>& a);
-                /** @brief 生成对称强图，各方向的归一化强度取最大值。
-                 * @param a 规范方阵。@param threshold 相对行最大非对角阈值。
-                 * @pre threshold 在 [0,1]。@return 有序无自环强图。@code auto g=setup.strength(a,.25); @endcode */
+                /*!
+                 * @brief 生成对称强图，各方向的归一化强度取最大值。
+                 * @param[in] a 规范方阵。
+                 * @param[in] threshold 相对行最大非对角阈值。
+                 * @pre threshold 在 [0,1]。
+                 * @return 有序无自环强图。
+                 * @code
+                 * auto g=setup.strength(a,.25);
+                 * @endcode
+                 */
                 CsrMatrix<double> strength(const CsrMatrix<double>& a, double threshold);
-                /** @brief 原图匹配、收缩匹配、组合映射和两轮单点吸收。
-                 * @param graph 对称正权无自环强图。@param rounds 匹配轮数 1..8。
-                 * @param absorbSingletons 是否执行单点吸收。@pre 图由 strength 生成。
-                 * @return GPU 传输表和聚合统计。@code auto t=setup.aggregate(g,8,true); @endcode */
+                /*!
+                 * @brief 原图匹配、收缩匹配、组合映射和两轮单点吸收。
+                 * @param[in] graph 对称正权无自环强图。
+                 * @param[in] rounds 匹配轮数 1..8。
+                 * @param[in] absorbSingletons 是否执行单点吸收。
+                 * @pre 图由 strength 生成。
+                 * @return GPU 传输表和聚合统计。
+                 * @code
+                 * auto t=setup.aggregate(g,8,true);
+                 * @endcode
+                 */
                 AggregateTransfer aggregate(const CsrMatrix<double>& graph, int rounds, bool absorbSingletons);
-                /** @brief 映射细矩阵行列后排序求和，计算 Ac=P^T*A*P。
-                 * @param a 细层方阵。@param t 传输映射。@pre 维度设备匹配。
-                 * @return 有序粗矩阵，nnz<=a.nnz。@code auto ac=setup.galerkin(a,t); @endcode */
+                /*!
+                 * @brief 映射细矩阵行列后排序求和，计算 Ac=P^T*A*P。
+                 * @param[in] a 细层方阵。
+                 * @param[in] t 传输映射。
+                 * @pre 维度设备匹配。
+                 * @return 有序粗矩阵，nnz<=a.nnz。
+                 * @code
+                 * auto ac=setup.galerkin(a,t);
+                 * @endcode
+                 */
                 CsrMatrix<double> galerkin(const CsrMatrix<double>& a, const AggregateTransfer& t);
 
             private:
-                struct Impl; ///< CUB 工作区实现。
-                std::unique_ptr<Impl> impl_; ///< 独占工作区。
+                struct Impl; //!< CUB 工作区实现。
+                std::unique_ptr<Impl> impl_; //!< 独占工作区。
             };
-            /** @brief GPU 聚合限制 coarse=P^T*fine。
-             * @param t 映射。@param fine 细层输入。@param coarse 粗层输出。
-             * @pre 同设备 global 向量，维度匹配且不别名。@note 无返回值。
-             * @code restrictAggregates(t,r,bc); @endcode */
+            /*!
+             * @brief GPU 聚合限制 coarse=P^T*fine。
+             * @param[in] t 映射。
+             * @param[in] fine 细层输入。
+             * @param[in] coarse 粗层输出。
+             * @pre 同设备 global 向量，维度匹配且不别名。
+             * @note 无返回值。
+             * @code
+             * restrictAggregates(t,r,bc);
+             * @endcode
+             */
             template <linalg::Scalar T>
             void restrictAggregates(const AggregateTransfer& t, const Vector<T>& fine, Vector<T>& coarse);
-            /** @brief GPU 延拓并累加 fine+=P*coarse。
-             * @param t 映射。@param coarse 粗层输入。@param fine 细层输入输出。
-             * @pre 同设备 global 向量，维度匹配且不别名。@note 无返回值。
-             * @code prolongAggregates(t,ec,x); @endcode */
+            /*!
+             * @brief GPU 延拓并累加 fine+=P*coarse。
+             * @param[in] t 映射。
+             * @param[in] coarse 粗层输入。
+             * @param[in,out] fine 细层输入输出。
+             * @pre 同设备 global 向量，维度匹配且不别名。
+             * @note 无返回值。
+             * @code
+             * prolongAggregates(t,ec,x);
+             * @endcode
+             */
             template <linalg::Scalar T>
             void prolongAggregates(const AggregateTransfer& t, const Vector<T>& coarse, Vector<T>& fine);
-            /** @brief GPU 部分主元 LU，阈值为 64*epsilon(double)*max(abs(A))。
-             * @param a 规范方阵。@pre 非空且阶数 <=64。@return 因子；奇异或非有限因子标记为失败。
-             * @code auto coarse=factorCoarse(a); @endcode */
+            /*!
+             * @brief GPU 部分主元 LU，阈值为 64*epsilon(double)*max(abs(A))。
+             * @param[in] a 规范方阵。
+             * @pre 非空且阶数 <=64。
+             * @return 因子；奇异或非有限因子标记为失败。
+             * @code
+             * auto coarse=factorCoarse(a);
+             * @endcode
+             */
             CoarseFactor factorCoarse(const CsrMatrix<double>& a);
-            /** @brief GPU 主元置换及三角求解，覆盖解。
-             * @param factor 因子。@param rhs 右端。@param x 输出。
+            /*!
+             * @brief GPU 主元置换及三角求解，覆盖解。
+             * @param[in] factor 因子。
+             * @param[in] rhs 右端。
+             * @param[out] x 输出。
              * @pre 因子成功，维度匹配，同设备 global；rhs 可与 x 别名。
-             * @note 无返回值。@code solveCoarse(factor,b,x); @endcode */
+             * @note 无返回值。
+             * @code
+             * solveCoarse(factor,b,x);
+             * @endcode
+             */
             template <linalg::Scalar T>
             void solveCoarse(const CoarseFactor& factor, const Vector<T>& rhs, Vector<T>& x);
-            /** @brief 在 GPU 上转换矩阵数值与索引类型，不排序、不改变结构。
-             * @param a 原生 double/int 方阵。@pre 当前设备正确，维度可由 I 表示。
-             * @return 转换后的 global 矩阵。@code auto typed=fromNativeMatrix<float,int>(a); @endcode */
+            /*!
+             * @brief 在 GPU 上转换矩阵数值与索引类型，不排序、不改变结构。
+             * @param[in] a 原生 double/int 方阵。
+             * @pre 当前设备正确，维度可由 I 表示。
+             * @return 转换后的 global 矩阵。
+             * @code
+             * auto typed=fromNativeMatrix<float,int>(a);
+             * @endcode
+             */
             template <linalg::Scalar T, CsrIndex I>
             CsrMatrix<T, I> fromNativeMatrix(const CsrMatrix<double>& a);
-            /** @brief 在 GPU 上转换为参考算法的 double/int 存储，检查索引容量。
-             * @param a 输入方阵。@pre global，当前设备正确，rows<INT_MAX、nnz<=INT_MAX/2。
-             * @return 原生矩阵。@code auto native=toNativeMatrix(a); @endcode */
+            /*!
+             * @brief 在 GPU 上转换为参考算法的 double/int 存储，检查索引容量。
+             * @param[in] a 输入方阵。
+             * @pre global，当前设备正确，rows<INT_MAX、nnz<=INT_MAX/2。
+             * @return 原生矩阵。
+             * @code
+             * auto native=toNativeMatrix(a);
+             * @endcode
+             */
             template <linalg::Scalar T, CsrIndex I>
             CsrMatrix<double> toNativeMatrix(const CsrMatrix<T, I>& a);
         } // namespace multigrid
@@ -142,21 +254,46 @@ namespace emberfield {
 namespace emberfield {
     namespace {
         namespace multigrid {
-            /** @brief 封装仅依赖 GPU 数组的 setup 与传输内核。 */
+            /**
+             * @brief 封装仅依赖 GPU 数组的 setup 与传输内核。
+             */
             namespace {
                 using Key = unsigned long long;
                 using Matrix = CsrMatrix<double>;
                 constexpr int block = 256;
 
-                /** @brief 检查 CUDA 错误。@param status 返回码。@param operation 操作名。
-                 * @pre 无额外约束。@note 无返回值。@code checkCuda(cudaGetLastError(),"kernel"); @endcode */
+                /*!
+                 * @brief 检查 CUDA 错误。
+
+                 * @param[in] status 返回码。
+
+                 * @param[in] operation 操作名。
+                 * @pre 无额外约束。
+
+                 * @note 无返回值。
+
+                 * @code
+                 * checkCuda(cudaGetLastError(),"kernel");
+                 * @endcode
+                 */
                 void checkCuda(cudaError_t status, const char* operation) {
                     if (status != cudaSuccess) {
                         throw CudaError(status, operation);
                     }
                 }
 
-                /** @brief 计算列号所需位数。@param rows 维度。@pre 正维度。@return 位数。@code columnBits(64); @endcode
+                /*!
+                 * @brief 计算列号所需位数。
+
+                 * @param[in] rows 维度。
+
+                 * @pre 正维度。
+
+                 * @return 位数。
+
+                 * @code
+                 * columnBits(64);
+                 * @endcode
                  */
                 int columnBits(int rows) {
                     int bits = 1;
@@ -167,17 +304,35 @@ namespace emberfield {
                 }
 
 
-                /** @brief 组合 global 缓冲区，保留最大工作容量；不承载矩阵语义。
-                 * @code WorkspaceBuffer<int> buffer(10); buffer.reserve(20); @endcode */
+                /**
+                 * @brief 组合 global 缓冲区，保留最大工作容量；不承载矩阵语义。
+                 * @code
+                 * WorkspaceBuffer<int> buffer(10); buffer.reserve(20);
+                 * @endcode
+                 */
                 template <BufferElement T>
                 struct WorkspaceBuffer {
-                    CudaBuffer<T> buffer_; ///< 工作存储及其生命周期。
-                    /** @brief 分配容量。@param n 容量。@pre 当前设备有效。@note 无返回值。@code WorkspaceBuffer<int>
+                    CudaBuffer<T> buffer_; //!< 工作存储及其生命周期。
+                    /*!
+                     * @brief 分配容量。
+                     * @param[in] n 容量。
+                     * @pre 当前设备有效。
+                     * @note 无返回值。
+                     * @code
+                     * WorkspaceBuffer<int>
                      * b(4);
-                     * @endcode */
+                     * @endcode
+                     */
                     explicit WorkspaceBuffer(size_t n = 0) : buffer_(n) {}
-                    /** @brief 按需增长。@param n 所需容量。@pre 无异步访问。@note 无返回值。@code b.reserve(8);
-                     * @endcode */
+                    /*!
+                     * @brief 按需增长。
+                     * @param[in] n 所需容量。
+                     * @pre 无异步访问。
+                     * @note 无返回值。
+                     * @code
+                     * b.reserve(8);
+                     * @endcode
+                     */
                     void reserve(size_t n) {
                         if (n > buffer_.size()) {
                             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::multigrid::WorkspaceBuffer::grow",
@@ -185,35 +340,86 @@ namespace emberfield {
                             buffer_ = CudaBuffer<T>(n);
                         }
                     }
-                    /** @brief 获取设备地址，无参数、无额外约束。@return 地址。@code b.data(); @endcode */
+                    /**
+                     * @brief 获取设备地址，无参数、无额外约束。
+                     * @return 地址。
+                     * @code
+                     * b.data();
+                     * @endcode
+                     */
                     T* data() { return buffer_.data(); }
-                    /** @brief 获取只读地址，无参数、无额外约束。@return 地址。@code b.data(); @endcode */
+                    /**
+                     * @brief 获取只读地址，无参数、无额外约束。
+                     * @return 地址。
+                     * @code
+                     * b.data();
+                     * @endcode
+                     */
                     const T* data() const { return buffer_.data(); }
-                    /** @brief 查询容量字节数，无参数、无额外约束。@return 字节数。@code b.bytes(); @endcode */
+                    /**
+                     * @brief 查询容量字节数，无参数、无额外约束。
+                     * @return 字节数。
+                     * @code
+                     * b.bytes();
+                     * @endcode
+                     */
                     size_t bytes() const { return buffer_.sizeBytes(); }
                 };
-                /** @brief 组合排序、归并、匹配、成员表及扫描缓存，跨层复用最大容量。
+                /**
+                 * @brief 组合排序、归并、匹配、成员表及扫描缓存，跨层复用最大容量。
                  * @details 仅成员临时快照在吸收时与最终映射交换所有权；不持有矩阵或层次。
-                 * @code Workspace workspace(false); @endcode */
+                 * @code
+                 * Workspace workspace(false);
+                 * @endcode
+                 */
                 struct Workspace {
-                    WorkspaceBuffer<Key> inputKeys_, sortedKeys_, uniqueKeys_; ///< 输入、排序、唯一坐标键。
-                    WorkspaceBuffer<double> inputValues_, sortedValues_, uniqueValues_,
-                        maximum_; ///< 对应数值和各行最大非对角强度。
-                    WorkspaceBuffer<int> count_, mate_, proposal_, flags_,
-                        prefix_; ///< 标量、匹配、提议、扫描标志和前缀。
-                    WorkspaceBuffer<int> sizes_, memberSlots_, nextMap_; ///< 成员数、固定四槽成员、吸收快照。
-                    WorkspaceBuffer<double> proposalWeight_; ///< 单点提议强度。
-                    WorkspaceBuffer<unsigned char> scratch_; ///< CUB 临时存储。
-                    bool compact_; ///< 是否使用紧凑排序键。
-                    /** @brief 创建复用缓存。@param compactKeys 紧凑键开关。@pre 当前设备有效。
-                     * @note 无返回值。@code Workspace workspace(true); @endcode */
+                    WorkspaceBuffer<Key> inputKeys_, //!< 输入粗层坐标键。
+                        sortedKeys_, //!< 按键排序后的坐标。
+                        uniqueKeys_; //!< 压缩重复项后的坐标。
+                    WorkspaceBuffer<double> inputValues_, //!< 待排序的坐标数值。
+                        sortedValues_, //!< 按坐标重排的数值。
+                        uniqueValues_, //!< 按唯一坐标归并后的数值。
+                        maximum_; //!< 各行最大非对角连接强度。
+                    WorkspaceBuffer<int> count_, //!< 设备侧计数工作区。
+                        mate_, //!< 各节点的匹配伙伴。
+                        proposal_, //!< 各节点本轮提议的目标。
+                        flags_, //!< 用于前缀扫描的标志。
+                        prefix_; //!< 标志的前缀计数。
+                    WorkspaceBuffer<int> sizes_, //!< 各聚集体的成员数。
+                        memberSlots_, //!< 每个聚集体的固定成员槽。
+                        nextMap_; //!< 一次吸收后所用的映射快照。
+                    WorkspaceBuffer<double> proposalWeight_; //!< 单点提议强度。
+                    WorkspaceBuffer<unsigned char> scratch_; //!< CUB 临时存储。
+                    bool compact_; //!< 是否使用紧凑排序键。
+                    /*!
+                     * @brief 创建复用缓存。
+                     * @param[in] compactKeys 紧凑键开关。
+                     * @pre 当前设备有效。
+                     * @note 无返回值。
+                     * @code
+                     * Workspace workspace(true);
+                     * @endcode
+                     */
                     explicit Workspace(bool compactKeys = false) : count_(1), compact_(compactKeys) {}
-                    /** @brief 查询键的列位宽。@param rows 阶数。@pre 正数。@return 位宽。@code workspace.bits(64);
+                    /*!
+                     * @brief 查询键的列位宽。
+                     * @param[in] rows 阶数。
+                     * @pre 正数。
+                     * @return 位宽。
+                     * @code
+                     * workspace.bits(64);
                      * @endcode
                      */
                     int bits(int rows) const { return compact_ ? columnBits(rows) : 32; }
-                    /** @brief 增长坐标缓冲区。@param n 条目数。@pre 非负。@note 无返回值。@code workspace.entries(10);
-                     * @endcode */
+                    /*!
+                     * @brief 增长坐标缓冲区。
+                     * @param[in] n 条目数。
+                     * @pre 非负。
+                     * @note 无返回值。
+                     * @code
+                     * workspace.entries(10);
+                     * @endcode
+                     */
                     void entries(int n) {
                         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::multigrid::Workspace::entries",
                                                     emberfield::NvtxColor::Magenta);
@@ -226,7 +432,13 @@ namespace emberfield {
                             uniqueValues_.reserve(n);
                         }
                     }
-                    /** @brief 回传设备标量，无参数。@pre count 已写入。@return 标量。@code workspace.scalar(); @endcode
+                    /**
+                     * @brief 回传设备标量，无参数。
+                     * @pre count 已写入。
+                     * @return 标量。
+                     * @code
+                     * workspace.scalar();
+                     * @endcode
                      */
                     int scalar() {
                         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::multigrid::Workspace::scalar",
@@ -236,9 +448,17 @@ namespace emberfield {
                                   "AMG scalar download");
                         return result;
                     }
-                    /** @brief 复用临时容量执行 GPU 排他前缀和。
-                     * @param in 输入。@param out 输出。@param n 长度。@pre 数组有效且不别名。
-                     * @note 无返回值。@code workspace.scan(flags,prefix,n); @endcode */
+                    /*!
+                     * @brief 复用临时容量执行 GPU 排他前缀和。
+                     * @param[in] in 输入。
+                     * @param[out] out 输出。
+                     * @param[in] n 长度。
+                     * @pre 数组有效且不别名。
+                     * @note 无返回值。
+                     * @code
+                     * workspace.scan(flags,prefix,n);
+                     * @endcode
+                     */
                     void scan(int* in, int* out, int n) {
                         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::multigrid::Workspace::scan",
                                                     emberfield::NvtxColor::Magenta);
@@ -250,14 +470,24 @@ namespace emberfield {
                 };
 
 
-                /** @brief CUB 坐标排序与重复键归并，供规范化、强图和 Galerkin 复用。
-                 * @param workspace 复用存储，输入位于 inputKeys_/inputValues_。
-                 * @param rows 输出阶数。@param nnz 输入条目数。@param reduce 求和或最大权归并。
+                /*!
+                 * @brief CUB 坐标排序与重复键归并，供规范化、强图和 Galerkin 复用。
+                 * @param[in] workspace 复用存储，输入位于 inputKeys_/inputValues_。
+                 * @param[out] rows 输出阶数。
+
+
+                 * @param[in] nnz 输入条目数。
+
+
+                 * @param[in] reduce 求和或最大权归并。
                  * @pre 坐标非负且小于 rows，nnz 可由 int 表示，当前设备正确。
                  * @return 行列有序、无重复坐标的 CSR，保留归并得到的显式零。
                  * @details 排序和归并使用互不重叠的输入输出。紧凑键可复用排序前的输入存储。
                  * 唯一项计数回传后分配准确大小的矩阵，再统计行数、前缀扫描生成行偏移。
-                 * @code auto coarse=compress(workspace,rows,nnz,Sum{}); @endcode */
+                 * @code
+                 * auto coarse=compress(workspace,rows,nnz,Sum{});
+                 * @endcode
+                 */
                 Matrix compress(Workspace& workspace, int rows, int nnz, bool maximum) {
                     EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::multigrid::compress", emberfield::NvtxColor::Magenta);
                     if (nnz == 0) {
@@ -315,10 +545,22 @@ namespace emberfield {
                                                      std::move(entries));
                 }
 
-                /** @brief 将细条目映射到粗坐标后归并，不产生稀疏乘法中间结果。
-                 * @param a 细矩阵。@param map 细到粗映射，空表示规范化原坐标。
-                 * @param rows 输出阶数。@param workspace 工作区。@pre 有效映射、当前设备正确。
-                 * @return 粗矩阵，条目数不超过输入。@code auto ac=galerkin(a,map,rows,workspace); @endcode */
+                /*!
+                 * @brief 将细条目映射到粗坐标后归并，不产生稀疏乘法中间结果。
+                 * @param[in] a 细矩阵。
+
+                 * @param[in] map 细到粗映射，空表示规范化原坐标。
+                 * @param[out] rows 输出阶数。
+
+                 * @param[in,out] workspace 工作区。
+
+                 * @pre 有效映射、当前设备正确。
+                 * @return 粗矩阵，条目数不超过输入。
+
+                 * @code
+                 * auto ac=galerkin(a,map,rows,workspace);
+                 * @endcode
+                 */
                 Matrix galerkin(const Matrix& a, const int* map, int rows, Workspace& workspace) {
                     EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::multigrid::galerkin", emberfield::NvtxColor::Magenta);
                     int nnz = int(a.nonZeroCount());
@@ -331,13 +573,17 @@ namespace emberfield {
                 }
 
 
-                /** @brief 校验层矩阵并保存行最大非对角强度。
-                 * @param a 输入矩阵或系数。
-                 * @param workspace 复用 GPU 工作区。
+                /*!
+                 * @brief 校验层矩阵并保存行最大非对角强度。
+                 * @param[in] a 输入矩阵或系数。
+                 * @param[in,out] workspace 复用 GPU 工作区。
                  * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
                  * @note 无返回值。
                  * @details 仅读回标量错误标志；对角缺失、零或倒数非有限均拒绝。
-                 * @code validateMatrix(a,workspace); @endcode */
+                 * @code
+                 * validateMatrix(a,workspace);
+                 * @endcode
+                 */
                 void validateMatrix(const Matrix& a, Workspace& workspace) {
                     EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::multigrid::validateMatrix",
                                                 emberfield::NvtxColor::Magenta);
@@ -352,10 +598,20 @@ namespace emberfield {
                     }
                 }
 
-                /** @brief 构造对称强图，先计数扫描，再填充双向边，最后最大权归并。
-                 * @param a 规范矩阵。@param threshold 强度阈值。@param workspace 已缓存行最大强度的工作区。
-                 * @pre 已对同一矩阵调用 validateMatrix。@return 无自环的对称正权图。
-                 * @code auto graph=strengthGraph(a,.25,workspace); @endcode */
+                /*!
+                 * @brief 构造对称强图，先计数扫描，再填充双向边，最后最大权归并。
+                 * @param[in] a 规范矩阵。
+
+                 * @param[in] threshold 强度阈值。
+
+                 * @param[in,out] workspace 已缓存行最大强度的工作区。
+                 * @pre 已对同一矩阵调用 validateMatrix。
+
+                 * @return 无自环的对称正权图。
+                 * @code
+                 * auto graph=strengthGraph(a,.25,workspace);
+                 * @endcode
+                 */
                 Matrix strengthGraph(const Matrix& a, double threshold, Workspace& workspace) {
                     EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::multigrid::strengthGraph", emberfield::NvtxColor::Magenta);
                     if (a.nonZeroCount() > size_t(INT_MAX / 2)) {
@@ -381,12 +637,28 @@ namespace emberfield {
                 }
 
 
-                /** @brief 同步互选匹配，每轮先完成全部提议，再接受相互提议的边。
-                 * @param graph 对称正权图。@param rounds 固定轮数。@param map 输出连续聚合编号。
-                 * @param workspace 工作区。@pre map 容量等于图阶数，当前设备正确。
-                 * @return 聚合数量。@details 未匹配点独立成组；根为较小端点，排他前缀和压缩编号。
+                /*!
+                 * @brief 同步互选匹配，每轮先完成全部提议，再接受相互提议的边。
+                 * @param[in] graph 对称正权图。
+
+
+                 * @param[in] rounds 固定轮数。
+
+
+                 * @param[out] map 输出连续聚合编号。
+                 * @param[in,out] workspace 工作区。
+
+
+                 * @pre map 容量等于图阶数，当前设备正确。
+                 * @return 聚合数量。
+
+
+                 * @details 未匹配点独立成组；根为较小端点，排他前缀和压缩编号。
                  * 两个独立内核保证提议读取一致快照，不能将读写合并为顺序贪心。
-                 * @code auto count=pair(graph,8,map,workspace); @endcode */
+                 * @code
+                 * auto count=pair(graph,8,map,workspace);
+                 * @endcode
+                 */
                 int pair(const Matrix& graph, int rounds, int* map, Workspace& workspace) {
                     EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::multigrid::pair", emberfield::NvtxColor::Magenta);
                     int n = int(graph.rowCount());
@@ -408,10 +680,26 @@ namespace emberfield {
                 }
 
 
-                /** @brief 按第一阶段聚合收缩强图，聚合内边删除，平行边取最大权。
-                 * @param g 强图。@param map 连续聚合编号。@param rows 粗阶数。@param workspace 工作区。
-                 * @pre 映射合法、当前设备正确。@return 第二阶段匹配的强图。
-                 * @code auto contracted=contractGraph(graph,map,rows,workspace); @endcode */
+                /*!
+                 * @brief 按第一阶段聚合收缩强图，聚合内边删除，平行边取最大权。
+                 * @param[in] g 强图。
+
+
+                 * @param[in] map 连续聚合编号。
+
+
+                 * @param[in] rows 粗阶数。
+
+
+                 * @param[in,out] workspace 工作区。
+                 * @pre 映射合法、当前设备正确。
+
+
+                 * @return 第二阶段匹配的强图。
+                 * @code
+                 * auto contracted=contractGraph(graph,map,rows,workspace);
+                 * @endcode
+                 */
                 Matrix contractGraph(const Matrix& g, const int* map, int rows, Workspace& workspace) {
                     EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::multigrid::contractGraph", emberfield::NvtxColor::Magenta);
                     int n = int(g.rowCount());
@@ -434,15 +722,19 @@ namespace emberfield {
                 }
 
 
-                /** @brief 重建聚合大小及排序成员槽。
-                 * @param n 本阶段工作维度。
-                 * @param coarse 粗层维度或粗向量。
-                 * @param map 细到粗聚合映射，规范化时允许为空。
-                 * @param workspace 复用 GPU 工作区。
+                /*!
+                 * @brief 重建聚合大小及排序成员槽。
+                 * @param[in] n 本阶段工作维度。
+                 * @param[in] coarse 粗层维度或粗向量。
+                 * @param[in] map 细到粗聚合映射，规范化时允许为空。
+                 * @param[in,out] workspace 复用 GPU 工作区。
                  * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
                  * @note 无返回值。
                  * @details 每轮吸收后重建，使下一轮始终读取完整的新快照。
-                 * @code members(n,coarse,map,workspace); @endcode */
+                 * @code
+                 * members(n,coarse,map,workspace);
+                 * @endcode
+                 */
                 void members(int n, int coarse, const int* map, Workspace& workspace) {
                     EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::multigrid::members", emberfield::NvtxColor::Magenta);
                     workspace.sizes_.reserve(size_t(coarse) + 1);
@@ -454,14 +746,30 @@ namespace emberfield {
                 }
 
 
-                /** @brief 两阶段匹配并组合映射，再按快照执行两轮受容量约束的单点吸收。
-                 * @param graph 强图。@param matchingRounds 每阶段匹配次数。@param absorbSingletons 吸收开关。
-                 * @param workspace 工作区。@param histogram 输出四种聚合规模的计数，调用方先清零。
-                 * @pre 对称正权无自环图，当前设备正确。@return 完整 GPU 传输表。
+                /*!
+                 * @brief 两阶段匹配并组合映射，再按快照执行两轮受容量约束的单点吸收。
+                 * @param[in] graph 强图。
+
+
+                 * @param[in] matchingRounds 每阶段匹配次数。
+
+
+                 * @param[in] absorbSingletons 吸收开关。
+                 * @param[in,out] workspace 工作区。
+
+
+                 * @param[out] histogram 输出四种聚合规模的计数，调用方先清零。
+                 * @pre 对称正权无自环图，当前设备正确。
+
+
+                 * @return 完整 GPU 传输表。
                  * @details 每轮吸收先按旧映射生成提议，目标在排序成员邻接中选择最多剩余容量个
                  * 来源；接受写入 nextMap_，然后交换并重建成员表。没有轮内级联吸收。
                  * 最后压缩空编号，生成成员 CSR，使限制按确定顺序求和且无需浮点原子加法。
-                 * @code auto t=aggregateImpl(graph,8,true,workspace,histogram); @endcode */
+                 * @code
+                 * auto t=aggregateImpl(graph,8,true,workspace,histogram);
+                 * @endcode
+                 */
                 AggregateTransfer aggregateImpl(const Matrix& graph, int matchingRounds, bool absorbSingletons,
                                                 Workspace& workspace, int* histogram) {
                     EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::multigrid::aggregateImpl", emberfield::NvtxColor::Magenta);
@@ -510,11 +818,15 @@ namespace emberfield {
 
             } // namespace
 
-            /** @brief 独占工作区，不含 AMG 的层次和控制逻辑。
-             * @code GpuAggregation::Impl impl(false); @endcode */
+            /**
+             * @brief 独占工作区，不含 AMG 的层次和控制逻辑。
+             * @code
+             * GpuAggregation::Impl impl(false);
+             * @endcode
+             */
             struct GpuAggregation::Impl {
-                Workspace workspace_; ///< 可复用 CUB 及匹配缓冲区。
-                int device_; ///< 创建时的设备。
+                Workspace workspace_; //!< 可复用 CUB 及匹配缓冲区。
+                int device_; //!< 创建时的设备。
                 explicit Impl(bool compact) : workspace_(compact) {
                     checkCuda(cudaGetDevice(&device_), "AMG workspace device");
                 }
@@ -578,9 +890,17 @@ namespace emberfield {
                 linalg::detail::OperationScope scope(impl_->device_);
                 return multigrid::galerkin(a, t.aggregate_.data(), t.coarseRows_, impl_->workspace_);
             }
-            /** @brief 验证传输向量的设备、维度、策略及非别名约束。
-             * @param t 传输。@param f 细向量。@param c 粗向量。
-             * @pre 映射由本模块生成。@note 无返回值。@code validateTransfer(t,f,c); @endcode */
+            /*!
+             * @brief 验证传输向量的设备、维度、策略及非别名约束。
+             * @param[in] t 传输。
+             * @param[in] f 细向量。
+             * @param[in] c 粗向量。
+             * @pre 映射由本模块生成。
+             * @note 无返回值。
+             * @code
+             * validateTransfer(t,f,c);
+             * @endcode
+             */
             template <linalg::Scalar T>
             void validateTransfer(const AggregateTransfer& t, const Vector<T>& f, const Vector<T>& c) {
                 if (f.size() != size_t(t.fineRows_) || c.size() != size_t(t.coarseRows_) ||
@@ -646,8 +966,15 @@ namespace emberfield {
                 checkCuda(cudaGetLastError(), "AMG coarse solve");
                 checkCuda(cudaDeviceSynchronize(), "AMG coarse completion");
             }
-            /** @brief 转换全部 CSR 数组。@param a 输入。@pre 维度可表示。
-             * @return 目标矩阵。@code convertMatrix<float,int>(a); @endcode */
+            /*!
+             * @brief 转换全部 CSR 数组。
+             * @param[in] a 输入。
+             * @pre 维度可表示。
+             * @return 目标矩阵。
+             * @code
+             * convertMatrix<float,int>(a);
+             * @endcode
+             */
             template <linalg::Scalar T, CsrIndex I, linalg::Scalar U, CsrIndex J>
             CsrMatrix<T, I> convertMatrix(const CsrMatrix<U, J>& a) {
                 EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::multigrid::convertMatrix", emberfield::NvtxColor::Magenta);
@@ -694,48 +1021,101 @@ namespace emberfield {
 } // namespace emberfield
 
 namespace emberfield {
-    /** @brief 组合一层运算、独立前后平滑器及传输缓存。@code Level level(a); @endcode */
+    /**
+     * @brief 组合一层运算、独立前后平滑器及传输缓存。
+     * @code
+     * Level level(a);
+     * @endcode
+     */
     template <linalg::Scalar T, CsrIndex I>
     struct Amg<T, I>::Level {
-        linalg::IterationContext<T, I> context_; ///< 本层矩阵运算。
-        Vector<T> rhs_, x_, residual_; ///< 右端、近似解、残差缓存。
-        std::unique_ptr<Smoother<T, I>> pre_, post_; ///< 独立前后平滑器。
-        std::unique_ptr<multigrid::AggregateTransfer> transfer_; ///< 到下一层的传输。
-        /** @brief 分配层缓存。@param a 矩阵。@pre 当前设备正确。@note 无返回值。@code Level l(a); @endcode
+        linalg::IterationContext<T, I> context_; //!< 本层矩阵运算。
+        Vector<T> rhs_, //!< 本层右端项。
+            x_, //!< 本层近似解。
+            residual_; //!< 本层残差工作向量。
+        std::unique_ptr<Smoother<T, I>> pre_, //!< 前平滑器。
+            post_; //!< 后平滑器。
+        std::unique_ptr<multigrid::AggregateTransfer> transfer_; //!< 到下一层的传输。
+        /*!
+         * @brief 分配层缓存。
+         * @param[in] a 矩阵。
+         * @pre 当前设备正确。
+         * @note 无返回值。
+         * @code
+         * Level l(a);
+         * @endcode
          */
         explicit Level(const CsrMatrix<T, I>& a) :
             context_(a), rhs_(a.rowCount()), x_(a.rowCount()), residual_(a.rowCount()) {}
     };
-    /** @brief 完整层次的事务性所有者。@code State state; @endcode */
+    /**
+     * @brief 完整层次的事务性所有者。
+     * @code
+     * State state;
+     * @endcode
+     */
     template <linalg::Scalar T, CsrIndex I>
     struct Amg<T, I>::State {
-        std::vector<std::unique_ptr<Level>> levels_; ///< 从细到粗层次。
-        std::vector<AmgLevelStatistics> statistics_; ///< 层规模与聚合统计。
-        std::vector<std::size_t> visits_; ///< 最近循环访问数。
-        multigrid::CoarseFactor factor_; ///< GPU 粗层因子。
-        std::unique_ptr<Smoother<T, I>> fallback_; ///< 粗层固定 Jacobi。
-        std::string stopReason_, coarseSolver_; ///< 终止与粗层路径。
+        std::vector<std::unique_ptr<Level>> levels_; //!< 从细到粗层次。
+        std::vector<AmgLevelStatistics> statistics_; //!< 层规模与聚合统计。
+        std::vector<std::size_t> visits_; //!< 最近循环访问数。
+        multigrid::CoarseFactor factor_; //!< GPU 粗层因子。
+        std::unique_ptr<Smoother<T, I>> fallback_; //!< 粗层固定 Jacobi。
+        std::string stopReason_, //!< 停止构造层次的原因。
+            coarseSolver_; //!< 最粗层所用求解路径。
     };
-    /** @brief 非拥有适配器，将独立层运算交给循环调度。
-     * @code CycleAdapter adapter{state}; multigrid::executeCycle(AmgCycle::V,0,adapter); @endcode */
+    /**
+     * @brief 非拥有适配器，将独立层运算交给循环调度。
+     * @code
+     * CycleAdapter adapter{state}; multigrid::executeCycle(AmgCycle::V,0,adapter);
+     * @endcode
+     */
     template <linalg::Scalar T, CsrIndex I>
     struct Amg<T, I>::CycleAdapter {
-        State& state_; ///< apply 期间的有效状态。
-        /** @brief 判定粗层。@param d 层号。@pre 层号有效。@return 是否最粗层。@code adapter.isCoarsest(0);
-         * @endcode */
+        State& state_; //!< apply 期间的有效状态。
+        /*!
+         * @brief 判定粗层。
+         * @param[in] d 层号。
+         * @pre 层号有效。
+         * @return 是否最粗层。
+         * @code
+         * adapter.isCoarsest(0);
+         * @endcode
+         */
         bool isCoarsest(std::size_t d) const { return d + 1 == state_.levels_.size(); }
-        /** @brief 记录访问。@param d 层号。@pre 层号有效。@note 无返回值。@code adapter.begin(0); @endcode
+        /*!
+         * @brief 记录访问。
+         * @param[in] d 层号。
+         * @pre 层号有效。
+         * @note 无返回值。
+         * @code
+         * adapter.begin(0);
+         * @endcode
          */
         void begin(std::size_t d) { ++state_.visits_[d]; }
-        /** @brief 清零初值。@param d 层号。@pre 层号有效。@note 无返回值。@code adapter.clear(0); @endcode
+        /*!
+         * @brief 清零初值。
+         * @param[in] d 层号。
+         * @pre 层号有效。
+         * @note 无返回值。
+         * @code
+         * adapter.clear(0);
+         * @endcode
          */
         void clear(std::size_t d) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Amg<T, I>::CycleAdapter::clear", emberfield::NvtxColor::Magenta);
             auto& l = *state_.levels_[d];
             l.context_.clear(l.x_);
         }
-        /** @brief 调用独立粗层 LU 或保留初值的固定 Jacobi。
-         * @param d 最粗层。@pre 状态完整。@note 无返回值。@code adapter.coarseSolve(d); @endcode */
+        /*!
+         * @brief 调用独立粗层 LU 或保留初值的固定 Jacobi。
+         * @param[in] d 最粗层。
+         * @pre 状态完整。
+         * @note 无返回值。
+         * @code
+         * adapter.coarseSolve(d);
+         * @endcode
+         */
         void coarseSolve(std::size_t d) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Amg<T, I>::CycleAdapter::coarseSolve",
                                         emberfield::NvtxColor::Magenta);
@@ -747,8 +1127,15 @@ namespace emberfield {
                 state_.fallback_->apply(l.rhs_, l.x_);
             }
         }
-        /** @brief 前平滑。@param d 非粗层。@pre 状态完整。@note 无返回值。@code adapter.preSmooth(0);
-         * @endcode */
+        /*!
+         * @brief 前平滑。
+         * @param[in] d 非粗层。
+         * @pre 状态完整。
+         * @note 无返回值。
+         * @code
+         * adapter.preSmooth(0);
+         * @endcode
+         */
         void preSmooth(std::size_t d) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Amg<T, I>::CycleAdapter::preSmooth",
                                         emberfield::NvtxColor::Magenta);
@@ -757,8 +1144,15 @@ namespace emberfield {
                 l.pre_->apply(l.rhs_, l.x_);
             }
         }
-        /** @brief 后平滑。@param d 非粗层。@pre 状态完整。@note 无返回值。@code adapter.postSmooth(0);
-         * @endcode */
+        /*!
+         * @brief 后平滑。
+         * @param[in] d 非粗层。
+         * @pre 状态完整。
+         * @note 无返回值。
+         * @code
+         * adapter.postSmooth(0);
+         * @endcode
+         */
         void postSmooth(std::size_t d) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Amg<T, I>::CycleAdapter::postSmooth",
                                         emberfield::NvtxColor::Magenta);
@@ -767,16 +1161,30 @@ namespace emberfield {
                 l.post_->apply(l.rhs_, l.x_);
             }
         }
-        /** @brief F 嵌套初值所需的原右端限制。
-         * @param d 非粗层。@pre 状态完整。@note 无返回值。@code adapter.restrictRhs(0); @endcode */
+        /*!
+         * @brief F 嵌套初值所需的原右端限制。
+         * @param[in] d 非粗层。
+         * @pre 状态完整。
+         * @note 无返回值。
+         * @code
+         * adapter.restrictRhs(0);
+         * @endcode
+         */
         void restrictRhs(std::size_t d) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Amg<T, I>::CycleAdapter::restrictRhs",
                                         emberfield::NvtxColor::Magenta);
             auto& l = *state_.levels_[d];
             multigrid::restrictAggregates(*l.transfer_, l.rhs_, state_.levels_[d + 1]->rhs_);
         }
-        /** @brief 分别调用残差和限制，构造粗层误差右端。
-         * @param d 非粗层。@pre 状态完整。@note 无返回值。@code adapter.restrictResidual(0); @endcode */
+        /*!
+         * @brief 分别调用残差和限制，构造粗层误差右端。
+         * @param[in] d 非粗层。
+         * @pre 状态完整。
+         * @note 无返回值。
+         * @code
+         * adapter.restrictResidual(0);
+         * @endcode
+         */
         void restrictResidual(std::size_t d) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Amg<T, I>::CycleAdapter::restrictResidual",
                                         emberfield::NvtxColor::Magenta);
@@ -784,8 +1192,15 @@ namespace emberfield {
             l.context_.residual(l.rhs_, l.x_, l.residual_);
             multigrid::restrictAggregates(*l.transfer_, l.residual_, state_.levels_[d + 1]->rhs_);
         }
-        /** @brief 延拓累加粗解，F 覆盖初值前由调度器先清零。
-         * @param d 非粗层。@pre 状态完整。@note 无返回值。@code adapter.prolong(0); @endcode */
+        /*!
+         * @brief 延拓累加粗解，F 覆盖初值前由调度器先清零。
+         * @param[in] d 非粗层。
+         * @pre 状态完整。
+         * @note 无返回值。
+         * @code
+         * adapter.prolong(0);
+         * @endcode
+         */
         void prolong(std::size_t d) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Amg<T, I>::CycleAdapter::prolong", emberfield::NvtxColor::Magenta);
             auto& l = *state_.levels_[d];

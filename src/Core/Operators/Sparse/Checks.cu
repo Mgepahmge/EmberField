@@ -1,4 +1,16 @@
-/** @file Checks.cu @brief 集中启动配置，工作区及数值状态由调用者提供。 */
+/**
+ * @file src/Core/Operators/Sparse/Checks.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 集中启动配置，工作区及数值状态由调用者提供。
+ *
+ * @details 将计算请求转成设备操作，借用调用方提供的执行资源。
+ */
+
+/**
+ * @namespace emberfield::operators::checks
+ * @brief 检查 CSR 行内排序和系数的有限性。
+ */
+
 #include <Core/Kernel/Sparse/Checks.cuh>
 #include <Core/Operators/Sparse/Checks.cuh>
 #include <algorithm>

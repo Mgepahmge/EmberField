@@ -1,4 +1,16 @@
-/** @file Aggregation.cu @brief 集中管理计算核启动方式，不拥有缓冲区。 */
+/**
+ * @file src/Core/Operators/Sparse/Aggregation.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 集中管理计算核启动方式，不拥有缓冲区。
+ *
+ * @details 将计算请求转成设备操作，借用调用方提供的执行资源。
+ */
+
+/**
+ * @namespace emberfield::operators::aggregation
+ * @brief 执行稀疏强连接、聚集和层间转移。
+ */
+
 #include <Core/Kernel/Sparse/Aggregation.cuh>
 #include <Core/Operators/Sparse/Aggregation.cuh>
 #include <algorithm>
@@ -170,6 +182,16 @@ namespace emberfield::operators::aggregation {
         kernels::aggregation::prolongKernel<<<grid(n), 256>>>(n, map, coarse, fine);
     }
 
+    /*!
+     * @brief 提交设备数组的逐元素类型转换。
+     * @tparam A 输入元素类型。
+     * @tparam B 可从 A 转换的输出元素类型。
+     * @param[in] n 元素数，零表示无需计算。
+     * @param[in] in 长度为 n 的设备输入数组。
+     * @param[out] out 长度为 n 的设备输出数组。
+     * @pre 输入值须可安全转换为目标类型，输入输出不得部分重叠。
+     * @note 无返回值。通过默认流提交，调用方同步后读取输出。
+     */
     template <BufferElement A, BufferElement B>
         requires std::convertible_to<A, B>
     void convert(size_t n, const A* in, B* out) {

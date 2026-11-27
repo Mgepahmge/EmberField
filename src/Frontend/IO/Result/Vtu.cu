@@ -1,6 +1,16 @@
-/** @file Vtu.cu
+/**
+ * @file src/Frontend/IO/Result/Vtu.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 实现受检的ASCII和小端UInt64块头原始追加VTU编码。
+ *
+ * @details 在文件协议和内存数据表示之间转换。
  */
+
+/**
+ * @namespace emberfield::io
+ * @brief 在项目文件协议和内存数据之间转换，并发布运行结果。
+ */
+
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <Frontend/IO/Result/Vtu.cuh>
 #include <algorithm>
@@ -14,38 +24,76 @@
 namespace emberfield::io {
     namespace {
         using field::NumericArray;
-        /** @brief 输出数组的几何来源类别。 */
-        enum class PayloadKind { Numeric, Points, Connectivity, Offsets, Types };
-        /** @brief 借用载荷描述，不复制完整场或连接数组。@code Payload p; @endcode */
-        struct Payload {
-            std::string name_; ///< 数组名。
-            std::string type_; ///< VTK标量类型。
-            std::uint32_t components_{1}; ///< 元组分量。
-            std::uint64_t tuples_{}; ///< 元组数。
-            std::uint64_t bytes_{}; ///< 载荷字节数。
-            PayloadKind kind_{PayloadKind::Numeric}; ///< 数据源。
-            const NumericArray* array_{}; ///< Numeric时借用。
+        /**
+         * @enum PayloadKind
+         * @brief 输出数组的几何来源类别。
+         */
+        enum class PayloadKind {
+            Numeric, //!< 通用数值数组。
+            Points, //!< 点坐标数组。
+            Connectivity, //!< 单元连接数组。
+            Offsets, //!< 各单元的连接结束偏移。
+            Types //!< VTK 单元类型数组。
         };
-        /** @brief 检查字节累加。@param a 左数。@param b 右数。@pre 无。
-         * @return 无溢出和，否则length_error。@code auto n=add(a,b); @endcode */
+        /**
+         * @brief 借用载荷描述，不复制完整场或连接数组。
+         * @code
+         * Payload p;
+         * @endcode
+         */
+        struct Payload {
+            std::string name_; //!< 数组名。
+            std::string type_; //!< VTK标量类型。
+            std::uint32_t components_{1}; //!< 元组分量。
+            std::uint64_t tuples_{}; //!< 元组数。
+            std::uint64_t bytes_{}; //!< 载荷字节数。
+            PayloadKind kind_{PayloadKind::Numeric}; //!< 数据源。
+            const NumericArray* array_{}; //!< Numeric时借用。
+        };
+        /*!
+         * @brief 检查字节累加。
+         * @param[in] a 左数。
+         * @param[in] b 右数。
+         * @pre 无。
+         * @return 无溢出和，否则length_error。
+         * @code
+         * auto n=add(a,b);
+         * @endcode
+         */
         std::uint64_t add(std::uint64_t a, std::uint64_t b) {
             if (a > std::numeric_limits<std::uint64_t>::max() - b) {
                 throw std::length_error("VTU字节偏移溢出");
             }
             return a + b;
         }
-        /** @brief 检查字节乘法。@param a 数量。@param b 单项字节。@pre 无。
-         * @return 无溢出乘积。@code auto n=product(n,8); @endcode */
+        /*!
+         * @brief 检查字节乘法。
+         * @param[in] a 数量。
+         * @param[in] b 单项字节。
+         * @pre 无。
+         * @return 无溢出乘积。
+         * @code
+         * auto n=product(n,8);
+         * @endcode
+         */
         std::uint64_t product(std::uint64_t a, std::uint64_t b) {
             if (b && a > std::numeric_limits<std::uint64_t>::max() / b) {
                 throw std::length_error("VTU载荷字节数溢出");
             }
             return a * b;
         }
-        /** @brief 获取必需数组并验证类型形状。
-         * @param arrays 数组集合。@param name 名字。@param variant 标量变体下标。@param components 分量。
-         * @pre 无。@return 借用数组；缺失或不相容invalid_argument。
-         * @code auto& a=require(arrays,"temperature",4,1); @endcode */
+        /*!
+         * @brief 获取必需数组并验证类型形状。
+         * @param[in] arrays 数组集合。
+         * @param[in] name 名字。
+         * @param[in] variant 标量变体下标。
+         * @param[in] components 分量。
+         * @pre 无。
+         * @return 借用数组；缺失或不相容invalid_argument。
+         * @code
+         * auto& a=require(arrays,"temperature",4,1);
+         * @endcode
+         */
         const NumericArray& require(std::span<const NumericArray> arrays, std::string_view name, std::size_t variant,
                                     std::uint32_t components) {
             for (const auto& a : arrays) {
@@ -58,8 +106,15 @@ namespace emberfield::io {
             }
             throw std::invalid_argument("VTU缺失必需数组: " + std::string(name));
         }
-        /** @brief 获取精确布局对应的VTK编号。@param t 中立类型。@pre 无。
-         * @return 三角形5或四面体10；不支持抛domain_error。@code auto c=cellType(t); @endcode */
+        /*!
+         * @brief 获取精确布局对应的VTK编号。
+         * @param[in] t 中立类型。
+         * @pre 无。
+         * @return 三角形5或四面体10；不支持抛domain_error。
+         * @code
+         * auto c=cellType(t);
+         * @endcode
+         */
         std::uint8_t cellType(const mesh::ElementType& t) {
             if (t.order_ == 1 && t.referenceLayout_ == "complete") {
                 if (t.family_ == mesh::CellFamily::Triangle && t.dimension_ == 2 && t.nodeCount_ == 3) {
@@ -71,9 +126,15 @@ namespace emberfield::io {
             }
             throw std::domain_error("OUTPUT_UNSUPPORTED_ELEMENT: VTU无精确单元映射");
         }
-        /** @brief 在开始写文件前校验EmberField结果字段。
-         * @param s 快照。@pre 来源有效。@note 无返回值；非法invalid_argument。
-         * @code validate(s); @endcode */
+        /*!
+         * @brief 在开始写文件前校验EmberField结果字段。
+         * @param[in] s 快照。
+         * @pre 来源有效。
+         * @note 无返回值；非法invalid_argument。
+         * @code
+         * validate(s);
+         * @endcode
+         */
         void validate(const field::FieldSnapshot& s) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::validate", emberfield::NvtxColor::Orange);
             const auto& g = *s.grid();
@@ -143,21 +204,49 @@ namespace emberfield::io {
                 }
             }
         }
-        /** @brief 借用NumericArray生成载荷描述。@param a 数组。@pre 数组已验证。
-         * @return 载荷。@code auto p=payload(a); @endcode */
+        /*!
+         * @brief 借用NumericArray生成载荷描述。
+         * @param[in] a 数组。
+         * @pre 数组已验证。
+         * @return 载荷。
+         * @code
+         * auto p=payload(a);
+         * @endcode
+         */
         Payload payload(const NumericArray& a) {
             constexpr std::array<const char*, 5> names{"UInt8", "UInt32", "Int64", "UInt64", "Float64"};
             return {a.name_, names.at(a.values_.index()), a.components_, a.tuples_, a.sizeBytes(), PayloadKind::Numeric,
                     &a};
         }
-        /** @brief 分块编码小端二进制，避免逐标量系统写入。@code Emitter out(stream,true); @endcode */
+        /**
+         * @brief 分块编码小端二进制，避免逐标量系统写入。
+         * @code
+         * Emitter out(stream,true);
+         * @endcode
+         */
         class Emitter {
         public:
-            /** @brief 借用流。@param stream 流。@param binary 二进制开关。@pre 流有效。@note 无返回值。
-             * @code Emitter out(s,true); @endcode */
+            /*!
+             * @brief 借用流。
+             * @param[in] stream 流。
+             * @param[in] binary 二进制开关。
+             * @pre 流有效。
+             * @note 无返回值。
+             * @code
+             * Emitter out(s,true);
+             * @endcode
+             */
             Emitter(std::ostream& stream, bool binary) : stream_(stream), binary_(binary) {}
-            /** @brief 编码一个数。@tparam T 算术类型。@param value 值。@pre 有限/范围已校验。
-             * @note 无返回值。@code out.scalar(3.); @endcode */
+            /*!
+             * @brief 编码一个数。
+             * @tparam T 算术类型。
+             * @param[in] value 值。
+             * @pre 有限/范围已校验。
+             * @note 无返回值。
+             * @code
+             * out.scalar(3.);
+             * @endcode
+             */
             template <class T>
                 requires(std::integral<T> || std::floating_point<T>)
             void scalar(T value) {
@@ -175,7 +264,13 @@ namespace emberfield::io {
                 std::copy(bytes.begin(), bytes.end(), buffer_.begin() + static_cast<std::ptrdiff_t>(used_));
                 used_ += bytes.size();
             }
-            /** @brief 写出尾缓冲，无参数无前提。@note 无返回值，IO错误抛异常。@code out.flush(); @endcode */
+            /**
+             * @brief 写出尾缓冲，无参数无前提。
+             * @note 无返回值，IO错误抛异常。
+             * @code
+             * out.flush();
+             * @endcode
+             */
             void flush() {
                 if (used_) {
                     stream_.write(buffer_.data(), static_cast<std::streamsize>(used_));
@@ -185,14 +280,23 @@ namespace emberfield::io {
             }
 
         private:
-            std::ostream& stream_; ///< 借用流。
-            bool binary_; ///< 编码方式。
-            std::array<char, 65536> buffer_{}; ///< 有界缓冲。
-            std::size_t used_{}; ///< 已用字节。
+            std::ostream& stream_; //!< 借用流。
+            bool binary_; //!< 编码方式。
+            std::array<char, 65536> buffer_{}; //!< 有界缓冲。
+            std::size_t used_{}; //!< 已用字节。
         };
-        /** @brief 写载荷数值。@param stream 流。@param p 载荷。@param g 网格。@param binary 编码。
-         * @pre 已完整校验。@note 无返回值，写失败抛IO异常。
-         * @code writeValues(s,p,g,true); @endcode */
+        /*!
+         * @brief 写载荷数值。
+         * @param[in] stream 流。
+         * @param[in] p 载荷。
+         * @param[in] g 网格。
+         * @param[in] binary 编码。
+         * @pre 已完整校验。
+         * @note 无返回值，写失败抛IO异常。
+         * @code
+         * writeValues(s,p,g,true);
+         * @endcode
+         */
         void writeValues(std::ostream& stream, const Payload& p, const field::VisualizationGrid& g, bool binary) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::writeValues", emberfield::NvtxColor::Orange);
             Emitter out(stream, binary);

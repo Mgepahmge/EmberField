@@ -1,5 +1,9 @@
-/** @file System.cu
+/**
+ * @file src/Backend/Case/System.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 按编号分量诊断常数零空间，并调度独立GPU系统操作。
+ *
+ * @details 用于内存算例流程，与文件解析及结果发布解耦。
  */
 #include <Backend/Case/System.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
@@ -59,8 +63,15 @@ namespace emberfield::problem {
         return r;
     }
     namespace {
-        /** @brief 拒绝未锚定系统并区分不唯一和不相容。@param m 模型。
-         * @pre 无。@note 无返回值，未锚定domain_error。@code requireAnchors(m); @endcode */
+        /*!
+         * @brief 拒绝未锚定系统并区分不唯一和不相容。
+         * @param[in] m 模型。
+         * @pre 无。
+         * @note 无返回值，未锚定domain_error。
+         * @code
+         * requireAnchors(m);
+         * @endcode
+         */
         void requireAnchors(const AssembledThermalModel& m) {
             const auto r = checkThermalSolvability(m);
             for (const auto& c : r.components_) {

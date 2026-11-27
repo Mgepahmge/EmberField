@@ -1,6 +1,3 @@
-/** @file prepare-inspect.cu
- * @brief 从完整算例检查几何、物理条件和流式主机/GPU局部贡献，不生成全局矩阵。
- */
 #include <Backend/Case/GpuPreparation.cuh>
 #include <Frontend/IO/Case/Case.cuh>
 #include <Frontend/IO/Mesh/Msh.cuh>
@@ -11,8 +8,8 @@
 #include <string>
 
 namespace {
-    /** @brief 输出限长诊断。@param d 诊断。@pre 无。@note 无返回值。
-     * @code printDiagnostics(r.diagnostics()); @endcode */
+
+
     void printDiagnostics(const emberfield::problem::Diagnostics& d) {
         for (const auto& x : d.entries()) {
             std::cerr << x.code_ << ": " << x.message_ << '\n';
@@ -21,10 +18,8 @@ namespace {
             std::cerr << "省略诊断: " << d.omitted() << '\n';
         }
     }
-    /** @brief 校验GPU实体结果与主机解析路径的数值一致性。
-     * @param batch 回读数组。@param index 实体行。@param host 主机条目。@pre 形状相容。
-     * @note 无返回值，数值差异超过相对/绝对门槛抛runtime_error。
-     * @code compare(deviceValues,e,host.entries()); @endcode */
+
+
     void compare(const std::vector<double>& batch, std::size_t index, const std::vector<double>& host) {
         for (std::size_t i = 0; i < host.size(); ++i) {
             const double a = batch.at(index * host.size() + i), b = host[i];
@@ -33,9 +28,8 @@ namespace {
             }
         }
     }
-    /** @brief 流式求值并核对所有体项，不持久缓存全域稠密矩阵。
-     * @param p 联合准备。@param gpu 是否GPU对照。@pre 来源有效。
-     * @return 合计体源功率W。@code auto f=cells(p,true); @endcode */
+
+
     double cells(const emberfield::problem::PreparedThermalCase& p, bool gpu) {
         double load = 0;
         for (std::size_t begin = 0; begin < p.space()->cellCount(); begin += 4096) {
@@ -66,8 +60,8 @@ namespace {
         }
         return load;
     }
-    /** @brief 按类型流式核对自然侧项。@param p 联合上下文。@param gpu 是否GPU对照。
-     * @pre 来源不变。@note 无返回，错误抛异常。@code boundaries(p,true); @endcode */
+
+
     void boundaries(const emberfield::problem::PreparedThermalCase& p, bool gpu) {
         using namespace emberfield;
         const auto& terms = p.conditions()->naturalTerms();
@@ -118,9 +112,8 @@ namespace {
         }
     }
 } // namespace
-/** @brief 完整读取配置并检查第4—6步。@param argc 参数数。@param argv 配置和可选cpu/gpu。
- * @pre 无。@return 0通过、2输入/准备失败、1运行异常；通过不代表全局可解。
- * @code ./prepare-inspect example/cases/transient.json gpu @endcode */
+
+
 int main(int argc, char** argv) {
     using namespace emberfield;
     if (argc < 2 || argc > 3 || (argc == 3 && std::string(argv[2]) != "cpu" && std::string(argv[2]) != "gpu")) {

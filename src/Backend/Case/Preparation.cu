@@ -1,5 +1,9 @@
-/** @file Preparation.cu
+/**
+ * @file src/Backend/Case/Preparation.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 实现事务性阶段准备及常量配置到局部数值运算的适配。
+ *
+ * @details 用于内存算例流程，与文件解析及结果发布解耦。
  */
 #include <Backend/Case/Preparation.cuh>
 #include <Backend/Case/Temporal.cuh>

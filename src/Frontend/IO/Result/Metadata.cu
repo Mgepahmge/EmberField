@@ -1,4 +1,10 @@
-/** @file Metadata.cu @brief 将Backend提供的类型化身份转换为结果协议。 */
+/**
+ * @file src/Frontend/IO/Result/Metadata.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 将Backend提供的类型化身份转换为结果协议。
+ *
+ * @details 在文件协议和内存数据表示之间转换。
+ */
 #define PICOJSON_USE_INT64
 #include <Backend/Case/Postprocess.cuh>
 #include <Backend/Case/Region.cuh>

@@ -1,5 +1,9 @@
 # 线性代数
 
+## 选择通用运算或已准备的计划
+
+单次运算使用独立线性代数接口。对同一矩阵重复做 SpMV 或迭代求解时，由 Backend 建立并持有计划，供后续运算借用。替换矩阵快照、改变设备或销毁计划后，应重新取得依赖其描述符和工作区的视图。
+
 包含 `<Backend/Solver/LinearAlgebra/LinearAlgebra.cuh>`，命名函数位于 `emberfield::linalg`，
 运算符通过数据结构所在命名空间查找。支持 float、double 与 32/64 位有符号 CSR 索引。
 

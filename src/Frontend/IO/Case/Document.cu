@@ -1,4 +1,10 @@
-/** @file Document.cu @brief 文件来源、发布选项及内存物理定义的联合校验。 */
+/**
+ * @file src/Frontend/IO/Case/Document.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 文件来源、发布选项及内存物理定义的联合校验。
+ *
+ * @details 在文件协议和内存数据表示之间转换。
+ */
 #include <Backend/Case/Validation.cuh>
 #include <Frontend/IO/Case/Document.cuh>
 namespace emberfield::io {

@@ -1,4 +1,3 @@
-"""转换器的语义回归与可选CUDA端到端检查，不依赖外部Python包。"""
 import argparse
 import copy
 import json
@@ -270,7 +269,6 @@ class ConversionTests(unittest.TestCase):
 
 
 def integration(executable):
-    """通过真实CLI加载转换产物，检查体源/输入热流/对流的解析答案及瞬态温升。"""
     with tempfile.TemporaryDirectory(prefix='emberfield-conversion-') as directory:
         root = Path(directory)
         cases = [

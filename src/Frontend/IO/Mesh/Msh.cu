@@ -1,5 +1,9 @@
-/** @file Msh.cu
+/**
+ * @file src/Frontend/IO/Mesh/Msh.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 实现有界MSH解析与ASCII/二进制编码，保持标签和网格索引分离。
+ *
+ * @details 在文件协议和内存数据表示之间转换。
  */
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <Frontend/IO/Mesh/Msh.cuh>
@@ -19,26 +23,51 @@
 namespace emberfield::io {
     namespace {
         using namespace mesh;
-        /** @brief 报告带格式上下文的错误。@param message 具体原因。@pre 无。
-         * @note 不返回，抛runtime_error。@code fail("invalid header"); @endcode */
+        /*!
+         * @brief 报告带格式上下文的错误。
+         * @param[in] message 具体原因。
+         * @pre 无。
+         * @note 不返回，抛runtime_error。
+         * @code
+         * fail("invalid header");
+         * @endcode
+         */
         [[noreturn]] void fail(const std::string& message) { throw std::runtime_error("MSH: " + message); }
 
-        /** @brief 有界读取器；仅在格式声明的数值区读取二进制。
-         * @code Reader reader(bytes,limits); @endcode */
+        /**
+         * @brief 有界读取器；仅在格式声明的数值区读取二进制。
+         * @code
+         * Reader reader(bytes,limits);
+         * @endcode
+         */
         class Reader {
         public:
-            std::istringstream stream_; ///< 已受总字节限额约束的源数据。
-            MshLimits limits_; ///< 记录和字节上限。
-            bool binary_{}; ///< 当前文件数值编码。
-            bool swap_{}; ///< 源字节序是否与本机相反。
-            int width_{8}; ///< size_t编码宽度，支持4或8。
-            std::string version_; ///< 仅支持2.2或4.1。
-            /** @brief 创建读取器。@param bytes 输入副本。@param limits 限额。@pre 已检查大小。
-             * @note 无返回值。@code Reader r(bytes,limits); @endcode */
+            std::istringstream stream_; //!< 已受总字节限额约束的源数据。
+            MshLimits limits_; //!< 记录和字节上限。
+            bool binary_{}; //!< 当前文件数值编码。
+            bool swap_{}; //!< 源字节序是否与本机相反。
+            int width_{8}; //!< size_t编码宽度，支持4或8。
+            std::string version_; //!< 仅支持2.2或4.1。
+            /*!
+             * @brief 创建读取器。
+             * @param[in] bytes 输入副本。
+             * @param[in] limits 限额。
+             * @pre 已检查大小。
+             * @note 无返回值。
+             * @code
+             * Reader r(bytes,limits);
+             * @endcode
+             */
             Reader(const std::string& bytes, MshLimits limits) :
                 stream_(bytes, std::ios::in | std::ios::binary), limits_(limits) {}
-            /** @brief 读取并去除CR的完整文本行，无参数。@pre 流有效。
-             * @return 文本；截断抛异常。@code auto line=r.line(); @endcode */
+            /**
+             * @brief 读取并去除CR的完整文本行，无参数。
+             * @pre 流有效。
+             * @return 文本；截断抛异常。
+             * @code
+             * auto line=r.line();
+             * @endcode
+             */
             std::string line() {
                 std::string s;
                 if (!std::getline(stream_, s)) {
@@ -49,8 +78,14 @@ namespace emberfield::io {
                 }
                 return s;
             }
-            /** @brief 跳过段间空白并读取标记。@pre 段外调用。@return 段标记或EOF空串。
-             * @code auto marker=r.marker(); @endcode */
+            /**
+             * @brief 跳过段间空白并读取标记。
+             * @pre 段外调用。
+             * @return 段标记或EOF空串。
+             * @code
+             * auto marker=r.marker();
+             * @endcode
+             */
             std::string marker() {
                 std::string s;
                 while (std::getline(stream_, s)) {
@@ -63,8 +98,14 @@ namespace emberfield::io {
                 }
                 return {};
             }
-            /** @brief 消费数值区后的唯一换行。@pre 数值区刚结束。@note 无返回值。
-             * @code r.newline(); @endcode */
+            /**
+             * @brief 消费数值区后的唯一换行。
+             * @pre 数值区刚结束。
+             * @note 无返回值。
+             * @code
+             * r.newline();
+             * @endcode
+             */
             void newline() {
                 if (!binary_) {
                     auto s = line();
@@ -85,8 +126,15 @@ namespace emberfield::io {
                     }
                 }
             }
-            /** @brief 读取可选换字节序的原始数值。@tparam T 平凡算术类型。@pre 容量足够。
-             * @return 读取值。@code auto i=r.raw<int>(); @endcode */
+            /**
+             * @brief 读取可选换字节序的原始数值。
+             * @tparam T 平凡算术类型。
+             * @pre 容量足够。
+             * @return 读取值。
+             * @code
+             * auto i=r.raw<int>();
+             * @endcode
+             */
             template <class T>
                 requires std::is_arithmetic_v<T>
             T raw() {
@@ -101,8 +149,15 @@ namespace emberfield::io {
                 std::memcpy(&value, bytes.data(), sizeof(T));
                 return value;
             }
-            /** @brief 读取文本token或二进制数值。@tparam T 算术类型。@pre 编码正确。
-             * @return 数值；非法和非有限浮点被拒绝。@code auto n=r.number<int>(); @endcode */
+            /**
+             * @brief 读取文本token或二进制数值。
+             * @tparam T 算术类型。
+             * @pre 编码正确。
+             * @return 数值；非法和非有限浮点被拒绝。
+             * @code
+             * auto n=r.number<int>();
+             * @endcode
+             */
             template <class T>
                 requires std::is_arithmetic_v<T>
             T number() {
@@ -137,27 +192,53 @@ namespace emberfield::io {
                 }
                 return value;
             }
-            /** @brief 读取文件size_t宽度的无符号数。@pre header已读。
-             * @return 64位值。@code auto tag=r.size(); @endcode */
+            /**
+             * @brief 读取文件size_t宽度的无符号数。
+             * @pre header已读。
+             * @return 64位值。
+             * @code
+             * auto tag=r.size();
+             * @endcode
+             */
             Tag size() {
                 if (!binary_) {
                     return number<Tag>();
                 }
                 return width_ == 8 ? raw<std::uint64_t>() : raw<std::uint32_t>();
             }
-            /** @brief 限制一个记录数量。@param n 待检查数量。@pre 无。
-             * @return 宿主size_t。@code auto count=r.count(r.size()); @endcode */
+            /*!
+             * @brief 限制一个记录数量。
+             * @param[in] n 待检查数量。
+             * @pre 无。
+             * @return 宿主size_t。
+             * @code
+             * auto count=r.count(r.size());
+             * @endcode
+             */
             Index count(Tag n) {
                 if (n > limits_.maxRecords_ || n > std::numeric_limits<Index>::max()) {
                     fail("record limit exceeded");
                 }
                 return static_cast<Index>(n);
             }
-            /** @brief 读取size_t列表长度。@pre header已读。@return 有界长度。
-             * @code auto n=r.count(); @endcode */
+            /**
+             * @brief 读取size_t列表长度。
+             * @pre header已读。
+             * @return 有界长度。
+             * @code
+             * auto n=r.count();
+             * @endcode
+             */
             Index count() { return count(size()); }
-            /** @brief 检查段末标记。@param name 段名。@pre 仍位于数值段末。
-             * @note 无返回值。@code r.end("Nodes"); @endcode */
+            /*!
+             * @brief 检查段末标记。
+             * @param[in] name 段名。
+             * @pre 仍位于数值段末。
+             * @note 无返回值。
+             * @code
+             * r.end("Nodes");
+             * @endcode
+             */
             void end(const char* name) {
                 newline();
                 if (marker() != std::string("$End") + name) {
@@ -166,8 +247,22 @@ namespace emberfield::io {
             }
         };
 
-        /** @brief 追加一维可变长读取值。@tparam T 算术类型。@param r 读取器。
-         * @param n 数量。@pre n受限额约束。@return 读取数组。@code auto v=values<int>(r,n); @endcode */
+        /*!
+         * @brief 追加一维可变长读取值。
+
+         * @tparam T 算术类型。
+
+         * @param[in] r 读取器。
+         * @param[in] n 数量。
+
+         * @pre n受限额约束。
+
+         * @return 读取数组。
+
+         * @code
+         * auto v=values<int>(r,n);
+         * @endcode
+         */
         template <class T>
             requires std::is_arithmetic_v<T>
         std::vector<T> values(Reader& r, Index n) {
@@ -179,8 +274,22 @@ namespace emberfield::io {
             return out;
         }
 
-        /** @brief 读取原始或分区实体。@param r 读取器。@param d 构建数据。@param partitioned 分区段。
-         * @pre 在段开始之后。@note 无返回值。@code entities(r,d,false); @endcode */
+        /*!
+         * @brief 读取原始或分区实体。
+
+         * @param[in] r 读取器。
+
+         * @param[in] d 构建数据。
+
+         * @param[in] partitioned 分区段。
+         * @pre 在段开始之后。
+
+         * @note 无返回值。
+
+         * @code
+         * entities(r,d,false);
+         * @endcode
+         */
         void entities(Reader& r, MeshData& d, bool partitioned) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::entities", emberfield::NvtxColor::Orange);
             if (partitioned) {
@@ -244,8 +353,16 @@ namespace emberfield::io {
             }
             r.end(partitioned ? "PartitionedEntities" : "Entities");
         }
-        /** @brief 读取完整物理组命名段。@param r 读取器。@param d 数据。
-         * @pre 此段始终ASCII。@note 无返回值。@code physical(r,d); @endcode */
+        /*!
+         * @brief 读取完整物理组命名段。
+         * @param[in] r 读取器。
+         * @param[in] d 数据。
+         * @pre 此段始终ASCII。
+         * @note 无返回值。
+         * @code
+         * physical(r,d);
+         * @endcode
+         */
         void physical(Reader& r, MeshData& d) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::physical", emberfield::NvtxColor::Orange);
             std::istringstream count(r.line());
@@ -278,8 +395,17 @@ namespace emberfield::io {
                 fail("missing physical names end");
             }
         }
-        /** @brief 检查头部声明标签极值。@param actual 已读标签。@param minimum 声明最小。
-         * @param maximum 声明最大。@pre 无。@note 无返回值。@code range(tags,1,3); @endcode */
+        /*!
+         * @brief 检查头部声明标签极值。
+         * @param[in] actual 已读标签。
+         * @param[in] minimum 声明最小。
+         * @param[in] maximum 声明最大。
+         * @pre 无。
+         * @note 无返回值。
+         * @code
+         * range(tags,1,3);
+         * @endcode
+         */
         void range(const std::vector<Tag>& actual, Tag minimum, Tag maximum) {
             if (actual.empty()) {
                 if (minimum || maximum) {
@@ -293,8 +419,16 @@ namespace emberfield::io {
                 }
             }
         }
-        /** @brief 读取节点段并保存标签，尚不解析单元引用。@param r 读取器。@param d 数据。
-         * @pre 在Nodes标记之后。@note 无返回值。@code nodes(r,d); @endcode */
+        /*!
+         * @brief 读取节点段并保存标签，尚不解析单元引用。
+         * @param[in] r 读取器。
+         * @param[in] d 数据。
+         * @pre 在Nodes标记之后。
+         * @note 无返回值。
+         * @code
+         * nodes(r,d);
+         * @endcode
+         */
         void nodes(Reader& r, MeshData& d) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::nodes", emberfield::NvtxColor::Orange);
             if (r.version_ == "2.2") {
@@ -370,9 +504,17 @@ namespace emberfield::io {
             range(tags, minimum, maximum);
             r.end("Nodes");
         }
-        /** @brief 根据2.2标签建立仅存在于旧格式的分类实体。@param d 构建数据。
-         * @param block 当前单元块。@param tags 旧标签。@pre 类型已解析。
-         * @note 无返回值。@code legacyEntity(d,b,tags); @endcode */
+        /*!
+         * @brief 根据2.2标签建立仅存在于旧格式的分类实体。
+         * @param[in] d 构建数据。
+         * @param[in] block 当前单元块。
+         * @param[in] tags 旧标签。
+         * @pre 类型已解析。
+         * @note 无返回值。
+         * @code
+         * legacyEntity(d,b,tags);
+         * @endcode
+         */
         void legacyEntity(MeshData& d, ElementBlock& block, const std::vector<int>& tags) {
             const int entity = tags.size() > 1 ? tags[1] : 0;
             block.classification_ = EntityKey{block.type_.dimension_, entity};
@@ -392,9 +534,17 @@ namespace emberfield::io {
                 found->physicalTags_.push_back(tags[0]);
             }
         }
-        /** @brief 单元段读取，连接暂时保存标签，末尾统一解析。@param r 读取器。
-         * @param d 数据。@param document 文件元数据。@pre 节点可在之后出现。
-         * @note 无返回值。@code elements(r,d,doc); @endcode */
+        /*!
+         * @brief 单元段读取，连接暂时保存标签，末尾统一解析。
+         * @param[in] r 读取器。
+         * @param[in] d 数据。
+         * @param[in] document 文件元数据。
+         * @pre 节点可在之后出现。
+         * @note 无返回值。
+         * @code
+         * elements(r,d,doc);
+         * @endcode
+         */
         void elements(Reader& r, MeshData& d, MshDocument& document) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::elements", emberfield::NvtxColor::Orange);
             if (r.version_ == "2.2") {
@@ -509,8 +659,16 @@ namespace emberfield::io {
             range(tags, minimum, maximum);
             r.end("Elements");
         }
-        /** @brief 读取周期关系，保留节点标签直到统一解析。@param r 读取器。@param d 数据。
-         * @pre 节点段可尚未读取。@note 无返回值。@code periodic(r,d); @endcode */
+        /*!
+         * @brief 读取周期关系，保留节点标签直到统一解析。
+         * @param[in] r 读取器。
+         * @param[in] d 数据。
+         * @pre 节点段可尚未读取。
+         * @note 无返回值。
+         * @code
+         * periodic(r,d);
+         * @endcode
+         */
         void periodic(Reader& r, MeshData& d) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::periodic", emberfield::NvtxColor::Orange);
             if (r.version_ == "2.2") {
@@ -565,8 +723,16 @@ namespace emberfield::io {
             }
             r.end("Periodic");
         }
-        /** @brief 读取幽灵单元。@param r 读取器。@param d 数据。@pre 4.1编码。
-         * @note 无返回值。@code ghosts(r,d); @endcode */
+        /*!
+         * @brief 读取幽灵单元。
+         * @param[in] r 读取器。
+         * @param[in] d 数据。
+         * @pre 4.1编码。
+         * @note 无返回值。
+         * @code
+         * ghosts(r,d);
+         * @endcode
+         */
         void ghosts(Reader& r, MeshData& d) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::ghosts", emberfield::NvtxColor::Orange);
             auto n = r.count();
@@ -579,8 +745,16 @@ namespace emberfield::io {
             }
             r.end("GhostElements");
         }
-        /** @brief 读取实体参数化采样。@param r 读取器。@param d 数据。@pre 4.1编码。
-         * @note 无返回值。@code parametrizations(r,d); @endcode */
+        /*!
+         * @brief 读取实体参数化采样。
+         * @param[in] r 读取器。
+         * @param[in] d 数据。
+         * @pre 4.1编码。
+         * @note 无返回值。
+         * @code
+         * parametrizations(r,d);
+         * @endcode
+         */
         void parametrizations(Reader& r, MeshData& d) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::parametrizations", emberfield::NvtxColor::Orange);
             auto curves = r.count(), surfaces = r.count();
@@ -850,8 +1024,15 @@ namespace emberfield::io {
     }
 
     namespace {
-        /** @brief 将中立参考单元映射为文件编号。@param type 描述符。@pre 已登记布局。
-         * @return MSH编号；无法表示抛异常。@code auto code=elementCode(type); @endcode */
+        /*!
+         * @brief 将中立参考单元映射为文件编号。
+         * @param[in] type 描述符。
+         * @pre 已登记布局。
+         * @return MSH编号；无法表示抛异常。
+         * @code
+         * auto code=elementCode(type);
+         * @endcode
+         */
         int elementCode(const ElementType& type) {
             for (int code = 1; code <= 140; ++code) {
                 if (code == 34 || code == 35 || code == 69 || (code >= 76 && code <= 78)) {
@@ -863,8 +1044,15 @@ namespace emberfield::io {
             }
             fail("reference layout has no MSH4.1 encoding");
         }
-        /** @brief 检查写出所需的32位实体标签。@param value 中立整数。@pre 无。
-         * @return 32位整数；无法表示抛异常。@code auto tag=integer(key.tag_); @endcode */
+        /*!
+         * @brief 检查写出所需的32位实体标签。
+         * @param[in] value 中立整数。
+         * @pre 无。
+         * @return 32位整数；无法表示抛异常。
+         * @code
+         * auto tag=integer(key.tag_);
+         * @endcode
+         */
         int integer(std::int64_t value) {
             if (value < std::numeric_limits<int>::min() || value > std::numeric_limits<int>::max()) {
                 fail("entity metadata exceeds int32");
@@ -872,18 +1060,38 @@ namespace emberfield::io {
             return static_cast<int>(value);
         }
 
-        /** @brief 数值编码器，文本仅用max_digits10，二进制使用明确64位size_t。
-         * @code Writer writer(output,encoding); @endcode */
+        /**
+         * @brief 数值编码器，文本仅用max_digits10，二进制使用明确64位size_t。
+         * @code
+         * Writer writer(output,encoding);
+         * @endcode
+         */
         class Writer {
         public:
-            std::ostream& stream_; ///< 借用目标流。
-            bool binary_; ///< 数值编码。
-            /** @brief 创建写出器。@param stream 流。@param encoding 编码。@pre 流有效。
-             * @note 无返回值。@code Writer w(out,MshEncoding::Ascii); @endcode */
+            std::ostream& stream_; //!< 借用目标流。
+            bool binary_; //!< 数值编码。
+            /*!
+             * @brief 创建写出器。
+             * @param[in] stream 流。
+             * @param[in] encoding 编码。
+             * @pre 流有效。
+             * @note 无返回值。
+             * @code
+             * Writer w(out,MshEncoding::Ascii);
+             * @endcode
+             */
             Writer(std::ostream& stream, MshEncoding encoding) :
                 stream_(stream), binary_(encoding == MshEncoding::Binary) {}
-            /** @brief 写一个算术值。@tparam T 算术类型。@param value 数值。@pre 类型与格式一致。
-             * @note 无返回值。@code w.number(3); @endcode */
+            /*!
+             * @brief 写一个算术值。
+             * @tparam T 算术类型。
+             * @param[in] value 数值。
+             * @pre 类型与格式一致。
+             * @note 无返回值。
+             * @code
+             * w.number(3);
+             * @endcode
+             */
             template <class T>
                 requires std::is_arithmetic_v<T>
             void number(T value) {
@@ -894,26 +1102,57 @@ namespace emberfield::io {
                     stream_ << value << ' ';
                 }
             }
-            /** @brief 写64位无符号字段。@param value 数量或标签。@pre 可表示。
-             * @note 无返回值。@code w.size(3); @endcode */
+            /*!
+             * @brief 写64位无符号字段。
+             * @param[in] value 数量或标签。
+             * @pre 可表示。
+             * @note 无返回值。
+             * @code
+             * w.size(3);
+             * @endcode
+             */
             void size(Tag value) { number<std::uint64_t>(value); }
-            /** @brief 结束ASCII记录；二进制不插入字节。无参数、无前提、无返回值。
-             * @code w.line(); @endcode */
+            /**
+             * @brief 结束ASCII记录；二进制不插入字节。无参数、无前提、无返回值。
+             * @code
+             * w.line();
+             * @endcode
+             */
             void line() {
                 if (!binary_) {
                     stream_ << '\n';
                 }
             }
-            /** @brief 写段开始。@param name 段名。@pre 段外。@note 无返回值。
-             * @code w.begin("Nodes"); @endcode */
+            /*!
+             * @brief 写段开始。
+             * @param[in] name 段名。
+             * @pre 段外。
+             * @note 无返回值。
+             * @code
+             * w.begin("Nodes");
+             * @endcode
+             */
             void begin(const char* name) { stream_ << '$' << name << '\n'; }
-            /** @brief 写段结束。@param name 段名。@pre 已完成数值payload。@note 无返回值。
-             * @code w.end("Nodes"); @endcode */
+            /*!
+             * @brief 写段结束。
+             * @param[in] name 段名。
+             * @pre 已完成数值payload。
+             * @note 无返回值。
+             * @code
+             * w.end("Nodes");
+             * @endcode
+             */
             void end(const char* name) { stream_ << '\n' << "$End" << name << '\n'; }
         };
-        /** @brief 编码前检验可表示性，避免打开文件后才发现结构降级。
-         * @param document 文档。@pre Mesh已验证。@note 无返回值，失败抛异常。
-         * @code writable(document); @endcode */
+        /*!
+         * @brief 编码前检验可表示性，避免打开文件后才发现结构降级。
+         * @param[in] document 文档。
+         * @pre Mesh已验证。
+         * @note 无返回值，失败抛异常。
+         * @code
+         * writable(document);
+         * @endcode
+         */
         void writable(const MshDocument& document) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::writable", emberfield::NvtxColor::Orange);
             const auto& d = document.mesh_.data();
@@ -1021,8 +1260,17 @@ namespace emberfield::io {
                 }
             }
         }
-        /** @brief 写原始或分区实体。@param w 编码器。@param d 网格。@param partitioned 分区段。
-         * @pre 可表示性已验证。@note 无返回值。@code writeEntities(w,d,false); @endcode */
+        /*!
+         * @brief 写原始或分区实体。
+         * @param[in] w 编码器。
+         * @param[in] d 网格。
+         * @param[in] partitioned 分区段。
+         * @pre 可表示性已验证。
+         * @note 无返回值。
+         * @code
+         * writeEntities(w,d,false);
+         * @endcode
+         */
         void writeEntities(Writer& w, const MeshData& d, bool partitioned) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::writeEntities", emberfield::NvtxColor::Orange);
             auto name = partitioned ? "PartitionedEntities" : "Entities";

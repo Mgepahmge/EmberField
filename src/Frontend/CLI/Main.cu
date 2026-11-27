@@ -1,6 +1,9 @@
 /**
- * @file main.cu
+ * @file src/Frontend/CLI/Main.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief CLI11命令行入口，解析路径和资源策略并展示运行环境。
+ *
+ * @details 处理命令行流程及用户可见状态。
  */
 
 #include <Backend/version.cuh>
@@ -22,16 +25,27 @@
 #include <string>
 
 namespace {
-    volatile std::sig_atomic_t interrupted = 0; ///< 仅信号处理器写，安全步边界读。
-    /** @brief 将CUDA整数版本转换为主次版本文本。
-     * @param value CUDA版本整数。@pre value非负。@return 主次版本字符串。
-     * @code auto text=cudaVersion(12080); @endcode */
+    volatile std::sig_atomic_t interrupted = 0; //!< 仅信号处理器写，安全步边界读。
+    /*!
+     * @brief 将CUDA整数版本转换为主次版本文本。
+     * @param[in] value CUDA版本整数。
+     * @pre value非负。
+     * @return 主次版本字符串。
+     * @code
+     * auto text=cudaVersion(12080);
+     * @endcode
+     */
     std::string cudaVersion(int value) {
         return std::to_string(value / 1000) + "." + std::to_string((value % 1000) / 10);
     }
-    /** @brief 输出当前CUDA设备和运行时环境，无参数。
-     * @pre 只在普通运行参数解析后调用。@note 无返回值；设备查询失败仅影响展示。
-     * @code printHardware(); @endcode */
+    /**
+     * @brief 输出当前CUDA设备和运行时环境，无参数。
+     * @pre 只在普通运行参数解析后调用。
+     * @note 无返回值；设备查询失败仅影响展示。
+     * @code
+     * printHardware();
+     * @endcode
+     */
     void printHardware() {
         EMBERFIELD_NVTX_SCOPE_COLOR("printHardware", emberfield::NvtxColor::Rose);
         int device = 0;
@@ -52,11 +66,18 @@ namespace {
                       << '\n';
         }
     }
-    /** @brief 输出一次性程序标识、设备和路径摘要。
-     * @param version 程序版本。@param input 算例路径。@param output 输出目录。
-     * @param limits 可选资源文件路径。@pre CLI参数已通过解析与路径校验。
+    /*!
+     * @brief 输出一次性程序标识、设备和路径摘要。
+     * @param[in] version 程序版本。
+     * @param[in] input 算例路径。
+     * @param[out] output 输出目录。
+     * @param[in] limits 可选资源文件路径。
+     * @pre CLI参数已通过解析与路径校验。
      * @note 无返回值，后续详细算例信息由运行入口展示。
-     * @code printBanner(version,"case.json","results/case",""); @endcode */
+     * @code
+     * printBanner(version,"case.json","results/case","");
+     * @endcode
+     */
     void printBanner(const emberfield::Version& version, const std::string& input, const std::filesystem::path& output,
                      const std::string& limits) {
         EMBERFIELD_NVTX_SCOPE_COLOR("printBanner", emberfield::NvtxColor::Rose);
@@ -77,13 +98,31 @@ namespace {
                   << "  资源配置     " << (limits.empty() ? "模块默认值" : limits) << "\n\n"
                   << std::flush;
     }
-    /** @brief 信号处理器只设标志。@param signal 信号编号。@pre 无。
-     * @note 无返回值，不访问文件或CUDA。@code handleInterrupt(SIGINT); @endcode */
+    /*!
+     * @brief 信号处理器只设标志。
+     * @param[in] signal 信号编号。
+     * @pre 无。
+     * @note 无返回值，不访问文件或CUDA。
+     * @code
+     * handleInterrupt(SIGINT);
+     * @endcode
+     */
     void handleInterrupt(int signal) { interrupted = signal; }
-    /** @brief RAII恢复主程序借用的信号处理器。@code SignalGuard guard; @endcode */
+    /**
+     * @brief RAII恢复主程序借用的信号处理器。
+     * @code
+     * SignalGuard guard;
+     * @endcode
+     */
     class SignalGuard {
     public:
-        /** @brief 保存并注册中断处理器，无参数无前提。@note 无返回值。@code SignalGuard guard; @endcode */
+        /**
+         * @brief 保存并注册中断处理器，无参数无前提。
+         * @note 无返回值。
+         * @code
+         * SignalGuard guard;
+         * @endcode
+         */
         SignalGuard() :
             interrupt_(std::signal(SIGINT, handleInterrupt)), termination_(std::signal(SIGTERM, handleInterrupt)) {}
         ~SignalGuard() noexcept {
@@ -93,18 +132,20 @@ namespace {
             if (termination_ != SIG_ERR) {
                 std::signal(SIGTERM, termination_);
             }
-        } ///< 恢复原处理器。
-        SignalGuard(const SignalGuard&) = delete; ///< 不复制全局资源。
-        SignalGuard& operator=(const SignalGuard&) = delete; ///< 不复制全局资源。
+        } //!< 恢复原处理器。
+        SignalGuard(const SignalGuard&) = delete; //!< 不复制全局资源。
+        SignalGuard& operator=(const SignalGuard&) = delete; //!< 不复制全局资源。
     private:
-        using Handler = void (*)(int); ///< 信号回调类型。
-        Handler interrupt_, termination_; ///< 原处理器。
+        using Handler = void (*)(int); //!< 信号回调类型。
+        Handler interrupt_, termination_; //!< 原处理器。
     };
 } // namespace
 
-/**
+/*!
  * @brief 解析参数并运行完整算例。
- * @param argc 参数数。@param argv UTF-8参数。
+ * @param[in] argc 参数数。
+
+ * @param[in] argv UTF-8参数。
  * @pre 运行算例要求CUDA可用；--help/--version不初始化CUDA。
  * @return 0成功，解析或求解失败为非零。
  * @code{.sh}

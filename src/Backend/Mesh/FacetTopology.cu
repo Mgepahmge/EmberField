@@ -1,4 +1,10 @@
-/** @file FacetTopology.cu @brief 管理侧拓扑构建的排序工作区与结果存储。 */
+/**
+ * @file src/Backend/Mesh/FacetTopology.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 管理侧拓扑构建的排序工作区与结果存储。
+ *
+ * @details 将网格数据转换为后续有限元流程可使用的拓扑表示。
+ */
 #include <Backend/Mesh/FacetTopology.cuh>
 #include <Core/Algorithms/Mesh/FacetTopology.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>

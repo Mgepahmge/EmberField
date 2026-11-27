@@ -1,4 +1,10 @@
-/** @file ReferenceElement.cu @brief 为参考基求值分配独立表。 */
+/**
+ * @file src/Backend/FEM/Element/ReferenceElement.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 为参考基求值分配独立表。
+ *
+ * @details 向上层提供有限元计算入口，管理准备阶段产生的数据。
+ */
 #include <Backend/FEM/Element/ReferenceElement.cuh>
 #include <Core/Algorithms/FEM/ReferenceElement.cuh>
 #include <limits>

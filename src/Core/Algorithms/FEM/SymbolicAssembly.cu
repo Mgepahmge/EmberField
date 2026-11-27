@@ -1,4 +1,10 @@
-/** @file SymbolicAssembly.cu @brief 符号计数、规范坐标和显式工作区上的连通分量算法。 */
+/**
+ * @file src/Core/Algorithms/FEM/SymbolicAssembly.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 符号计数、规范坐标和显式工作区上的连通分量算法。
+ *
+ * @details 按计算步骤组织操作，并显式接收输入与可写工作区。
+ */
 #include <Core/Algorithms/FEM/SymbolicAssembly.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <algorithm>
@@ -52,6 +58,22 @@ namespace emberfield::algorithms::fem {
             }
         }
     }
+    /*!
+     * @brief 枚举全局矩阵的对角和局部模板贡献，并生成排序去重的坐标前缀。
+     *
+     * @details 先补齐 n 个对角坐标，再对每个模板生成局部自由度的有序笛卡尔积。
+     * 全局按行、列排序后压缩重复坐标。使用返回长度截取有效前缀。
+     *
+     * @param[in] n 全局自由度数。
+     * @param[in] stencils 已验证的局部自由度模板。
+     * @param[out] coordinates 容纳 n 加上各模板长度平方之和的工作区。
+     * @pre 模板编号均合法，工作区长度与枚举条数相等。
+     * @return 去重后的坐标数。
+     * @code{.cpp}
+     * const auto nnz = assemblyCoordinates(n, stencils, coordinates);
+     * const auto unique = coordinates.first(nnz);
+     * @endcode
+     */
     std::size_t assemblyCoordinates(std::size_t n, std::span<const assembly::DofList> stencils,
                                     std::span<std::pair<Index, Index>> coordinates) {
         std::size_t cursor = 0;
@@ -69,6 +91,20 @@ namespace emberfield::algorithms::fem {
         std::sort(coordinates.begin(), coordinates.end());
         return static_cast<std::size_t>(std::unique(coordinates.begin(), coordinates.end()) - coordinates.begin());
     }
+    /*!
+     * @brief 从规范坐标填充全局 CSR、局部条目映射和自由度连通分量。
+     *
+     * @details 对每行统计坐标数并求前缀和，生成 CSR 行偏移。随后按模板顺序
+     * 二分查找每个局部条目的全局列位置，同时合并在同一模板中出现的自由度。
+     * 最后将并查集根整理为连续的连通分量编号。
+     *
+     * @param[in] n 全局自由度数。
+     * @param[in] stencils 生成规范坐标时使用的同一组有序模板。
+     * @param[in] coordinates 排序去重后的有效坐标前缀。
+     * @param[out] o 借用的 CSR、槽映射、偏移及并查集输出数组。
+     * @pre 坐标包含全部对角及局部条目，各输出容量按 n、模板数量和局部条目数预先分配。
+     * @return 连通分量数量。
+     */
     std::size_t fillAssembly(std::size_t n, std::span<const assembly::DofList> stencils,
                              std::span<const std::pair<Index, Index>> coordinates, AssemblyOutput o) {
         std::fill(o.offsets_.begin(), o.offsets_.end(), 0);

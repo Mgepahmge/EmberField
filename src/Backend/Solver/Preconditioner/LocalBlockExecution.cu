@@ -1,4 +1,16 @@
-/** @file LocalBlockExecution.cu @brief GPU局部CSR提取、固定SOR/SSOR、Cholesky及正对角缩放。 */
+/**
+ * @file src/Backend/Solver/Preconditioner/LocalBlockExecution.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief GPU局部CSR提取、固定SOR/SSOR、Cholesky及正对角缩放。
+ *
+ * @details 为线性求解准备或复用数据与执行资源。
+ */
+
+/**
+ * @namespace emberfield::preconditioner::detail
+ * @brief 准备并执行局部预条件内部资源和算法。
+ */
+
 #include <Backend/Solver/LinearAlgebra/IterationValidation.cuh>
 #include <Backend/Solver/Preconditioner/LocalBlockExecution.cuh>
 #include <Core/Operators/Reduction/Primitives.cuh>
@@ -9,7 +21,15 @@
 
 namespace emberfield::preconditioner::detail {
     namespace {
-        /** @brief 检查CUDA调用。@param s 状态。@pre 无。@note 无返回值。@code check(cudaGetLastError()); @endcode */
+        /*!
+         * @brief 检查CUDA调用。
+         * @param[in] s 状态。
+         * @pre 无。
+         * @note 无返回值。
+         * @code
+         * check(cudaGetLastError());
+         * @endcode
+         */
         void check(cudaError_t s) {
             if (s != cudaSuccess) {
                 throw CudaError(s, "Local block execution");
@@ -17,9 +37,32 @@ namespace emberfield::preconditioner::detail {
         }
 
 
-        /** @brief 清除复用状态。@param p 状态。@pre 当前设备正确。@note 无返回值。@code reset(status); @endcode */
+        /*!
+         * @brief 清除复用状态。
+
+
+         * @param[in] p 状态。
+
+
+         * @pre 当前设备正确。
+
+
+         * @note 无返回值。
+
+
+         * @code
+         * reset(status);
+         * @endcode
+         */
         void reset(int* p) { check(cudaMemset(p, 0, sizeof(int))); }
-        /** @brief 同步并读取状态。@param p 状态。@pre 当前设备正确。@return 状态值。@code auto s=read(status); @endcode
+        /*!
+         * @brief 同步并读取状态。
+         * @param[in] p 状态。
+         * @pre 当前设备正确。
+         * @return 状态值。
+         * @code
+         * auto s=read(status);
+         * @endcode
          */
         int read(const int* p) {
             check(cudaGetLastError());
@@ -48,18 +91,31 @@ namespace emberfield::preconditioner::detail {
             throw std::runtime_error("Nonfinite diagonal preconditioner input or result");
         }
     }
-    /** @brief 独占块布局及缓存，所有数组与device绑定。@code Impl state; @endcode */
+    /**
+     * @brief 独占块布局及缓存，所有数组与device绑定。
+     * @code
+     * Impl state;
+     * @endcode
+     */
     template <linalg::Scalar T>
     struct LocalBlockExecution<T>::Impl {
-        std::size_t rows_{}, blocks_{}; ///< 全局行数与局部块数。
-        int device_{}; ///< 所属设备。
-        BlockAction action_{}; ///< 固定局部动作。
-        T omega_{}; ///< 固定松弛因子。
-        int sweeps_{}; ///< 固定SOR轮数。
-        CudaBuffer<std::size_t> boundaries_, offsets_, columns_, factorOffsets_; ///< 局部块分界、CSR及稠密因子偏移。
-        CudaBuffer<T> values_, factor_; ///< 局部数值与可选Cholesky因子。
-        CudaBuffer<int> status_; ///< 复用设备状态。
-        Vector<T> inverse_, rhs_, solution_, auxiliary_; ///< 逆对角与固定执行缓存。
+        std::size_t rows_{}, //!< 全局自由度数。
+            blocks_{}; //!< 划分所得局部块数。
+        int device_{}; //!< 所属设备。
+        BlockAction action_{}; //!< 固定局部动作。
+        T omega_{}; //!< 固定松弛因子。
+        int sweeps_{}; //!< 固定SOR轮数。
+        CudaBuffer<std::size_t> boundaries_, //!< 各局部块的行边界。
+            offsets_, //!< 局部 CSR 行偏移。
+            columns_, //!< 局部 CSR 列索引。
+            factorOffsets_; //!< 稠密块在因子存储中的偏移。
+        CudaBuffer<T> values_, //!< 局部块的 CSR 数值。
+            factor_; //!< 可选 Cholesky 因子。
+        CudaBuffer<int> status_; //!< 复用设备状态。
+        Vector<T> inverse_, //!< 对应行的逆对角。
+            rhs_, //!< 内部右端项缓存。
+            solution_, //!< 内部局部解缓存。
+            auxiliary_; //!< 执行期间的辅助向量。
     };
     template <linalg::Scalar T>
     LocalBlockExecution<T>::LocalBlockExecution(std::size_t n, std::size_t nz, const void* rp, const void* ci,

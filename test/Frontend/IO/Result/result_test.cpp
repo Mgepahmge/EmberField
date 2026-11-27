@@ -1,6 +1,6 @@
 #include <Backend/Case/Postprocess.cuh>
 #include <Frontend/IO/Case/Document.cuh>
-/** @file result_test.cpp @brief 输出编码、配置、后处理与会话故障的分层验收。 */
+
 #include <Backend/Case/System.cuh>
 #include <Backend/Thermal/PostprocessOperations.cuh>
 #include <Frontend/CLI/CommandLine.cuh>
@@ -21,18 +21,17 @@ namespace {
     using namespace emberfield;
     using namespace emberfield::problem;
     namespace fs = std::filesystem;
-    /** @brief 唯一临时目录；析构仅清理本测试创建的目录。@code Temporary t; @endcode */
+
     struct Temporary {
         fs::path path_ = fs::temp_directory_path() /
-            ("emberfield-result-test-" +
-             std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())); ///< 测试私有根。
-        Temporary() { fs::create_directory(path_); } ///< 获取唯一目录。
+            ("emberfield-result-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        Temporary() { fs::create_directory(path_); }
         ~Temporary() {
             std::error_code ec;
             fs::remove_all(path_, ec);
-        } ///< 删除私有测试内容。
+        }
     };
-    /** @brief 完整准备夹具。@param c 定义。@pre 合法。@return 成功上下文。@code auto p=prepare(c); @endcode */
+
     std::shared_ptr<const PreparedThermalCase> prepare(CaseDefinition c,
                                                        mesh::MeshData data = casefixture::meshData()) {
         auto b = casefixture::bind(c, std::move(data));
@@ -49,8 +48,8 @@ namespace {
         }
         return p.prepared();
     }
-    /** @brief 构造恒温global状态。@param n 维数。@param value 温度。@pre CUDA可用。
-     * @return 拥有设备数据。@code auto t=constant(4,300); @endcode */
+
+
     Vector<double> constant(std::size_t n, double value) {
         return Vector<double>(std::span<const double>(std::vector<double>(n, value)));
     }

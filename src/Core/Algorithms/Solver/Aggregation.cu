@@ -1,4 +1,10 @@
-/** @file Aggregation.cu @brief 匹配及容量受限单点吸收的运算顺序。 */
+/**
+ * @file src/Core/Algorithms/Solver/Aggregation.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 匹配及容量受限单点吸收的运算顺序。
+ *
+ * @details 按计算步骤组织操作，并显式接收输入与可写工作区。
+ */
 #include <Core/Algorithms/Solver/Aggregation.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <Core/Operators/Memory.cuh>

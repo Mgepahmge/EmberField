@@ -1,4 +1,4 @@
-/** @file local_preconditioner_test.cpp @brief 独立CPU参考验证局部设备动作、资源语义与外层求解。 */
+
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
 #include <Backend/Solver/Iterative/Cg.cuh>
 #include <Backend/Solver/Preconditioner/BlockRelaxation.cuh>
@@ -9,10 +9,9 @@
 
 namespace {
     using namespace emberfield;
-    /** @brief 有设备才执行。@code LocalPreconditioner f; @endcode */
+
     class LocalPreconditioner : public ::testing::Test {
     protected:
-        /** @brief 选择GPU0。无参数无前提。@note 无返回值。@code SetUp(); @endcode */
         void SetUp() override {
             int n{};
             if (cudaGetDeviceCount(&n) != cudaSuccess || !n) {
@@ -21,8 +20,8 @@ namespace {
             ASSERT_EQ(cudaSetDevice(0), cudaSuccess);
         }
     };
-    /** @brief 从稠密行主序生成CSR。@tparam T 标量。@tparam I 索引。@param a 数值。@param n 阶数。
-     * @pre a长度n*n。@return GPU矩阵。@code auto m=matrix<double,int>(a,n); @endcode */
+
+
     template <linalg::Scalar T, CsrIndex I = int>
     CsrMatrix<T, I> matrix(const std::vector<double>& a, int n) {
         std::vector<I> rp{0}, ci;
@@ -38,9 +37,8 @@ namespace {
         }
         return CsrMatrix<T, I>(n, n, rp, ci, av);
     }
-    /** @brief CPU按实际新旧值语义作局部扫描。@param a 稠密矩阵。@param b 输入。@param block 块行数。
-     * @param omega 权重。@param sweeps 次数。@param backward 方向。@param z 初值，可空。
-     * @pre 形状合法。@return 近似解。@code auto z=reference(a,b,2,1.,1,false); @endcode */
+
+
     std::vector<double> reference(const std::vector<double>& a, const std::vector<double>& b, int block, double omega,
                                   int sweeps, bool backward, std::vector<double> z = {}) {
         const int n = int(b.size());
@@ -65,8 +63,8 @@ namespace {
         return z;
     }
     const std::vector<double> dense{4,  -1, .5, 0,  0,  -1, 5,   -2, .3, 0,  .5,  -2, 6,
-                                    -1, .2, 0,  .3, -1, 4,  -.5, 0,  0,  .2, -.5, 3}; ///< 对称正定且有块外耦合。
-    const std::vector<double> right{1, -2, 3, 4, -1}; ///< 非平凡输入。
+                                    -1, .2, 0,  .3, -1, 4,  -.5, 0,  0,  .2, -.5, 3};
+    const std::vector<double> right{1, -2, 3, 4, -1};
 
     TEST_F(LocalPreconditioner, SorSsorMatchIndependentCpuAcrossPrecisionsAndWideIndices) {
         const auto exercise = [&]<linalg::Scalar T, CsrIndex I>() {

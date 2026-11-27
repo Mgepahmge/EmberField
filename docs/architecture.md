@@ -1,5 +1,11 @@
 # 架构与内存 API
 
+## 选择集成入口
+
+仅使用向量或网格等共享类型时，链接 `EmberField::core`。需要内存求解或算例会话时，链接 `EmberField::emberfield`。需要载入 JSON/MSH 或发布结果时，链接 `EmberField::frontend`。
+
+嵌入内存接口时，将未提交候选作为暂态。求解器收敛、投影后的真实残差复核、结果消费成功依次成立后才提交。若消费端抛出异常，可以销毁会话并按需求重启，已提交的历史仍有独立含义。
+
 正式源码分为 Core、Backend、Frontend，依赖方向为 Frontend → Backend → Core。
 三个安装目标分别为 `EmberField::core`、`EmberField::emberfield` 和
 `EmberField::frontend`。链接 Backend 可以使用纯内存网格、有限元、求解器和热算例；

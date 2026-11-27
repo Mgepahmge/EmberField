@@ -1,6 +1,3 @@
-/** @file gpu_thermal_test.cpp
- * @brief 验证GPU批积分与独立主机公式一致，覆盖跨block、来源、预算及数值失败。
- */
 #include <Backend/Thermal/GpuElementOperations.cuh>
 #include <cmath>
 #include <gtest/gtest.h>
@@ -8,10 +5,9 @@
 namespace {
     using namespace emberfield;
     using namespace thermal;
-    /** @brief GPU测试前确认设备可用；无设备时明确跳过。 */
+
     class GpuThermal : public testing::Test {
     protected:
-        /** @brief 建立设备前提；无参数无返回值。@pre 无。@code SetUp(); @endcode */
         void SetUp() override {
             int count = 0;
             if (cudaGetDeviceCount(&count) != cudaSuccess || count == 0) {
@@ -19,16 +15,16 @@ namespace {
             }
         }
     };
-    /** @brief 对比一个实体矩阵与批条目。@param values 回读批。@param e 行。@param ref 主机矩阵。
-     * @pre 维数一致。@note 无返回，逐项断言。@code compare(values,e,ref); @endcode */
+
+
     void compare(const std::vector<double>& values, std::size_t e, const LocalMatrix& ref) {
         const auto width = ref.size() * ref.size();
         for (std::size_t i = 0; i < width; ++i) {
             EXPECT_NEAR(values[e * width + i], ref.entries()[i], 1e-11 * std::max(1.0, std::abs(ref.entries()[i])));
         }
     }
-    /** @brief 对比一个实体载荷与批条目。@param values 批。@param e 行。@param ref 主机载荷。
-     * @pre 同序同维。@note 无返回。@code compare(values,e,ref); @endcode */
+
+
     void compare(const std::vector<double>& values, std::size_t e, const LocalVector& ref) {
         for (std::size_t i = 0; i < ref.size(); ++i) {
             EXPECT_NEAR(values[e * ref.size() + i], ref[i], 1e-11 * std::max(1.0, std::abs(ref[i])));

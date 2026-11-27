@@ -1,15 +1,28 @@
-#include <Backend/FEM/Element/ReferenceElement.cuh>
-/** @file Integration.cu
+/**
+ * @file src/Backend/FEM/Element/Integration.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 实现参考基与米制仿射映射的组合，严格区分体与侧。
+ *
+ * @details 把参考单元的形函数值和积分权重映射到物理单元或母单元的侧，供后续热积分使用。
  */
+#include <Backend/FEM/Element/ReferenceElement.cuh>
+
 #include <Backend/FEM/Element/Integration.cuh>
 #include <Core/Algorithms/FEM/Integration.cuh>
 #include <limits>
 
 namespace emberfield::fem {
     namespace {
-        /** @brief 检查表长度乘法。@param a 行数。@param b 列数。@pre 无。
-         * @return 乘积；溢出抛length_error。@code auto n=product(q,n); @endcode */
+        /*!
+         * @brief 检查表长度乘法。
+         * @param[in] a 行数。
+         * @param[in] b 列数。
+         * @pre 无。
+         * @return 乘积；溢出抛length_error。
+         * @code
+         * auto n=product(q,n);
+         * @endcode
+         */
         std::size_t product(std::size_t a, std::size_t b) {
             if (b && a > std::numeric_limits<std::size_t>::max() / b) {
                 throw std::length_error("积分表大小溢出");

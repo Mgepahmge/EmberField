@@ -1,18 +1,14 @@
-/** @file cg_test.cpp
- * @brief 使用恒等预条件子验证 CG 的解析解、真实残差和失败契约。
- */
 #include <Backend/Solver/Iterative/Cg.cuh>
 #include <gtest/gtest.h>
 #include <limits>
 
-/** @brief CG 的独立数值与接口测试。 */
+
 namespace {
     using namespace emberfield;
-    /** @brief 激活 CUDA 的多精度测试夹具。@code CgTest<double> fixture; @endcode */
+
     template <linalg::Scalar T>
     class CgTest : public ::testing::Test {
     protected:
-        /** @brief 激活设备，无参数、无额外约束。@note 无返回值。@code SetUp(); @endcode */
         void SetUp() override {
             int count{};
             if (cudaGetDeviceCount(&count) != cudaSuccess || !count) {
@@ -24,10 +20,7 @@ namespace {
     using Precisions = ::testing::Types<float, double>;
     TYPED_TEST_SUITE(CgTest, Precisions);
 
-    /** @brief 建立对称三对角矩阵。@tparam T 精度。@tparam I 索引。
-     * @param n 阶数。@param diagonal 对角值。@pre n 正。
-     * @return CSR 矩阵，对角为 2 时为一维 Dirichlet Poisson 矩阵。
-     * @code auto a = tridiagonal<double>(20); @endcode */
+
     template <linalg::Scalar T, CsrIndex I = int>
     CsrMatrix<T, I> tridiagonal(int n, T diagonal = T(2)) {
         std::vector<I> offsets{0}, columns;

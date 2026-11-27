@@ -1,13 +1,7 @@
-/** @file poisson-amg.cu
- * @brief 使用 Jacobi、AMG、BiCGStab 求解二维 Poisson 五点离散系统。
- */
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
 #include <iostream>
 
-/** @brief 构造已知解为一的二维系统并输出求解报告，无参数。
- * @pre CUDA 设备可用。@return 收敛且误差达标返回零，否则返回一。
- * @code ./poisson-amg @endcode
- */
+
 int main() {
     using namespace emberfield;
     constexpr int side = 16, n = side * side;

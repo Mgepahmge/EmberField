@@ -1,5 +1,9 @@
-/** @file TemperatureSpace.cu
+/**
+ * @file src/Backend/Case/TemperatureSpace.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 实现算例到通用空间的单向适配，区分编号成功与物理检查完成。
+ *
+ * @details 用于内存算例流程，与文件解析及结果发布解耦。
  */
 #include <Backend/Case/TemperatureSpace.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>

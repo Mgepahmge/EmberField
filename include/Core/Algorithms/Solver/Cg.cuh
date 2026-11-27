@@ -1,33 +1,81 @@
-/** @file Cg.cuh @brief 借用输入、执行接口与工作区的Cg递推。 */
+/**
+ * @file include/Core/Algorithms/Solver/Cg.cuh
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 借用输入、执行接口与工作区的Cg递推。
+ *
+ * @details 按计算步骤组织操作，并显式接收输入与可写工作区。
+ */
 #pragma once
 #include <Core/Algorithms/Solver/KrylovContracts.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <Core/DataStructure/Solver/Options.cuh>
 #include <algorithm>
 #include <cmath>
-/** @brief 不拥有执行资源的领域算法。 */
+/**
+ * @brief 不拥有执行资源的领域算法。 */
 namespace emberfield::algorithms {
-    /** @brief 具名借用工作区，所有向量等长且互不重叠。
-     * @tparam T 受支持实数。@code CgWorkspace<double> work{b,x,r,z,p,product}; @endcode */
+    /**
+     * @struct emberfield::algorithms::CgWorkspace
+     * @brief 将 CG 的右端项、原地解和四个临时向量作为一个整体借给算法。
+     *
+     * @details Backend 创建并持有向量。CgWorkspace 只保存引用，
+     * 可按值传给 cg。调用方负责保证所有向量在求解完成前有效。
+     *
+     * @par 数据布局与别名
+     * 每个向量都是长度等于系数矩阵行数的设备全局存储向量，
+     * 位于运算接口绑定矩阵的同一设备。各向量的存储互不重叠。
+     * 例如 r 与 product 必须独立，因为残差更新要同时读取旧残差和矩阵乘积。
+     * Backend 的 Cg::apply 允许外部右端项与解别名，是因为它们先进入两个独立的
+     * 内部向量，传到这一层时已满足互不重叠的约束。
+     *
+     * @par 读写顺序
+     * rhs 在调用期间只读。x 进入算法时必须装有初值，退出时保存当前近似解。
+     * 算法先把真实残差写入 r，应用预条件得到 z，再以 z 构造或更新 p。
+     * product 保存 A*p，供步长计算和递推残差更新使用。
+     * 每次调用都会根据本次输入初始化需要的中间量，同一组缓冲区可顺序服务多次求解。
+     *
+     * @par 退出后的状态
+     * 正常退出前，算法会把重新计算的真实残差写入 r。
+     * z、p 和 product 是过程数据，在初值收敛等提前退出的路径上可能尚未写入。
+     * 若运算接口或预条件动作抛出异常，可写向量可能已被部分更新。
+     *
+     * @tparam T 与运算接口和所有向量一致的实数标量类型。
+     *
+     * @code
+     * // operations 已绑定矩阵，precondition 已准备，observe 为无异常观察回调。
+     * // 以下六个设备向量已经分配在同一设备，且各自使用不同的存储。
+     * emberfield::algorithms::CgWorkspace<double> work{rhs, x, r, z, p, product};
+     * const auto result = emberfield::algorithms::cg(options, operations, precondition, work, observe);
+     * @endcode
+     *
+     * @see emberfield::algorithms::cg
+     */
     template <linalg::Scalar T>
     struct CgWorkspace {
-        const Vector<T>& rhs_; ///< 借用rhs向量，不拥有存储。
-        Vector<T>& x_; ///< 借用x向量，不拥有存储。
-        Vector<T>& r_; ///< 借用r向量，不拥有存储。
-        Vector<T>& z_; ///< 借用z向量，不拥有存储。
-        Vector<T>& p_; ///< 借用p向量，不拥有存储。
-        Vector<T>& product_; ///< 借用product向量，不拥有存储。
+        const Vector<T>& rhs_; //!< 借用rhs向量，不拥有存储。
+        Vector<T>& x_; //!< 借用x向量，不拥有存储。
+        Vector<T>& r_; //!< 借用r向量，不拥有存储。
+        Vector<T>& z_; //!< 借用z向量，不拥有存储。
+        Vector<T>& p_; //!< 借用p向量，不拥有存储。
+        Vector<T>& product_; //!< 借用product向量，不拥有存储。
     };
-    /** @brief 在调用方提供的存储上执行Cg，最终重新验证真实残差。
-     * @tparam T 实数。@tparam Operations 满足KrylovOperations的借用执行接口。
+    /*!
+     * @brief 在调用方提供的存储上执行Cg，最终重新验证真实残差。
+     * @tparam T 实数。
+     * @tparam Operations 满足KrylovOperations的借用执行接口。
      * @tparam Precondition 固定线性预条件动作；CG另要求对称正定。
      * @tparam Observer 无异常标量观察回调。
-     * @param options 有效容差/迭代/刷新配置。@param operations 已绑定矩阵的执行接口。
-     * @param precondition 已准备的预条件动作。@param s 输入rhs、原地解x及可写工作区。
-     * @param observe 同步观察回调，不保留引用、不重入。
+     * @param[in] options 有效容差/迭代/刷新配置。
+     * @param[in] operations 已绑定矩阵的执行接口。
+     * @param[in,out] precondition 已准备的预条件动作。
+     * @param[in] s 输入rhs、原地解x及可写工作区。
+     * @param[in] observe 同步观察回调，不保留引用、不重入。
      * @pre 同设备global、形状匹配，无交叠，资源覆盖调用；数学前提由调用方保证。
      * @return 数值终止及真实残差；异常时工作区允许部分改变，不分配工作向量。
-     * @code auto report = cg(options,operations,precondition,work,observe); @endcode */
+     * @code
+     * auto report = cg(options,operations,precondition,work,observe);
+     * @endcode
+     */
     template <linalg::Scalar T, class Operations, class Precondition, class Observer>
         requires KrylovOperations<Operations, T> && PreconditionAction<Precondition, T> && IterationSink<Observer, T>
     SolveResult<T> cg(const CgOptions<T>& options, Operations& operations, Precondition& precondition, CgWorkspace<T> s,

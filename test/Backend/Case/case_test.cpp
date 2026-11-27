@@ -1,8 +1,7 @@
 #include <Backend/Mesh/FacetTopology.cuh>
 #include <Frontend/IO/Case/Document.cuh>
-/** @file case_test.cpp
- * @brief 验证独立算例语义、区域选择、侧拓扑与事务绑定。
- */
+
+
 #include <Backend/Case/Region.cuh>
 #include <gtest/gtest.h>
 #include <limits>

@@ -1,4 +1,3 @@
-"""Linux PTY integration: real terminal lifecycle, cancellation and numerical equivalence."""
 import argparse
 import csv
 import fcntl

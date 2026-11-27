@@ -1,5 +1,9 @@
-/** @file Encoding.cuh
+/**
+ * @file src/Frontend/IO/Result/Encoding.cuh
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 文件编码模块内部的XML转义与流格式守卫。
+ *
+ * @details 在文件协议和内存数据表示之间转换。
  */
 #pragma once
 #include <Core/DataStructure/Field/Grid.cuh>
@@ -9,11 +13,24 @@
 #include <ostream>
 
 namespace emberfield::io::detail {
-    /** @brief 恢复借用流的格式状态。@code StreamFormat guard(stream); @endcode */
+    /**
+     * @class emberfield::io::detail::StreamFormat
+     * @brief 恢复借用流的格式状态。
+     * @code
+     * StreamFormat guard(stream);
+     * @endcode
+     */
     class StreamFormat {
     public:
-        /** @brief 保存并设置经典locale。@param stream 借用流。@pre 流存活到析构。@note 无返回值。
-         * @code StreamFormat g(stream); @endcode */
+        /*!
+         * @brief 保存并设置经典locale。
+         * @param[in] stream 借用流。
+         * @pre 流存活到析构。
+         * @note 无返回值。
+         * @code
+         * StreamFormat g(stream);
+         * @endcode
+         */
         explicit StreamFormat(std::ostream& stream) :
             stream_(stream), flags_(stream.flags()), precision_(stream.precision()), width_(stream.width()),
             locale_(stream.getloc()) {
@@ -22,7 +39,13 @@ namespace emberfield::io::detail {
             stream_.width(0);
             stream_ << std::setprecision(std::numeric_limits<double>::max_digits10);
         }
-        /** @brief 尽力恢复，无参数无前提，不抛异常。@note 无返回值。@code { StreamFormat g(s); } @endcode */
+        /*!
+         * @brief 尽力恢复，无参数无前提，不抛异常。
+         * @note 无返回值。
+         * @code
+         * { StreamFormat g(s); }
+         * @endcode
+         */
         ~StreamFormat() noexcept {
             try {
                 stream_.flags(flags_);
@@ -33,17 +56,24 @@ namespace emberfield::io::detail {
             catch (...) {
             }
         }
-        StreamFormat(const StreamFormat&) = delete; ///< 不复制借用守卫。
-        StreamFormat& operator=(const StreamFormat&) = delete; ///< 不复制借用守卫。
+        StreamFormat(const StreamFormat&) = delete; //!< 不复制借用守卫。
+        StreamFormat& operator=(const StreamFormat&) = delete; //!< 不复制借用守卫。
     private:
-        std::ostream& stream_; ///< 借用流。
-        std::ios::fmtflags flags_; ///< 原格式。
-        std::streamsize precision_; ///< 原精度。
-        std::streamsize width_; ///< 原字段宽度。
-        std::locale locale_; ///< 原区域设置。
+        std::ostream& stream_; //!< 借用流。
+        std::ios::fmtflags flags_; //!< 原格式。
+        std::streamsize precision_; //!< 原精度。
+        std::streamsize width_; //!< 原字段宽度。
+        std::locale locale_; //!< 原区域设置。
     };
-    /** @brief XML属性转义。@param value UTF-8。@pre 无。@return 转义文本，非法字符抛invalid_argument。
-     * @code auto x=xml("a&b"); @endcode */
+    /*!
+     * @brief XML属性转义。
+     * @param[in] value UTF-8。
+     * @pre 无。
+     * @return 转义文本，非法字符抛invalid_argument。
+     * @code
+     * auto x=xml("a&b");
+     * @endcode
+     */
     inline std::string xml(std::string_view value) {
         field::validateText(value);
         std::string result;
@@ -79,8 +109,15 @@ namespace emberfield::io::detail {
         }
         return result;
     }
-    /** @brief 检查流。@param stream 借用流。@pre 无。@note 无返回值，失败ios_base::failure。
-     * @code checked(stream); @endcode */
+    /*!
+     * @brief 检查流。
+     * @param[in] stream 借用流。
+     * @pre 无。
+     * @note 无返回值，失败ios_base::failure。
+     * @code
+     * checked(stream);
+     * @endcode
+     */
     inline void checked(const std::ostream& stream) {
         if (!stream) {
             throw std::ios_base::failure("结果编码写入失败");

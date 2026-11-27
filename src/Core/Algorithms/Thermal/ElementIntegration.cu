@@ -1,4 +1,16 @@
-/** @file ElementIntegration.cu @brief 借用积分表与可写输出的局部积分算法。 */
+/**
+ * @file src/Core/Algorithms/Thermal/ElementIntegration.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 借用积分表与可写输出的局部积分算法。
+ *
+ * @details 按计算步骤组织操作，并显式接收输入与可写工作区。
+ */
+
+/**
+ * @namespace emberfield::algorithms::thermal
+ * @brief 组织热单元积分、候选时间步计算和后向欧拉更新。
+ */
+
 #include <Core/Algorithms/Thermal/ElementIntegration.cuh>
 #include <Core/DataStructure/FEM/EvaluationError.cuh>
 #include <algorithm>
@@ -6,15 +18,32 @@
 #include <limits>
 namespace emberfield::algorithms::thermal {
     namespace {
-        /** @brief 校验厚度因子。@param d 母元维数。@param s 厚度/1。@pre 无。
-         * @note 无返回值；非法参数invalid_argument。@code section(2,s); @endcode */
+        /*!
+         * @brief 校验厚度因子。
+         * @param[in] d 母元维数。
+         * @param[in] s 厚度/1。
+         * @pre 无。
+         * @note 无返回值；非法参数invalid_argument。
+         * @code
+         * section(2,s);
+         * @endcode
+         */
         void section(unsigned d, double s) {
             if (!std::isfinite(s) || s <= 0 || (d == 3 && s != 1) || (d != 2 && d != 3)) {
                 throw std::invalid_argument("二维厚度必须正有限，三维sectionScale必须为1");
             }
         }
-        /** @brief 校验系数采样。@param v 样本。@param q 点数。@param range 0有符号/1非负/2正。
-         * @pre 无。@note 无返回值；非法形状/值invalid_argument。@code samples(k,q,2); @endcode */
+        /*!
+         * @brief 校验系数采样。
+         * @param[in] v 样本。
+         * @param[in] q 点数。
+         * @param[in] range 0有符号/1非负/2正。
+         * @pre 无。
+         * @note 无返回值；非法形状/值invalid_argument。
+         * @code
+         * samples(k,q,2);
+         * @endcode
+         */
         void samples(std::span<const double> v, std::size_t q, int range) {
             if (v.size() != q || !q) {
                 throw std::invalid_argument("系数样本与积分点数不一致");
@@ -25,9 +54,19 @@ namespace emberfield::algorithms::thermal {
                 }
             }
         }
-        /** @brief 检查并恢复局部数值。@param x 扩展精度候选。@param cell 身份。
-         * @param side 可选侧。@param q 点序。@param positive 是否要求有效正尺度。
-         * @pre 无。@return 有限结果；失败EvaluationError。@code auto v=number(x,c,{},q); @endcode */
+        /*!
+         * @brief 检查并恢复局部数值。
+         * @param[in] x 扩展精度候选。
+         * @param[in] cell 身份。
+         * @param[in] side 可选侧。
+         * @param[in] q 点序。
+         * @param[in] positive 是否要求有效正尺度。
+         * @pre 无。
+         * @return 有限结果；失败EvaluationError。
+         * @code
+         * auto v=number(x,c,{},q);
+         * @endcode
+         */
         double number(long double x, mesh::CellRef cell, std::optional<std::size_t> side, std::size_t q,
                       bool positive = false) {
             const double result = static_cast<double>(x);
@@ -38,8 +77,16 @@ namespace emberfield::algorithms::thermal {
             }
             return result;
         }
-        /** @brief 镜像上三角。@param m 矩阵。@param n 维数。@pre 形状正确。
-         * @note 原地修改，无返回值。@code mirror(m,n); @endcode */
+        /*!
+         * @brief 镜像上三角。
+         * @param[in] m 矩阵。
+         * @param[in] n 维数。
+         * @pre 形状正确。
+         * @note 原地修改，无返回值。
+         * @code
+         * mirror(m,n);
+         * @endcode
+         */
         void mirror(std::span<double> m, std::size_t n) {
             for (std::size_t a = 0; a < n; ++a) {
                 for (std::size_t b = a + 1; b < n; ++b) {

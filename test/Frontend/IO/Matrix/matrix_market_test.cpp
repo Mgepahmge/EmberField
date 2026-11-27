@@ -1,6 +1,3 @@
-/** @file matrix_market_test.cpp
- * @brief 在无 CUDA 依赖的解析路径验证乱序、重复、对称与损坏输入。
- */
 #include <Frontend/IO/Matrix/MatrixMarket.cuh>
 #include <gtest/gtest.h>
 #include <sstream>

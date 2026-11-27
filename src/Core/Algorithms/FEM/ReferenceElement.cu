@@ -1,4 +1,10 @@
-/** @file ReferenceElement.cu @brief 借用输出的参考线性基求值。 */
+/**
+ * @file src/Core/Algorithms/FEM/ReferenceElement.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 借用输出的参考线性基求值。
+ *
+ * @details 按计算步骤组织操作，并显式接收输入与可写工作区。
+ */
 #include <Core/Algorithms/FEM/ReferenceElement.cuh>
 #include <cmath>
 #include <stdexcept>

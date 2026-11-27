@@ -1,26 +1,18 @@
-/** @file linear_algebra_test.cpp
- * @brief 对照解析结果验证 cuBLAS、cuSPARSE 封装及各类运算符。
- */
 #include <Backend/Solver/LinearAlgebra/LinearAlgebra.cuh>
 #include <array>
 #include <cmath>
 #include <gtest/gtest.h>
 #include <vector>
 
-/** @brief 包含浮点精度、内存类型及索引组合的线性代数测试。 */
+
 namespace {
     using namespace emberfield;
     namespace la = emberfield::linalg;
 
-    /** @brief 建立真实 CUDA 测试环境，设备不可用时明确跳过。
-     * @tparam T 浮点精度。@code LinearAlgebraTest<double> fixture; @endcode
-     */
+
     template <la::Scalar T>
     class LinearAlgebraTest : public ::testing::Test {
     protected:
-        /** @brief 选择首个设备，无参数。@pre 无额外约束。@note 无返回值。
-         * @code SetUp(); @endcode
-         */
         void SetUp() override {
             int count{};
             const auto status = cudaGetDeviceCount(&count);
@@ -33,9 +25,7 @@ namespace {
     using Precisions = ::testing::Types<float, double>;
     TYPED_TEST_SUITE(LinearAlgebraTest, Precisions);
 
-    /** @brief 获取当前设备支持的内存策略，无参数。@pre CUDA 设备可用。@return 策略列表。
-     * @code auto policies = supportedStrategies(); @endcode
-     */
+
     std::vector<MemoryStrategy> supportedStrategies() {
         std::vector<MemoryStrategy> result{GlobalMemory{}, PinnedMemory{}};
         int supported{};
@@ -47,9 +37,8 @@ namespace {
         }
         return result;
     }
-    /** @brief 检查缓冲区与主机期望值一致。@tparam T 精度。@param buffer 结果。@param expected 期望值。
-     * @pre 尺寸相同且数据已同步。@note 无返回值。@code expectValues(result, {1, 2}); @endcode
-     */
+
+
     template <la::Scalar T>
     void expectValues(const CudaBuffer<T>& buffer, std::initializer_list<T> expected) {
         std::vector<T> actual(buffer.size());
@@ -61,16 +50,14 @@ namespace {
             EXPECT_NEAR(actual[index++], value, tolerance);
         }
     }
-    /** @brief 显式检查向量存储。@tparam T 精度。@param vector 结果。@param expected 期望值。
-     * @pre 数据已同步。@note 无返回值。@code expectValues(x, {1, 2}); @endcode */
+
+
     template <la::Scalar T>
     void expectValues(const Vector<T>& vector, std::initializer_list<T> expected) {
         expectValues(vector.values(), expected);
     }
-    /** @brief 验证 CSR 的数学矩阵值而非存储顺序。@tparam T 精度。@tparam I 索引。
-     * @param matrix 结果。@param expected 行主序期望值。@pre 尺寸匹配。@note 无返回值。
-     * @code expectSparse(matrix, {2, 0, 0, 3}); @endcode
-     */
+
+
     template <la::Scalar T, CsrIndex I>
     void expectSparse(const CsrMatrix<T, I>& matrix, std::initializer_list<T> expected) {
         auto offsets = la::detail::hostCopy(matrix.rowOffsets());
@@ -91,9 +78,7 @@ namespace {
         }
     }
 
-    /** @brief 验证全部内存类型组合下的向量封装和运算符，无参数。
-     * @pre CUDA 可用。@note 无返回值。@code ./build/test/emberfield_tests --gtest_filter=*vectorArithmetic* @endcode
-     */
+
     TYPED_TEST(LinearAlgebraTest, vectorArithmetic) {
         using T = TypeParam;
         for (const auto& leftStrategy : supportedStrategies()) {
@@ -127,9 +112,7 @@ namespace {
         }
     }
 
-    /** @brief 验证非方阵行主序、GEMV、GEMM、GEAM 和矩阵运算符，无参数。
-     * @pre CUDA 可用。@note 无返回值。@code ./build/test/emberfield_tests --gtest_filter=*denseArithmetic* @endcode
-     */
+
     TYPED_TEST(LinearAlgebraTest, denseArithmetic) {
         using T = TypeParam;
         for (const auto& strategy : supportedStrategies()) {
@@ -166,10 +149,7 @@ namespace {
         }
     }
 
-    /** @brief 验证两种索引类型的稀疏运算和重复列输入。
-     * @tparam T 精度。@tparam I 索引。@param strategy 内存策略。
-     * @pre CUDA 可用。@note 无返回值。@code checkSparse<double, int>(GlobalMemory{}); @endcode
-     */
+
     template <la::Scalar T, CsrIndex I>
     void checkSparse(MemoryStrategy strategy) {
         const std::array<I, 3> offsets{0, 3, 4};
@@ -206,9 +186,8 @@ namespace {
         expectSparse<T, I>(copy, {14, 16, 0, 10});
         EXPECT_THROW(a / 0, std::domain_error);
     }
-    /** @brief 验证全部稀疏策略及索引组合，无参数。@pre CUDA 可用。@note 无返回值。
-     * @code ./build/test/emberfield_tests --gtest_filter=*sparseArithmetic* @endcode
-     */
+
+
     TYPED_TEST(LinearAlgebraTest, sparseArithmetic) {
         for (const auto& strategy : supportedStrategies()) {
             checkSparse<TypeParam, std::int32_t>(strategy);
@@ -216,9 +195,7 @@ namespace {
         }
     }
 
-    /** @brief 验证零内维度、零行列、零非零元等边界，无参数。@pre CUDA 可用。@note 无返回值。
-     * @code ./build/test/emberfield_tests --gtest_filter=*zeroDimensions* @endcode
-     */
+
     TYPED_TEST(LinearAlgebraTest, zeroDimensions) {
         using T = TypeParam;
         DenseMatrix<T> a(2, 0, PinnedMemory{}), b(0, 3);
@@ -250,9 +227,7 @@ namespace {
         expectSparse<T, int>(one * disjoint, {0, 0, 0, 0});
     }
 
-    /** @brief 验证形状、除零和尺寸范围错误在运算前被拒绝，无参数、无额外约束、无返回值。
-     * @code ./build/test/emberfield_tests --gtest_filter=LinearAlgebraValidation.invalidShapes @endcode
-     */
+
     TEST(LinearAlgebraValidation, invalidShapes) {
         Vector<double> x, y;
         EXPECT_THROW(x / 0, std::domain_error);
@@ -266,9 +241,7 @@ namespace {
         EXPECT_THROW(sparse * b, std::invalid_argument);
     }
 
-    /** @brief 验证运算设备切换及跨设备拒绝，无参数。@pre 两个设备可用。@note 无返回值。
-     * @code ./build/test/emberfield_tests --gtest_filter=*deviceOwnership* @endcode
-     */
+
     TYPED_TEST(LinearAlgebraTest, deviceOwnership) {
         using T = TypeParam;
         int count{};

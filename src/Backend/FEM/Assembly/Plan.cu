@@ -1,4 +1,10 @@
-/** @file Plan.cu @brief 为符号组装算法准备并拥有结果及临时工作区。 */
+/**
+ * @file src/Backend/FEM/Assembly/Plan.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 为符号组装算法准备并拥有结果及临时工作区。
+ *
+ * @details 向上层提供有限元计算入口，管理准备阶段产生的数据。
+ */
 #include <Backend/FEM/Assembly/Plan.cuh>
 #include <Core/Algorithms/FEM/SymbolicAssembly.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>

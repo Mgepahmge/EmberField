@@ -1,4 +1,10 @@
-/** @file Session.cu @brief 内存算例运行资源与接受后提交状态机。 */
+/**
+ * @file src/Backend/Case/Session.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 内存算例运行资源与接受后提交状态机。
+ *
+ * @details 用于内存算例流程，与文件解析及结果发布解耦。
+ */
 #include <Backend/Case/Session.cuh>
 #include <Backend/Case/System.cuh>
 #include <Backend/Case/TemperatureSpace.cuh>
@@ -26,30 +32,52 @@ namespace emberfield::problem {
         }
         return result;
     }
+    /**
+     * @struct CaseSession::Impl
+     * @brief 持有热模型、时间游标、已提交状态和未提交的候选资源。
+     */
     struct CaseSession::Impl {
-        std::shared_ptr<const PreparedThermalCase> prepared_; ///< 全部输入共享身份。
-        ThermalAssemblyOptions options_; ///< 批与符号预算。
-        ProgressObserver* progress_; ///< 借用计数观察者。
-        ThermalPostprocessPlan postprocess_; ///< 拥有定位及设备批工作区。
-        SolveSession solve_; ///< 拥有求解及接受复核计划。
-        std::shared_ptr<const ThermalEvolutionPlan> evolutionPlan_; ///< 时间事件和不可变系数。
-        std::optional<ThermalEvolutionContext> evolution_; ///< 可复用数值组装缓存。
-        std::optional<ThermalTimeCursor> cursor_; ///< 只有提交才推进的时间游标。
-        std::optional<EvaluatedThermalState> oldState_, parameters_; ///< 历史参数和候选参数。
-        std::optional<ThermalNumericState> numeric_; ///< 当前矩阵修订与载荷。
-        std::optional<AssembledThermalModel> model_; ///< 初态或候选热模型。
-        detail::ThermalStepSystemCache stepSystems_; ///< 最近精确dt的后向Euler系统计划。
-        std::optional<systems::LinearSystem> system_; ///< 当前候选系统。
-        std::optional<TimeStep> step_; ///< 当前未提交时间段。
-        Vector<double> previous_; ///< 已提交历史温度。
-        bool committed_{}; ///< 稳态是否已提交。
-        bool pending_{}; ///< 是否存在未提交候选。
-        bool systemBuilt_{}, solvePrepared_{}, solved_{}, postprocessed_{}; ///< 候选阶段完成标记。
-        bool checked_{}; ///< 候选是否已通过真实残差检查。
+        std::shared_ptr<const PreparedThermalCase> prepared_; //!< 全部输入共享身份。
+        ThermalAssemblyOptions options_; //!< 批与符号预算。
+        ProgressObserver* progress_; //!< 借用计数观察者。
+        ThermalPostprocessPlan postprocess_; //!< 拥有定位及设备批工作区。
+        SolveSession solve_; //!< 拥有求解及接受复核计划。
+        std::shared_ptr<const ThermalEvolutionPlan> evolutionPlan_; //!< 时间事件和不可变系数。
+        std::optional<ThermalEvolutionContext> evolution_; //!< 可复用数值组装缓存。
+        std::optional<ThermalTimeCursor> cursor_; //!< 只有提交才推进的时间游标。
+        std::optional<EvaluatedThermalState> oldState_, //!< 最近提交时刻的温度相关物理参数。
+            parameters_; //!< 当前候选时刻求值所得参数。
+        std::optional<ThermalNumericState> numeric_; //!< 当前矩阵修订与载荷。
+        std::optional<AssembledThermalModel> model_; //!< 初态或候选热模型。
+        detail::ThermalStepSystemCache stepSystems_; //!< 最近精确dt的后向Euler系统计划。
+        std::optional<systems::LinearSystem> system_; //!< 当前候选系统。
+        std::optional<TimeStep> step_; //!< 当前未提交时间段。
+        Vector<double> previous_; //!< 已提交历史温度。
+        bool committed_{}; //!< 稳态是否已提交。
+        bool pending_{}; //!< 是否存在未提交候选。
+        bool systemBuilt_{}, //!< 候选系统是否已构建。
+            solvePrepared_{}, //!< 当前候选求解是否已准备。
+            solved_{}, //!< 是否已执行候选求解。
+            postprocessed_{}; //!< 是否已完成候选后处理。
+        bool checked_{}; //!< 候选是否已通过真实残差检查。
+        /*!
+         * @brief 持有准备上下文并初始化后处理与线性求解会话。
+         * @param[in] prepared 已验证的非空准备上下文，移入内部共享指针。
+         * @param[in] options 本次会话使用的组装预算和选项。
+         * @param[in,out] progress 可空的借用组装观察者。
+         * @param[in,out] iteration 可空的借用迭代观察者。
+         * @pre 观察者覆盖会话中的全部调用，当前设备可用。
+         * @note 无返回值，初始化失败通过异常报告。
+         */
         Impl(std::shared_ptr<const PreparedThermalCase> prepared, ThermalAssemblyOptions options,
              ProgressObserver* progress, IterationObserver<double>* iteration) :
             prepared_(std::move(prepared)), options_(options), progress_(progress), postprocess_(prepared_),
             solve_(prepared_->bound()->data().definition_.linearSolver_, iteration) {}
+        /*!
+         * @brief 读取与准备上下文绑定的算例定义。
+         * @return 只读引用，其有效期受绑定对象的生命周期限制。
+         * @note 无参数。
+         */
         const CaseDefinition& definition() const { return prepared_->bound()->data().definition_; }
     };
     CaseSession::CaseSession(std::shared_ptr<const PreparedThermalCase> prepared, ThermalAssemblyOptions options,

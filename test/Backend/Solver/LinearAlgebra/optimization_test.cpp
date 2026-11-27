@@ -1,4 +1,4 @@
-/** @file optimization_test.cpp @brief 验证只读快照、规范化快路径和设备后处理的所有权与数值契约。 */
+
 #include <Backend/Solver/LinearAlgebra/IterationContext.cuh>
 #include <Backend/Solver/LinearAlgebra/SpmvPlan.cuh>
 #include <Backend/Thermal/LinearSystem/StepPlan.cuh>
@@ -8,10 +8,9 @@
 #include "support/AssemblyFixture.cuh"
 namespace {
     using namespace emberfield;
-    /** @brief CUDA正确性夹具，无设备时明确跳过。@code OptimizationGpu fixture; @endcode */
+
     class OptimizationGpu : public ::testing::Test {
     protected:
-        /** @brief 选择设备，无参数无前提。@return 无。@code SetUp(); @endcode */
         void SetUp() override {
             int n{};
             if (cudaGetDeviceCount(&n) != cudaSuccess || !n) {

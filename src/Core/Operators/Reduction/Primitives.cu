@@ -1,4 +1,10 @@
-/** @file Primitives.cu @brief CUB数学库封装，不分配或缓存资源。 */
+/**
+ * @file src/Core/Operators/Reduction/Primitives.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief CUB数学库封装，不分配或缓存资源。
+ *
+ * @details 将计算请求转成设备操作，借用调用方提供的执行资源。
+ */
 #include <Core/Kernel/Reduction/Functors.cuh>
 #include <Core/Operators/Reduction/Primitives.cuh>
 #include <cub/device/device_radix_sort.cuh>

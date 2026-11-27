@@ -1,4 +1,10 @@
-/** @file CommandLine.cu @brief 真实进程路径与单级结果目录校验。 */
+/**
+ * @file src/Frontend/CLI/CommandLine.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 真实进程路径与单级结果目录校验。
+ *
+ * @details 处理命令行流程及用户可见状态。
+ */
 #include <Core/DataStructure/Field/Grid.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <Frontend/CLI/CommandLine.cuh>

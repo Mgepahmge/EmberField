@@ -1,6 +1,3 @@
-/** @file space-inspect.cu
- * @brief 从算例配置建立并检查有限元空间，可验证MSH保存重载后的持久身份映射。
- */
 #include <Backend/Case/TemperatureSpace.cuh>
 #include <Frontend/IO/Case/Case.cuh>
 #include <Frontend/IO/Mesh/Msh.cuh>
@@ -11,8 +8,8 @@
 #include <stdexcept>
 
 namespace {
-    /** @brief 输出诊断摘要。@param report 算例诊断。@pre 无。
-     * @note 无返回值。@code printDiagnostics(r.diagnostics_); @endcode */
+
+
     void printDiagnostics(const emberfield::problem::Diagnostics& report) {
         for (const auto& d : report.entries()) {
             std::cerr << d.code_ << ": " << d.message_ << '\n';
@@ -21,9 +18,8 @@ namespace {
             std::cerr << "省略诊断: " << report.omitted() << '\n';
         }
     }
-    /** @brief 以持久单元tag和局部顺序记录DOF关联的节点tag。
-     * @param space 有效P1空间。@pre 每个DOF关联节点。
-     * @return 记录数组；用于跨网格存储重排对比。@code auto ids=identities(space); @endcode */
+
+
     std::vector<std::pair<emberfield::mesh::Tag, std::vector<emberfield::mesh::Tag>>>
     identities(const emberfield::fem::FiniteElementSpace& space) {
         std::vector<std::pair<emberfield::mesh::Tag, std::vector<emberfield::mesh::Tag>>> result;
@@ -39,10 +35,8 @@ namespace {
         return result;
     }
 } // namespace
-/** @brief 读取配置并检查空间，可选将网格保存至指定路径后重载核对身份。
- * @param argc 参数数量。@param argv 配置路径及可选往返输出路径。@pre 无。
- * @return 0为空间检查通过（不表示可求解），2为输入/能力错误，1为异常或映射不一致。
- * @code ./space-inspect example/cases/steady.json build/space-roundtrip.msh @endcode */
+
+
 int main(int argc, char** argv) {
     using namespace emberfield;
     if (argc != 2 && argc != 3) {

@@ -1,37 +1,57 @@
-/** @file BiCgStab.cuh @brief 借用输入、执行接口与工作区的BiCgStab递推。 */
+/**
+ * @file include/Core/Algorithms/Solver/BiCgStab.cuh
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 借用输入、执行接口与工作区的BiCgStab递推。
+ *
+ * @details 按计算步骤组织操作，并显式接收输入与可写工作区。
+ */
 #pragma once
 #include <Core/Algorithms/Solver/KrylovContracts.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <Core/DataStructure/Solver/Options.cuh>
 #include <algorithm>
 #include <cmath>
-/** @brief 不拥有执行资源的领域算法。 */
+/**
+ * @brief 不拥有执行资源的领域算法。 */
 namespace emberfield::algorithms {
-    /** @brief 具名借用工作区，所有向量等长且互不重叠。
-     * @tparam T 受支持实数。@code BiCgStabWorkspace<double> work{b,x,r,shadow,p,v,s,t,phat,shat}; @endcode */
+    /**
+     * @struct emberfield::algorithms::BiCgStabWorkspace
+     * @brief 具名借用工作区，所有向量等长且互不重叠。
+     * @tparam T 受支持实数。
+     * @code
+     * BiCgStabWorkspace<double> work{b,x,r,shadow,p,v,s,t,phat,shat};
+     * @endcode
+     */
     template <linalg::Scalar T>
     struct BiCgStabWorkspace {
-        const Vector<T>& rhs_; ///< 借用rhs向量，不拥有存储。
-        Vector<T>& x_; ///< 借用x向量，不拥有存储。
-        Vector<T>& r_; ///< 借用r向量，不拥有存储。
-        Vector<T>& shadow_; ///< 借用shadow向量，不拥有存储。
-        Vector<T>& p_; ///< 借用p向量，不拥有存储。
-        Vector<T>& v_; ///< 借用v向量，不拥有存储。
-        Vector<T>& s_; ///< 借用s向量，不拥有存储。
-        Vector<T>& t_; ///< 借用t向量，不拥有存储。
-        Vector<T>& preconditionedP_; ///< 借用preconditionedP向量，不拥有存储。
-        Vector<T>& preconditionedS_; ///< 借用preconditionedS向量，不拥有存储。
+        const Vector<T>& rhs_; //!< 借用rhs向量，不拥有存储。
+        Vector<T>& x_; //!< 借用x向量，不拥有存储。
+        Vector<T>& r_; //!< 借用r向量，不拥有存储。
+        Vector<T>& shadow_; //!< 借用shadow向量，不拥有存储。
+        Vector<T>& p_; //!< 借用p向量，不拥有存储。
+        Vector<T>& v_; //!< 借用v向量，不拥有存储。
+        Vector<T>& s_; //!< 借用s向量，不拥有存储。
+        Vector<T>& t_; //!< 借用t向量，不拥有存储。
+        Vector<T>& preconditionedP_; //!< 借用preconditionedP向量，不拥有存储。
+        Vector<T>& preconditionedS_; //!< 借用preconditionedS向量，不拥有存储。
     };
-    /** @brief 在调用方提供的存储上执行BiCgStab，最终重新验证真实残差。
-     * @tparam T 实数。@tparam Operations 满足KrylovOperations的借用执行接口。
+    /*!
+     * @brief 在调用方提供的存储上执行BiCgStab，最终重新验证真实残差。
+     * @tparam T 实数。
+     * @tparam Operations 满足KrylovOperations的借用执行接口。
      * @tparam Precondition 固定线性预条件动作；CG另要求对称正定。
      * @tparam Observer 无异常标量观察回调。
-     * @param options 有效容差/迭代/刷新配置。@param operations 已绑定矩阵的执行接口。
-     * @param precondition 已准备的预条件动作。@param s 输入rhs、原地解x及可写工作区。
-     * @param observe 同步观察回调，不保留引用、不重入。
+     * @param[in] options 有效容差/迭代/刷新配置。
+     * @param[in] operations 已绑定矩阵的执行接口。
+     * @param[in,out] precondition 已准备的预条件动作。
+     * @param[in] s 输入rhs、原地解x及可写工作区。
+     * @param[in] observe 同步观察回调，不保留引用、不重入。
      * @pre 同设备global、形状匹配，无交叠，资源覆盖调用；数学前提由调用方保证。
      * @return 数值终止及真实残差；异常时工作区允许部分改变，不分配工作向量。
-     * @code auto report = biCgStab(options,operations,precondition,work,observe); @endcode */
+     * @code
+     * auto report = biCgStab(options,operations,precondition,work,observe);
+     * @endcode
+     */
     template <linalg::Scalar T, class Operations, class Precondition, class Observer>
         requires KrylovOperations<Operations, T> && PreconditionAction<Precondition, T> && IterationSink<Observer, T>
     SolveResult<T> biCgStab(const BiCgStabOptions<T>& options, Operations& operations, Precondition& precondition,

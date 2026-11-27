@@ -1,6 +1,3 @@
-/** @file solve-matrix.cu
- * @brief 读取真实稀疏矩阵，通过构造已知解验证求解器的收敛与前向误差。
- */
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
 #include <Backend/Solver/Preconditioner/Identity.cuh>
 #include <Frontend/IO/Matrix/MatrixMarket.cuh>
@@ -9,10 +6,10 @@
 #include <iomanip>
 #include <iostream>
 
-/** @brief 提供测试程序内部的状态显示和独立主机校验。 */
+
 namespace {
-    /** @brief 将终止状态转换为文本。@param status 状态。@pre 有效枚举。
-     * @return 稳定的状态名称。@code statusName(report.status_); @endcode */
+
+
     const char* statusName(emberfield::SolveStatus status) {
         using emberfield::SolveStatus;
         switch (status) {
@@ -27,9 +24,8 @@ namespace {
         }
         return "Unknown";
     }
-    /** @brief 独立计算主机矩阵向量积，使用扩展精度累加。
-     * @param matrix 主机 CSR。@param x 输入。@pre 长度匹配。
-     * @return 双精度结果。@code auto b = hostMultiply(matrix, exact); @endcode */
+
+
     std::vector<double> hostMultiply(const emberfield::io::HostCsr& matrix, const std::vector<double>& x) {
         std::vector<double> result(static_cast<std::size_t>(matrix.rows_));
         for (int row = 0; row < matrix.rows_; ++row) {
@@ -42,15 +38,8 @@ namespace {
         return result;
     }
 } // namespace
-/** @brief 执行真实矩阵的制造解验证。
- * @param argc 参数数目。@param argv 参数：矩阵路径，可选 amg/identity 和 v/w/f。
- * @pre 可用 CUDA 设备，输入为非空实数方阵。@return 两种校验均通过返回零，数值失败返回二，输入或执行错误返回一。
- * @details 使用确定性的非恒定 x，主机计算 b=A*x，零初值、double、rtol=1e-8、atol=0、
- * 最大 1000 次迭代。主机独立校验残差与已知解相对误差，后者阈值 1e-4。
- * 输出读取、setup、apply 时间；不将文件读取或 CUDA 运行时预热计入迭代时间。
- * 单次运行不构成性能基准；制造解验证不等于原始工况物理解验证。
- * @code ./build/example/solve-matrix data/kvlcc-351k-Velx-1000.mtx amg @endcode
- */
+
+
 int main(int argc, char** argv) {
     using namespace emberfield;
     using Clock = std::chrono::steady_clock;

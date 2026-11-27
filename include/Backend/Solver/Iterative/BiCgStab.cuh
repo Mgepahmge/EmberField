@@ -1,5 +1,9 @@
-/** @file BiCgStab.cuh
+/**
+ * @file include/Backend/Solver/Iterative/BiCgStab.cuh
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 通过独立线性代数及预条件接口实现右预条件 BiCGStab。
+ *
+ * @details 为线性求解准备或复用数据与执行资源。
  */
 #pragma once
 #include <Backend/Solver/Iterative/Solver.cuh>
@@ -10,12 +14,17 @@
 #include <cmath>
 
 namespace emberfield {
-    /** @brief 配置求解容差、迭代上限及真实残差刷新周期。
-     * @code BiCgStabOptions<double> options; options.relativeTolerance_ = 1e-10; @endcode
+    /**
+     * @brief 配置求解容差、迭代上限及真实残差刷新周期。
+     * @code
+     * BiCgStabOptions<double> options; options.relativeTolerance_ = 1e-10;
+     * @endcode
      */
 
 
-    /** @brief 实现右预条件 BiCGStab，默认组合 AMG，可注入任意 Preconditioner。
+    /**
+     * @class emberfield::BiCgStab
+     * @brief 实现右预条件 BiCGStab，默认组合 AMG，可注入任意 Preconditioner。
      * @details 不直接调用 CUDA 内核或库句柄。所有向量、矩阵运算通过独立接口执行。
      * 返回前总是重算真实残差；递推残差达到阈值但真实残差未达标时重启递推。
      * 实例不可并发调用。setup 失败使本求解器失效，必须重新成功 setup。
@@ -37,14 +46,22 @@ namespace emberfield {
      * 新 setup 开始即清空旧 State，以免注入预条件子 setup 失败后出现状态不一致。
      * apply 同步返回并保留输出存储；正常数值失败返回当前近似解和报告，调用或 CUDA
      * 错误通过异常传播。抛异常时不会将内部迭代结果复制回外部 x。
-     * @code BiCgStab<double> solver; solver.setup(a); auto result = solver.apply(b, x); @endcode
+     * @code
+     * BiCgStab<double> solver; solver.setup(a); auto result = solver.apply(b, x);
+     * @endcode
      */
     template <linalg::Scalar T, CsrIndex I = int>
     class BiCgStab final : public Solver<T, I> {
     public:
-        /** @brief 保存配置并接管预条件子。@param options 求解配置。@param preconditioner 可选预条件子。
+        /*!
+         * @brief 保存配置并接管预条件子。
+         * @param[in] options 求解配置。
+         * @param[in] preconditioner 可选预条件子。
          * @pre 迭代数非负，刷新周期正，容差有限，0<=rtol<1，atol>=0。
-         * @note 无返回值。@code BiCgStab<double> solver(options, std::make_unique<Identity<double>>()); @endcode
+         * @note 无返回值。
+         * @code
+         * BiCgStab<double> solver(options, std::make_unique<Identity<double>>());
+         * @endcode
          */
         explicit BiCgStab(BiCgStabOptions<T> options = {}, std::unique_ptr<Preconditioner<T, I>> preconditioner = {}) :
             options_(options), preconditioner_(std::move(preconditioner)) {
@@ -58,9 +75,14 @@ namespace emberfield {
                 preconditioner_ = std::make_unique<Amg<T, I>>();
             }
         }
-        /** @brief 建立矩阵快照、工作向量和预条件子。@param matrix 系数矩阵。
-         * @pre 非空有限值方阵，并满足所选预条件子的条件。@note 无返回值。
-         * @code solver.setup(a); @endcode
+        /*!
+         * @brief 建立矩阵快照、工作向量和预条件子。
+         * @param[in] matrix 系数矩阵。
+         * @pre 非空有限值方阵，并满足所选预条件子的条件。
+         * @note 无返回值。
+         * @code
+         * solver.setup(a);
+         * @endcode
          * @details 顺序为：撤销就绪状态、检查方阵、建立执行上下文和缓存、初始化预条件子、
          * 发布新状态。通过后两次 apply 可复用同一矩阵状态而求解不同右端项。
          * @throws std::invalid_argument 输入或预条件条件不满足。
@@ -75,10 +97,15 @@ namespace emberfield {
             preconditioner_->setup(next->context_.matrix());
             state_ = std::move(next);
         }
-        /** @brief 从给定初值求解，保留输出策略，允许 rhs 与 x 别名。@param rhs 右端项。
-         * @param x 输入输出近似解。@pre setup 成功，尺寸设备匹配。
+        /*!
+         * @brief 从给定初值求解，保留输出策略，允许 rhs 与 x 别名。
+         * @param[in] rhs 右端项。
+         * @param[in,out] x 输入输出近似解。
+         * @pre setup 成功，尺寸设备匹配。
          * @return 收敛、达到上限、递推崩溃或非有限数状态及真实残差。
-         * @code auto result = solver.apply(b, x); @endcode
+         * @code
+         * auto result = solver.apply(b, x);
+         * @endcode
          * @details rhs 和 x 先被分别暂存，支持两者别名。初值满足真实残差阈值时返回零次迭代。
          * MaxIterations、Breakdown、NonFinite 都是正常报告，不应仅凭函数返回就认定求解成功。
          * 零右端项时 relativeResidual_ 定义为绝对残差；通常应提供可达到的绝对容差。
@@ -100,25 +127,47 @@ namespace emberfield {
         }
 
     private:
-        /** @brief 保存矩阵上下文与固定工作向量。
-         * @code State state(matrix); @endcode
+        /**
+         * @struct emberfield::BiCgStab::State
+         * @brief 保存矩阵上下文与固定工作向量。
+         * @code
+         * State state(matrix);
+         * @endcode
          */
         struct State {
-            linalg::IterationContext<T, I> context_; ///< 系数矩阵及持久化执行上下文。
-            Vector<T> rhs_, x_; ///< 输入快照与当前解。
-            Vector<T> r_, shadow_, p_, v_, s_, t_; ///< BiCGStab 递推向量。
-            Vector<T> preconditionedP_, preconditionedS_; ///< 预条件后的搜索方向。
-            /** @brief 分配全部缓存。@param matrix 系数矩阵。@pre 当前设备正确。
-             * @note 无返回值。@code State state(matrix); @endcode
+            linalg::IterationContext<T, I> context_; //!< 系数矩阵及持久化执行上下文。
+            Vector<T> rhs_, //!< 右端项的内部副本。
+                x_; //!< 当前近似解。
+            Vector<T> r_, //!< 当前残差。
+                shadow_, //!< 影子残差。
+                p_, //!< 当前搜索方向。
+                v_, //!< 预条件方向的矩阵乘积。
+                s_, //!< 第一段更新后得到的中间残差。
+                t_; //!< 预条件中间残差的矩阵乘积。
+            Vector<T> preconditionedP_, //!< 经预条件的搜索方向。
+                preconditionedS_; //!< 经预条件的中间残差。
+            /*!
+             * @brief 分配全部缓存。
+             * @param[in] matrix 系数矩阵。
+             * @pre 当前设备正确。
+             * @note 无返回值。
+             * @code
+             * State state(matrix);
+             * @endcode
              */
             explicit State(const CsrMatrix<T, I>& matrix) :
                 context_(matrix), rhs_(matrix.rowCount()), x_(matrix.rowCount()), r_(matrix.rowCount()),
                 shadow_(matrix.rowCount()), p_(matrix.rowCount()), v_(matrix.rowCount()), s_(matrix.rowCount()),
                 t_(matrix.rowCount()), preconditionedP_(matrix.rowCount()), preconditionedS_(matrix.rowCount()) {}
         };
-        /** @brief 组合已准备资源并调用不拥有状态的算法，无参数。
-         * @pre setup成功。@return 数值报告；异常不提交外部输出。
-         * @code auto report=solve(); @endcode */
+        /*!
+         * @brief 组合已准备资源并调用不拥有状态的算法，无参数。
+         * @pre setup成功。
+         * @return 数值报告；异常不提交外部输出。
+         * @code
+         * auto report=solve();
+         * @endcode
+         */
         SolveResult<T> solve() {
             auto& s = *state_;
             auto observe = [this](const IterationInfo<T>& info) noexcept { this->notifyIteration(info); };
@@ -129,8 +178,8 @@ namespace emberfield {
                                                                          s.preconditionedS_},
                                         observe);
         }
-        BiCgStabOptions<T> options_; ///< 固定求解配置。
-        std::unique_ptr<Preconditioner<T, I>> preconditioner_; ///< 独立的可替换预条件组件。
-        std::unique_ptr<State> state_; ///< 当前 setup 对应的状态。
+        BiCgStabOptions<T> options_; //!< 固定求解配置。
+        std::unique_ptr<Preconditioner<T, I>> preconditioner_; //!< 独立的可替换预条件组件。
+        std::unique_ptr<State> state_; //!< 当前 setup 对应的状态。
     };
 } // namespace emberfield

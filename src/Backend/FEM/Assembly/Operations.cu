@@ -1,7 +1,16 @@
-#include <Backend/Solver/LinearAlgebra/CsrFactory.cuh>
-/** @file Operations.cu
+/**
+ * @file src/Backend/FEM/Assembly/Operations.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 实现无浮点原子的稳定设备归约、候选检查和统一提交。
+ *
+ * @details 准备局部到全局的设备映射，按稳定次序累加局部贡献。设备映射缓存受调用方预算限制。
  */
+#include <Backend/Solver/LinearAlgebra/CsrFactory.cuh>
+/**
+ * @namespace emberfield::assembly
+ * @brief 准备有限元稀疏装配计划，并把局部数值散射到已确定的位置。
+ */
+
 #include <Backend/FEM/Assembly/Operations.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <Core/Operators/Assembly/Scatter.cuh>
@@ -60,24 +69,48 @@ namespace emberfield::assembly {
     }
 
     namespace detail {
-        /** @brief 已排序映射、设备缓存和候选工作区。@code Impl c(plan,budget); @endcode */
+        /**
+         * @brief 已排序映射、设备缓存和候选工作区。
+         * @code
+         * Impl c(plan,budget);
+         * @endcode
+         */
         struct DeviceAssemblyPlan::Impl {
-            /** @brief 固定切片的稳定映射；不持有本次局部数值。@code Entry entry; @endcode */
+            /**
+             * @struct emberfield::assembly::detail::DeviceAssemblyPlan::Impl::Entry
+             * @brief 固定切片的稳定映射；不持有本次局部数值。
+             * @code
+             * Entry entry;
+             * @endcode
+             */
             struct Entry {
-                std::size_t first_{}, count_{}; ///< 模板切片键。
-                bool matrix_{}; ///< 矩阵或向量类别。
-                std::size_t bytes_{}; ///< 此条目的设备映射字节数。
-                CudaBuffer<Index> targets_; ///< 设备目标槽。
-                CudaBuffer<std::size_t> boundaries_, order_; ///< 设备段边界与稳定局部序。
+                std::size_t first_{}, //!< 设备映射对应的第一个模板。
+                    count_{}; //!< 切片包含的模板数。
+                bool matrix_{}; //!< 矩阵或向量类别。
+                std::size_t bytes_{}; //!< 此条目的设备映射字节数。
+                CudaBuffer<Index> targets_; //!< 设备目标槽。
+                CudaBuffer<std::size_t> boundaries_, //!< 设备侧归并段边界。
+                    order_; //!< 归并段中的稳定局部次序。
             };
-            std::shared_ptr<const AssemblyPlan> plan_; ///< 来源身份。
-            std::size_t budget_, used_{}, builds_{}, hits_{}; ///< 映射预算、驻留与计数。
-            int device_; ///< 固定设备。
-            std::list<Entry> maps_; ///< 最近使用在前；每项只驻留设备，不重复保留主机数组。
-            CudaBuffer<double> next_; ///< 有界高水位候选，超限仅本次兼容分配。
-            CudaBuffer<int> status_; ///< 重用状态，每次重置。
-            /** @brief 绑定来源。@param plan 来源。@param budget 缓存字节。
-             * @pre 非空来源且设备可用。@note 无。@code Impl c(plan,budget); @endcode */
+            std::shared_ptr<const AssemblyPlan> plan_; //!< 来源身份。
+            std::size_t budget_, //!< 设备映射缓存的字节预算。
+                used_{}, //!< 当前缓存字节数。
+                builds_{}, //!< 构建缓存次数。
+                hits_{}; //!< 命中缓存次数。
+            int device_; //!< 固定设备。
+            std::list<Entry> maps_; //!< 最近使用在前；每项只驻留设备，不重复保留主机数组。
+            CudaBuffer<double> next_; //!< 有界高水位候选，超限仅本次兼容分配。
+            CudaBuffer<int> status_; //!< 重用状态，每次重置。
+            /*!
+             * @brief 绑定来源。
+             * @param[in] plan 来源。
+             * @param[in] budget 缓存字节。
+             * @pre 非空来源且设备可用。
+             * @note 无。
+             * @code
+             * Impl c(plan,budget);
+             * @endcode
+             */
             Impl(std::shared_ptr<const AssemblyPlan> plan, std::size_t budget) :
                 plan_(std::move(plan)), budget_(budget), status_(1) {
                 if (!plan_) {
@@ -85,8 +118,17 @@ namespace emberfield::assembly {
                 }
                 device::check(cudaGetDevice(&device_));
             }
-            /** @brief 创建一次固定映射。@param first 起点。@param count 数量。@param matrix 类别。
-             * @pre 切片合法。@return 独立设备映射。@code auto m=build(first,count,true); @endcode */
+            /*!
+             * @brief 创建一次固定映射。
+             * @param[in] first 起点。
+             * @param[in] count 数量。
+             * @param[in] matrix 类别。
+             * @pre 切片合法。
+             * @return 独立设备映射。
+             * @code
+             * auto m=build(first,count,true);
+             * @endcode
+             */
             Entry build(std::size_t first, std::size_t count, bool matrix) {
                 ++builds_;
                 const auto& offsets = matrix ? plan_->matrixOffsets() : plan_->vectorOffsets();

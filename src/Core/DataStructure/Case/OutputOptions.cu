@@ -1,4 +1,10 @@
-/** @file OutputOptions.cu @brief 类型化输出值与文件协议名字的独立映射。 */
+/**
+ * @file src/Core/DataStructure/Case/OutputOptions.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 类型化输出值与文件协议名字的独立映射。
+ *
+ * @details 提供可跨计算层使用的数据表示及资源约定。
+ */
 #include <Core/DataStructure/Case/Definition.cuh>
 #include <stdexcept>
 namespace emberfield::problem {

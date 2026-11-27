@@ -1,15 +1,25 @@
-/** @file Diagonal.cuh
+/**
+ * @file include/Backend/Solver/LinearAlgebra/Diagonal.cuh
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 提供独立的 CSR 逆对角线提取接口。
+ *
+ * @details 为线性求解准备或复用数据与执行资源。
  */
 #pragma once
 #include <Backend/Solver/LinearAlgebra/Operations.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <cmath>
 namespace emberfield::linalg {
-    /** @brief 提取并校验方阵的逆对角线，合并重复项。
-     * @tparam T 精度。@tparam I 索引。@param matrix 输入方阵。
-     * @pre 非空方阵，对角线非零、有限且倒数有限。@return global 逆对角线向量。
-     * @code auto inverse = inverseDiagonal(a); @endcode
+    /*!
+     * @brief 提取并校验方阵的逆对角线，合并重复项。
+     * @tparam T 精度。
+     * @tparam I 索引。
+     * @param[in] matrix 输入方阵。
+     * @pre 非空方阵，对角线非零、有限且倒数有限。
+     * @return global 逆对角线向量。
+     * @code
+     * auto inverse = inverseDiagonal(a);
+     * @endcode
      */
     template <Scalar T, CsrIndex I>
     Vector<T> inverseDiagonal(const CsrMatrix<T, I>& matrix) {

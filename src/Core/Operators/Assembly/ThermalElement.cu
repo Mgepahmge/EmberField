@@ -1,4 +1,16 @@
-/** @file ThermalElement.cu @brief 集中管理计算核启动方式，不拥有缓冲区。 */
+/**
+ * @file src/Core/Operators/Assembly/ThermalElement.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 集中管理计算核启动方式，不拥有缓冲区。
+ *
+ * @details 将计算请求转成设备操作，借用调用方提供的执行资源。
+ */
+
+/**
+ * @namespace emberfield::operators::element
+ * @brief 计算热单元矩阵和载荷所需的批量积分。
+ */
+
 #include <Core/Kernel/Assembly/ThermalElement.cuh>
 #include <Core/Operators/Assembly/ThermalElement.cuh>
 #include <algorithm>

@@ -1,4 +1,4 @@
-/** @file session_test.cpp @brief 仅链接Backend的内存算例、调用顺序和延迟提交验收。 */
+
 #include <Backend/Case/Session.cuh>
 #include <Core/Algorithms/FEM/ReferenceElement.cuh>
 #include <Core/Algorithms/Thermal/TimeAdvance.cuh>
@@ -7,8 +7,8 @@
 using namespace emberfield;
 using namespace emberfield::problem;
 namespace {
-    /** @brief 构造无文件来源的完整物理算例。@param transient 是否瞬态。
-     * @pre 无。@return 独立纯内存上下文；夹具错误抛logic_error。@code auto p=prepared(true); @endcode */
+
+
     std::shared_ptr<const PreparedThermalCase> prepared(bool transient) {
         auto definition = casefixture::definition();
         definition.linearSolver_.relativeTolerance_ = 1e-12;

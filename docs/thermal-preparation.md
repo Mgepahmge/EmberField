@@ -1,5 +1,9 @@
 # 几何、局部热运算与条件准备
 
+## 确定失败发生在哪一层
+
+先核对几何模型和活动单元，再检查映射后的积分点、权重以及已绑定的材料、载荷和约束。准备阶段失败时，从阶段诊断回查单元或边界来源。准备成功之后才进入数值组装，求解状态需在后续线性系统阶段单独检查。
+
 时变算例的几何与条件关联仍只准备一次。evaluateCellTerms/evaluateBoundaryTerm和GPU版本
 evaluateCellBatch/evaluateBoundaryBatch均支持显式EvaluatedThermalState参数，核对精确来源后读取当前Q/q/h/T∞。
 省略快照仅支持所计算物理项为常量的调用；不会隐式选择0秒或起点。

@@ -1,6 +1,3 @@
-/** @file case-inspect.cu
- * @brief 展示独立配置加载、MSH读取与算例绑定，输出阶段诊断而不伪装执行求解。
- */
 #include <Backend/Case/Binding.cuh>
 #include <Frontend/IO/Case/Case.cuh>
 #include <Frontend/IO/Mesh/Msh.cuh>
@@ -8,8 +5,8 @@
 #include <iostream>
 #include <memory>
 namespace {
-    /** @brief 输出带字段位置的诊断。@param report 诊断集合。@pre 无。
-     * @note 无返回值。@code printDiagnostics(result.diagnostics_); @endcode */
+
+
     void printDiagnostics(const emberfield::problem::Diagnostics& report) {
         for (const auto& d : report.entries()) {
             std::cerr << (d.severity_ == emberfield::problem::Severity::Error ? "错误" : "警告") << " [" << d.code_
@@ -27,10 +24,8 @@ namespace {
         }
     }
 } // namespace
-/** @brief 检查一个完整配置与网格的绑定。
- * @param argc 参数数量。@param argv 配置文件路径。@pre 无。
- * @return 0表示配置和身份绑定通过，2表示输入/绑定失败，1表示系统异常；0不表示可求解。
- * @code ./case-inspect example/cases/steady.json @endcode */
+
+
 int main(int argc, char** argv) {
     if (argc != 2) {
         std::cerr << "用法: case-inspect <case.json>\n";

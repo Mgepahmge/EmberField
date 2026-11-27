@@ -1,27 +1,60 @@
-/** @file Dense.cu @brief 稠密运算精度分派及同步，不持有句柄。 */
+/**
+ * @file src/Core/Operators/Dense.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 稠密运算精度分派及同步，不持有句柄。
+ *
+ * @details 将计算请求转成设备操作，借用调用方提供的执行资源。
+ */
+
+/**
+ * @namespace emberfield::operators::dense
+ * @brief 执行稠密矩阵和向量原语。
+ */
+
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <Core/Operators/Dense.cuh>
 #include <cusparse.h>
 namespace emberfield::operators::dense {
     namespace {
-        /** @brief 检查 CUDA 结果。@param status 状态。@param operation 操作。@pre 名称有效。
-         * @note 无返回值。@code check(cudaDeviceSynchronize(), "synchronize"); @endcode
+        /*!
+         * @brief 检查 CUDA 结果。
+         * @param[in] status 状态。
+         * @param[in] operation 操作。
+         * @pre 名称有效。
+         * @note 无返回值。
+         * @code
+         * check(cudaDeviceSynchronize(), "synchronize");
+         * @endcode
          */
         void check(cudaError_t status, const char* operation) {
             if (status != cudaSuccess) {
                 throw CudaError(status, operation);
             }
         }
-        /** @brief 检查 cuBLAS 结果。@param status 状态。@param operation 操作。@pre 名称有效。
-         * @note 无返回值。@code check(cublasCreate(&handle), "cublasCreate"); @endcode
+        /*!
+         * @brief 检查 cuBLAS 结果。
+         * @param[in] status 状态。
+         * @param[in] operation 操作。
+         * @pre 名称有效。
+         * @note 无返回值。
+         * @code
+         * check(cublasCreate(&handle), "cublasCreate");
+         * @endcode
          */
         void check(cublasStatus_t status, const char* operation) {
             if (status != CUBLAS_STATUS_SUCCESS) {
                 throw std::runtime_error(std::string(operation) + ": cuBLAS status " + std::to_string(status));
             }
         }
-        /** @brief 检查 cuSPARSE 结果。@param status 状态。@param operation 操作。@pre 名称有效。
-         * @note 无返回值。@code check(cusparseCreate(&handle), "cusparseCreate"); @endcode
+        /*!
+         * @brief 检查 cuSPARSE 结果。
+         * @param[in] status 状态。
+         * @param[in] operation 操作。
+         * @pre 名称有效。
+         * @note 无返回值。
+         * @code
+         * check(cusparseCreate(&handle), "cusparseCreate");
+         * @endcode
          */
         void check(cusparseStatus_t status, const char* operation) {
             if (status != CUSPARSE_STATUS_SUCCESS) {

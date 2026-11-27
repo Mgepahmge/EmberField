@@ -1,5 +1,9 @@
-/** @file ReferenceElement.cu
+/**
+ * @file src/Core/DataStructure/FEM/ReferenceElement.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 实现连续标量P1三角形、四面体的参考布局与解析求值。
+ *
+ * @details 提供可跨计算层使用的数据表示及资源约定。
  */
 #include <Core/DataStructure/FEM/ReferenceElement.cuh>
 #include <cmath>

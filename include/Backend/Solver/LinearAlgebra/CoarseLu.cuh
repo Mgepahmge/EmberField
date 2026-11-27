@@ -1,12 +1,18 @@
-/** @file CoarseLu.cuh
+/**
+ * @file include/Backend/Solver/LinearAlgebra/CoarseLu.cuh
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 提供独立的小规模主机端带主元 LU 分解与缓存求解接口。
+ *
+ * @details 为线性求解准备或复用数据与执行资源。
  */
 #pragma once
 #include <Backend/Solver/LinearAlgebra/Operations.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <cmath>
 namespace emberfield::linalg {
-    /** @brief 使用部分主元 LU 求解有界的小规模粗层系统；不依赖 cuSOLVER。
+    /**
+     * @class emberfield::linalg::CoarseLu
+     * @brief 使用部分主元 LU 求解有界的小规模粗层系统；不依赖 cuSOLVER。
      * @details 构造时将 CSR 累加为行主序稠密矩阵，记录逐步主元交换并原地保存 LU。
      * apply 仅应用交换、前代和回代，复用主机右端缓存；不会重新分解矩阵。
      * 时间开销为构造 O(n^3)、每次求解 O(n^2)，空间 O(n^2)。本类不自行限定 n，
@@ -17,13 +23,22 @@ namespace emberfield::linalg {
      * @par 数据传输
      * apply 下载 rhs 到主机缓存并上传解，支持输入输出别名、保留输出策略与地址。
      * 同一实例的主机缓存可变，不支持并发 apply；不承担外层收敛判断。
-     * @code CoarseLu<double> coarse(matrix); coarse.apply(rhs, x); @endcode
+     * @code
+     * CoarseLu<double> coarse(matrix); coarse.apply(rhs, x);
+     * @endcode
      */
     template <linalg::Scalar T>
     class CoarseLu {
     public:
-        /** @brief 下载并分解粗矩阵。@tparam I 索引。@param matrix 粗矩阵。
-         * @pre 方阵，调用者已限制维度。@note 无返回值。@code CoarseLu<double> lu(a); @endcode
+        /*!
+         * @brief 下载并分解粗矩阵。
+         * @tparam I 索引。
+         * @param[in] matrix 粗矩阵。
+         * @pre 方阵，调用者已限制维度。
+         * @note 无返回值。
+         * @code
+         * CoarseLu<double> lu(a);
+         * @endcode
          */
         template <CsrIndex I>
         explicit CoarseLu(const CsrMatrix<T, I>& matrix) :
@@ -76,8 +91,15 @@ namespace emberfield::linalg {
                 }
             }
         }
-        /** @brief 用缓存因子求解。@param rhs 右端项。@param x 输出。
-         * @pre 长度等于粗层维度且设备一致。@note 无返回值。@code coarse.apply(b, x); @endcode
+        /*!
+         * @brief 用缓存因子求解。
+         * @param[in] rhs 右端项。
+         * @param[out] x 输出。
+         * @pre 长度等于粗层维度且设备一致。
+         * @note 无返回值。
+         * @code
+         * coarse.apply(b, x);
+         * @endcode
          */
         void apply(const Vector<T>& rhs, Vector<T>& x) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::linalg::CoarseLu::apply", emberfield::NvtxColor::Cyan);
@@ -104,10 +126,10 @@ namespace emberfield::linalg {
         }
 
     private:
-        std::size_t n_; ///< 粗层维度。
-        std::vector<T> lu_; ///< 行主序 LU 因子。
-        std::vector<std::size_t> pivots_; ///< 每一步的行交换。
-        std::vector<T> rhs_; ///< 三角求解缓存。
+        std::size_t n_; //!< 粗层维度。
+        std::vector<T> lu_; //!< 行主序 LU 因子。
+        std::vector<std::size_t> pivots_; //!< 每一步的行交换。
+        std::vector<T> rhs_; //!< 三角求解缓存。
     };
 
 } // namespace emberfield::linalg

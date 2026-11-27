@@ -1,4 +1,10 @@
-/** @file Tui.cu @brief FTXUI呈现、固定频率快照与安全计算线程生命周期。 */
+/**
+ * @file src/Frontend/TUI/Tui.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief FTXUI呈现、固定频率快照与安全计算线程生命周期。
+ *
+ * @details 负责在终端界面显示运行状态，并将交互请求传给运行流程。
+ */
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -25,7 +31,8 @@
 #include <ftxui/component/screen_interactive.hpp>
 #include <ftxui/dom/elements.hpp>
 #endif
-/** @brief EmberField终端观察与进度接口，不持有数值资源。 */
+/**
+ * @brief EmberField终端观察与进度接口，不持有数值资源。 */
 namespace emberfield::cli {
     TerminalCapabilities terminalCapabilities() noexcept {
         TerminalCapabilities caps;
@@ -57,34 +64,59 @@ namespace emberfield::cli {
 #ifdef EMBERFIELD_BUILD_TUI
     namespace {
         using Clock = std::chrono::steady_clock;
-        volatile std::sig_atomic_t terminalSignal = 0; ///< 只在信号处理器写，主线程读取。
-        /** @brief 信号处理仅设标志。@param signal 信号号。@pre 无。@note 无返回值。
-         * @code receiveSignal(SIGINT); @endcode */
+        volatile std::sig_atomic_t terminalSignal = 0; //!< 只在信号处理器写，主线程读取。
+        /*!
+         * @brief 信号处理仅设标志。
+         * @param[in] signal 信号号。
+         * @pre 无。
+         * @note 无返回值。
+         * @code
+         * receiveSignal(SIGINT);
+         * @endcode
+         */
         void receiveSignal(int signal) { terminalSignal = signal; }
-        /** @brief 覆盖FTXUI处理器，退出本作用域时先恢复给FTXUI。
-         * @code TerminalSignalGuard guard; @endcode */
+        /**
+         * @brief 覆盖FTXUI处理器，退出本作用域时先恢复给FTXUI。
+         * @code
+         * TerminalSignalGuard guard;
+         * @endcode
+         */
         class TerminalSignalGuard {
         public:
-            /** @brief 注册信号，无参数无前提无返回。@code TerminalSignalGuard g; @endcode */
+            /**
+             * @brief 注册信号，无参数无前提无返回。
+             * @code
+             * TerminalSignalGuard g;
+             * @endcode
+             */
             TerminalSignalGuard() :
                 interrupt_(std::signal(SIGINT, receiveSignal)), termination_(std::signal(SIGTERM, receiveSignal)),
                 hangup_(std::signal(SIGHUP, receiveSignal)), pipe_(std::signal(SIGPIPE, receiveSignal)) {}
-            /** @brief 恢复旧处理器，无参数无前提无返回。 */
+            /**
+             * @brief 恢复旧处理器，无参数无前提无返回。
+             */
             ~TerminalSignalGuard() {
                 std::signal(SIGINT, interrupt_);
                 std::signal(SIGTERM, termination_);
                 std::signal(SIGHUP, hangup_);
                 std::signal(SIGPIPE, pipe_);
             }
-            TerminalSignalGuard(const TerminalSignalGuard&) = delete; ///< 不复制全局资源。
-            TerminalSignalGuard& operator=(const TerminalSignalGuard&) = delete; ///< 不赋值。
+            TerminalSignalGuard(const TerminalSignalGuard&) = delete; //!< 不复制全局资源。
+            TerminalSignalGuard& operator=(const TerminalSignalGuard&) = delete; //!< 不赋值。
         private:
-            using Handler = void (*)(int); ///< 信号处理器类型。
-            Handler interrupt_, termination_, hangup_, pipe_; ///< 先前处理器。
+            using Handler = void (*)(int); //!< 信号处理器类型。
+            Handler interrupt_, termination_, hangup_, pipe_; //!< 先前处理器。
         };
-        /** @brief 移除控制字节并按UTF8边界限长。@param source 不可信显示文本。
-         * @param limit 最大字节。@pre 无。@return 清理后的有界文本。
-         * @code auto s=displayText(path,256); @endcode */
+        /*!
+         * @brief 移除控制字节并按UTF8边界限长。
+         * @param[in] source 不可信显示文本。
+         * @param[in] limit 最大字节。
+         * @pre 无。
+         * @return 清理后的有界文本。
+         * @code
+         * auto s=displayText(path,256);
+         * @endcode
+         */
         std::string displayText(std::string_view source, std::size_t limit = 512) {
             std::string result;
             for (std::size_t i = 0; i < source.size() && result.size() < limit;) {
@@ -124,13 +156,24 @@ namespace emberfield::cli {
             }
             return result;
         }
-        /** @brief 当前CUDA环境，查询失败字段留空不影响求解。@code EnvironmentInfo e; @endcode */
+        /**
+         * @brief 当前CUDA环境，查询失败字段留空不影响求解。
+         * @code
+         * EnvironmentInfo e;
+         * @endcode
+         */
         struct EnvironmentInfo {
-            std::string gpu_, runtime_, driverApi_, memory_; ///< GPU及版本、设备整体显存使用。
-            int device_{}; ///< 计算线程必须选择的设备。
+            std::string gpu_, runtime_, driverApi_, memory_; //!< GPU及版本、设备整体显存使用。
+            int device_{}; //!< 计算线程必须选择的设备。
         };
-        /** @brief 查询环境，无参数。@pre 当前CUDA设备有效。@return 展示信息，设备不可用抛异常。
-         * @code auto environment=queryEnvironment(); @endcode */
+        /**
+         * @brief 查询环境，无参数。
+         * @pre 当前CUDA设备有效。
+         * @return 展示信息，设备不可用抛异常。
+         * @code
+         * auto environment=queryEnvironment();
+         * @endcode
+         */
         EnvironmentInfo queryEnvironment() {
             EnvironmentInfo info;
             if (cudaGetDevice(&info.device_) != cudaSuccess) {
@@ -157,25 +200,41 @@ namespace emberfield::cli {
             }
             return info;
         }
-        /** @brief 只保存当前标量及最后8条消息，不保存逐迭代队列。@code TuiState state; @endcode */
+        /**
+         * @brief 只保存当前标量及最后8条消息，不保存逐迭代队列。
+         * @code
+         * TuiState state;
+         * @endcode
+         */
         struct TuiState {
-            problem::RunStage stage_{problem::RunStage::Loading}; ///< 当前阶段。
-            std::string name_, mesh_, analysis_, solver_; ///< 拥有的算例摘要。
-            std::size_t nodes_{}, cells_{}, dofs_{}, nonZeros_{}, step_{}, committed_{}, total_{}; ///< 规模及实际步数。
-            std::optional<double> time_, dt_, acceptedResidual_; ///< 当前时间与步长。
-            double relativeTolerance_{}, absoluteTolerance_{}, elapsedS_{}; ///< 配置及最终耗时。
-            ConvergenceProgress convergence_; ///< 当前apply的收敛展示。
-            std::optional<problem::ProgressInfo> progress_; ///< 当前数值组装段。
-            std::deque<std::string> messages_; ///< 最多8条，每条512字节。
-            bool finished_{}; ///< 数值资源已经释放。
-            int code_{1}; ///< 最终退出码。
+            problem::RunStage stage_{problem::RunStage::Loading}; //!< 当前阶段。
+            std::string name_, mesh_, analysis_, solver_; //!< 拥有的算例摘要。
+            std::size_t nodes_{}, cells_{}, dofs_{}, nonZeros_{}, step_{}, committed_{}, total_{}; //!< 规模及实际步数。
+            std::optional<double> time_, dt_, acceptedResidual_; //!< 当前时间与步长。
+            double relativeTolerance_{}, absoluteTolerance_{}, elapsedS_{}; //!< 配置及最终耗时。
+            ConvergenceProgress convergence_; //!< 当前apply的收敛展示。
+            std::optional<problem::ProgressInfo> progress_; //!< 当前数值组装段。
+            std::deque<std::string> messages_; //!< 最多8条，每条512字节。
+            bool finished_{}; //!< 数值资源已经释放。
+            int code_{1}; //!< 最终退出码。
         };
-        /** @brief 回调只更新有界状态，主线程定时复制快照。
-         * @code TuiPresenter presenter; @endcode */
+        /**
+         * @brief 回调只更新有界状态，主线程定时复制快照。
+         * @code
+         * TuiPresenter presenter;
+         * @endcode
+         */
         class TuiPresenter final : public problem::RunObserver {
         public:
-            /** @brief 覆盖当前迭代快照。@param info 临时标量。@pre 无。
-             * @note 无返回值。@code presenter.onIteration(info); @endcode */
+            /*!
+             * @brief 覆盖当前迭代快照。
+             * @param[in] info 临时标量。
+             * @pre 无。
+             * @note 无返回值。
+             * @code
+             * presenter.onIteration(info);
+             * @endcode
+             */
             void onIteration(const IterationInfo<double>& info) noexcept override {
                 try {
                     std::lock_guard lock(mutex_);
@@ -184,8 +243,15 @@ namespace emberfield::cli {
                 catch (...) {
                 }
             }
-            /** @brief 覆盖当前批计数。@param info 临时计数。@pre 无。
-             * @note 无返回值。@code presenter.onProgress(info); @endcode */
+            /*!
+             * @brief 覆盖当前批计数。
+             * @param[in] info 临时计数。
+             * @pre 无。
+             * @note 无返回值。
+             * @code
+             * presenter.onProgress(info);
+             * @endcode
+             */
             void onProgress(const problem::ProgressInfo& info) noexcept override {
                 try {
                     std::lock_guard lock(mutex_);
@@ -194,8 +260,15 @@ namespace emberfield::cli {
                 catch (...) {
                 }
             }
-            /** @brief 立即复制运行事件。@param event 临时视图。@pre 无。
-             * @note 无返回值。@code presenter.onEvent(event); @endcode */
+            /*!
+             * @brief 立即复制运行事件。
+             * @param[in] event 临时视图。
+             * @pre 无。
+             * @note 无返回值。
+             * @code
+             * presenter.onEvent(event);
+             * @endcode
+             */
             void onEvent(const problem::RunEvent& event) noexcept override {
                 try {
                     std::lock_guard lock(mutex_);
@@ -256,14 +329,26 @@ namespace emberfield::cli {
                 catch (...) { /* 展示资源不足不影响求解。 */
                 }
             }
-            /** @brief 获取拥有型快照，无参数。@pre 无。@return 一致状态副本。
-             * @code auto s=presenter.snapshot(); @endcode */
+            /**
+             * @brief 获取拥有型快照，无参数。
+             * @pre 无。
+             * @return 一致状态副本。
+             * @code
+             * auto s=presenter.snapshot();
+             * @endcode
+             */
             TuiState snapshot() const {
                 std::lock_guard lock(mutex_);
                 return state_;
             }
-            /** @brief 终端恢复后切普通输出，无参数。@pre 已退出全屏。@note 无返回值。
-             * @code presenter.usePlain(); @endcode */
+            /**
+             * @brief 终端恢复后切普通输出，无参数。
+             * @pre 已退出全屏。
+             * @note 无返回值。
+             * @code
+             * presenter.usePlain();
+             * @endcode
+             */
             void usePlain() {
                 std::lock_guard lock(mutex_);
                 plain_ = true;
@@ -273,24 +358,36 @@ namespace emberfield::cli {
             }
 
         private:
-            mutable std::mutex mutex_; ///< 短期保护标量及文本，不在锁内执行CUDA。
-            TuiState state_; ///< 有界共享快照。
-            bool plain_{}; ///< 恢复终端后允许逐行输出。
-            ConsolePresenter console_; ///< 降级文本呈现。
+            mutable std::mutex mutex_; //!< 短期保护标量及文本，不在锁内执行CUDA。
+            TuiState state_; //!< 有界共享快照。
+            bool plain_{}; //!< 恢复终端后允许逐行输出。
+            ConsolePresenter console_; //!< 降级文本呈现。
         };
-        /** @brief 计算线程始终在呈现资源销毁前结束。@code WorkerGuard guard(worker,control); @endcode */
+        /**
+         * @brief 计算线程始终在呈现资源销毁前结束。
+         * @code
+         * WorkerGuard guard(worker,control);
+         * @endcode
+         */
         struct WorkerGuard {
-            std::thread& worker_; ///< 借用线程。
-            problem::RunControl& control_; ///< 借用取消器。
+            std::thread& worker_; //!< 借用线程。
+            problem::RunControl& control_; //!< 借用取消器。
             ~WorkerGuard() {
                 if (worker_.joinable()) {
                     control_.requestCancel();
                     worker_.join();
                 }
-            } ///< 异常也先请求再等待。
+            } //!< 异常也先请求再等待。
         };
-        /** @brief 阶段英文标签。@param stage 阶段。@pre 有效枚举。@return 静态文本。
-         * @code auto label=stageName(stage); @endcode */
+        /*!
+         * @brief 阶段英文标签。
+         * @param[in] stage 阶段。
+         * @pre 有效枚举。
+         * @return 静态文本。
+         * @code
+         * auto label=stageName(stage);
+         * @endcode
+         */
         std::string stageName(problem::RunStage stage) {
             static const char* names[] = {"Loading case & mesh",
                                           "Preparing temperature space",
@@ -307,17 +404,35 @@ namespace emberfield::cli {
                                           "Cancelled"};
             return names[static_cast<int>(stage)];
         }
-        /** @brief 格式化标量。@param value 标量。@pre 无。@return 科学计数文本。
-         * @code auto s=number(residual); @endcode */
+        /*!
+         * @brief 格式化标量。
+         * @param[in] value 标量。
+         * @pre 无。
+         * @return 科学计数文本。
+         * @code
+         * auto s=number(residual);
+         * @endcode
+         */
         std::string number(double value) {
             std::ostringstream s;
             s << std::scientific << std::setprecision(3) << value;
             return s.str();
         }
-        /** @brief 将快照构造成自适应布局，不读取CUDA或共享状态。
-         * @param s 快照。@param e 环境。@param input 算例路径。@param output 输出路径。
-         * @param caps 当前尺寸。@param seconds 已用秒。@param cancelling 取消已请求。
-         * @pre 主线程调用。@return FTXUI文档。@code auto document=renderTui(s,e,input,output,caps,1,false); @endcode */
+        /*!
+         * @brief 将快照构造成自适应布局，不读取CUDA或共享状态。
+         * @param[in] s 快照。
+         * @param[in] e 环境。
+         * @param[in] input 算例路径。
+         * @param[out] output 输出路径。
+         * @param[in] caps 当前尺寸。
+         * @param[in] seconds 已用秒。
+         * @param[in] cancelling 取消已请求。
+         * @pre 主线程调用。
+         * @return FTXUI文档。
+         * @code
+         * auto document=renderTui(s,e,input,output,caps,1,false);
+         * @endcode
+         */
         ftxui::Element renderTui(const TuiState& s, const EnvironmentInfo& e, const std::string& input,
                                  const std::string& output, TerminalCapabilities caps, double seconds,
                                  bool cancelling) {

@@ -1,6 +1,3 @@
-/** @file NativeAggregationOracle.cu
- * @brief 使用独立主机循环和稳定排序验证 GPU 算法阶段，不用于生产层次构造。
- */
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -9,16 +6,16 @@
 #include "NativeAggregationOracle.cuh"
 
 namespace emberfield::testoracle {
-    /** @brief 内部坐标归并与映射校验设施。 */
+
     namespace {
-        /** @brief 排序前的单条矩阵或图边。@code Entry e{0,1,2}; @endcode */
+
         struct Entry {
-            int row_; ///< 行。
-            int column_; ///< 列。
-            double value_; ///< 权重或数值。
+            int row_;
+            int column_;
+            double value_;
         };
-        /** @brief 校验主机 CSR 边界和有限数值。@param a 输入。@pre 无额外约束。
-         * @note 无返回值。@code validate(a); @endcode */
+
+
         void validate(const io::HostCsr& a) {
             if (a.rows_ < 1 || a.rows_ != a.columns_ || a.offsets_.size() != static_cast<std::size_t>(a.rows_) + 1 ||
                 a.indices_.size() != a.values_.size() ||
@@ -37,9 +34,8 @@ namespace emberfield::testoracle {
                 }
             }
         }
-        /** @brief 将坐标按行列排序并归并。@param n 维度。@param entries 条目。
-         * @param maximum 是否使用最大值，否则求和。@pre 合法坐标，数量不超过 INT_MAX。
-         * @return 规范化 CSR。@code auto a = compress(n, entries, false); @endcode */
+
+
         io::HostCsr compress(int n, std::vector<Entry> entries, bool maximum) {
             if (entries.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
                 throw std::length_error("Aggregate setup index overflow");
@@ -73,8 +69,8 @@ namespace emberfield::testoracle {
             std::partial_sum(result.offsets_.begin(), result.offsets_.end(), result.offsets_.begin());
             return result;
         }
-        /** @brief 校验连续映射编号。@param map 映射。@param n 细层维度。
-         * @pre 无额外约束。@return 粗层维度。@code auto count = mapSize(map, n); @endcode */
+
+
         int mapSize(const std::vector<int>& map, int n) {
             if (map.size() != static_cast<std::size_t>(n) || map.empty()) {
                 throw std::invalid_argument("Invalid aggregate map size");
@@ -95,8 +91,8 @@ namespace emberfield::testoracle {
             }
             return largest + 1;
         }
-        /** @brief 生成参考算法的对称边优先级。@param i 端点。@param j 端点。
-         * @pre 非负编号。@return 确定性哈希。@code auto priority = edgePriority(i,j); @endcode */
+
+
         std::uint64_t edgePriority(int i, int j) {
             std::uint64_t h =
                 (std::uint64_t(static_cast<unsigned>(std::min(i, j))) << 32) | static_cast<unsigned>(std::max(i, j));
@@ -104,9 +100,8 @@ namespace emberfield::testoracle {
             h = (h ^ (h >> 27)) * 0x94d049bb133111ebULL;
             return h ^ (h >> 31);
         }
-        /** @brief 构建按编号升序的成员列表，允许吸收轮之间有空聚合。
-         * @param map 映射。@param count 粗层编号上界。@pre 映射范围正确。
-         * @return 成员表。@code auto groups = members(map, count); @endcode */
+
+
         std::vector<std::vector<int>> members(const std::vector<int>& map, int count) {
             std::vector<std::vector<int>> groups(static_cast<std::size_t>(count));
             for (std::size_t i = 0; i < map.size(); ++i) {

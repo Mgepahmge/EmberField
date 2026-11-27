@@ -1,5 +1,9 @@
-/** @file Conditions.cu
+/**
+ * @file src/Backend/Case/Conditions.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 实现共享温度冲突、物理初态及组装前条件关联。
+ *
+ * @details 用于内存算例流程，与文件解析及结果发布解耦。
  */
 #include <Backend/Case/Conditions.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
@@ -32,10 +36,10 @@ namespace emberfield::problem {
         }
         const auto& data = b.data();
         struct Proposal {
-            fem::DofIndex dof_; ///< 全局编号。
-            double value_; ///< 规范化K值。
-            std::size_t definition_; ///< 来源定义。
-            mesh::FacetUse use_; ///< 来源侧。
+            fem::DofIndex dof_; //!< 全局编号。
+            double value_; //!< 规范化K值。
+            std::size_t definition_; //!< 来源定义。
+            mesh::FacetUse use_; //!< 来源侧。
         };
         std::size_t visits = 0;
         // 展开前预算校验，不能先创建无界提案数组。

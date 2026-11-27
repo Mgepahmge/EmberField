@@ -1,4 +1,4 @@
-/** @file nvtx_profiler_test.cpp @brief 编译开关、参数消除、作用域与提前释放契约测试。 */
+
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <gtest/gtest.h>
 #include <stdexcept>

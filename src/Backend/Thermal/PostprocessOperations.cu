@@ -1,6 +1,16 @@
-/** @file PostprocessOperations.cu
+/**
+ * @file src/Backend/Thermal/PostprocessOperations.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 有界批次的CUDA场重建和积分，不包含求解流程或文件操作。
+ *
+ * @details 向算例层提供热传导计算接口及运行状态。
  */
+
+/**
+ * @namespace emberfield::thermal
+ * @brief 提供热单元计算和后处理所需的积分操作。
+ */
+
 #include <Backend/Thermal/PostprocessOperations.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <Core/Operators/Reduction/ThermalFields.cuh>
@@ -9,8 +19,15 @@
 #include <limits>
 namespace emberfield::thermal {
     namespace {
-        /** @brief 内核输入设备检查。@param t 温度。@pre 无。@note 无返回值，非法invalid_argument。
-         * @code device(t); @endcode */
+        /*!
+         * @brief 内核输入设备检查。
+         * @param[in] t 温度。
+         * @pre 无。
+         * @note 无返回值，非法invalid_argument。
+         * @code
+         * device(t);
+         * @endcode
+         */
         void device(const Vector<double>& t) {
             int current;
             auto code = cudaGetDevice(&current);
@@ -22,7 +39,13 @@ namespace emberfield::thermal {
             }
         }
 
-        /** @brief 同步检查内核；无参数无前提，无返回值。@code sync(); @endcode */
+        /**
+         * @brief 同步检查内核；无参数无前提，无返回值。
+
+         * @code
+         * sync();
+         * @endcode
+         */
         void sync() {
             auto c = cudaGetLastError();
             if (c != cudaSuccess) {
@@ -35,7 +58,23 @@ namespace emberfield::thermal {
         }
 
 
-        /** @brief 有限性检查。@param v 值。@pre 无。@return 原值；非法overflow_error。@code finite(x); @endcode */
+        /*!
+         * @brief 有限性检查。
+
+
+         * @param[in] v 值。
+
+
+         * @pre 无。
+
+
+         * @return 原值；非法overflow_error。
+
+
+         * @code
+         * finite(x);
+         * @endcode
+         */
         double finite(double v) {
             if (!std::isfinite(v)) {
                 throw std::overflow_error("后处理结果非有限");
@@ -228,20 +267,32 @@ namespace emberfield::thermal {
     }
 
     namespace detail {
-        /** @brief 固定样本和批工作区；设备缓存受构造预算限制。
-         * @code Impl work(samples,capacity,cacheBytes); @endcode */
+        /**
+         * @brief 固定样本和批工作区；设备缓存受构造预算限制。
+         * @code
+         * Impl work(samples,capacity,cacheBytes);
+         * @endcode
+         */
         struct P1PostprocessWorkspace::Impl {
-            std::span<const P1CellSample> samples_; ///< 借用不可变CPU样本。
-            std::size_t capacity_; ///< 最大批长度。
-            int device_; ///< 所属设备。
-            CudaBuffer<P1CellSample> resident_; ///< 可选全量静态样本，不足预算时为空。
-            CudaBuffer<P1CellSample> input_; ///< 有界流式输入。
-            CudaBuffer<P1CellValue> values_; ///< 设备中间结果。
-            CudaBuffer<RegionStatistics> statistics_; ///< 单个统计结果。
-            CudaBuffer<int> status_; ///< 每批重置状态。
-            /** @brief 建立有界资源。@param samples 来源。@param capacity 批长。
-             * @param cacheBytes 常驻预算。@pre 当前设备可用。@note 无。
-             * @code Impl work(samples,capacity,cacheBytes); @endcode */
+            std::span<const P1CellSample> samples_; //!< 借用不可变CPU样本。
+            std::size_t capacity_; //!< 最大批长度。
+            int device_; //!< 所属设备。
+            CudaBuffer<P1CellSample> resident_; //!< 可选全量静态样本，不足预算时为空。
+            CudaBuffer<P1CellSample> input_; //!< 有界流式输入。
+            CudaBuffer<P1CellValue> values_; //!< 设备中间结果。
+            CudaBuffer<RegionStatistics> statistics_; //!< 单个统计结果。
+            CudaBuffer<int> status_; //!< 每批重置状态。
+            /*!
+             * @brief 建立有界资源。
+             * @param[in] samples 来源。
+             * @param[in] capacity 批长。
+             * @param[in] cacheBytes 常驻预算。
+             * @pre 当前设备可用。
+             * @note 无。
+             * @code
+             * Impl work(samples,capacity,cacheBytes);
+             * @endcode
+             */
             Impl(std::span<const P1CellSample> samples, std::size_t capacity, std::size_t cacheBytes) :
                 samples_(samples), capacity_(capacity), input_(capacity), values_(capacity), statistics_(1),
                 status_(1) {
@@ -254,9 +305,18 @@ namespace emberfield::thermal {
                     resident_ = CudaBuffer<P1CellSample>(samples);
                 }
             }
-            /** @brief 准备并验证本批，结果留在设备。@param first 起点。@param count 长度。
-             * @param t 温度。@param flux 是否计算热流。@pre 串行调用。
-             * @return 本批设备样本指针。@code auto c=run(first,count,t,false); @endcode */
+            /*!
+             * @brief 准备并验证本批，结果留在设备。
+             * @param[in] first 起点。
+             * @param[in] count 长度。
+             * @param[in] t 温度。
+             * @param[in] flux 是否计算热流。
+             * @pre 串行调用。
+             * @return 本批设备样本指针。
+             * @code
+             * auto c=run(first,count,t,false);
+             * @endcode
+             */
             const P1CellSample* run(std::size_t first, std::size_t count, const Vector<double>& t, bool flux) {
                 device(t);
                 if (t.deviceId() != device_ || !count || count > capacity_ || first > samples_.size() ||

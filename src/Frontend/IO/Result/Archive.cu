@@ -1,5 +1,9 @@
-/** @file Archive.cu
+/**
+ * @file src/Frontend/IO/Result/Archive.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 独占目录、受限文件写入、完整CSV记录与摘要最后提交。
+ *
+ * @details 在文件协议和内存数据表示之间转换。
  */
 #define PICOJSON_USE_INT64
 #include <Backend/version.cuh>
@@ -29,7 +33,13 @@ namespace emberfield::io {
         using J = picojson::value;
         using O = picojson::object;
         using A = picojson::array;
-        /** @brief UTC时间。无参数无前提。@return ISO8601。@code auto t=now(); @endcode */
+        /**
+         * @brief UTC时间。无参数无前提。
+         * @return ISO8601。
+         * @code
+         * auto t=now();
+         * @endcode
+         */
         std::string now() {
             auto time = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
             std::tm tm{};
@@ -42,7 +52,13 @@ namespace emberfield::io {
             s << std::put_time(&tm, "%Y-%m-%dT%H:%M:%SZ");
             return s.str();
         }
-        /** @brief 非凭据运行标识。无参数无前提。@return ASCII字符串。@code auto id=runId(); @endcode */
+        /**
+         * @brief 非凭据运行标识。无参数无前提。
+         * @return ASCII字符串。
+         * @code
+         * auto id=runId();
+         * @endcode
+         */
         std::string runId() {
             std::random_device random;
             std::ostringstream s;
@@ -50,7 +66,14 @@ namespace emberfield::io {
               << random();
             return s.str();
         }
-        /** @brief 有限数值字符串。@param x 可空数值。@pre 无。@return 空或17位十进制。@code auto s=number(x); @endcode
+        /*!
+         * @brief 有限数值字符串。
+         * @param[in] x 可空数值。
+         * @pre 无。
+         * @return 空或17位十进制。
+         * @code
+         * auto s=number(x);
+         * @endcode
          */
         std::string number(std::optional<double> x) {
             if (!x || !std::isfinite(*x)) {
@@ -61,10 +84,25 @@ namespace emberfield::io {
             s << std::setprecision(17) << *x;
             return s.str();
         }
-        /** @brief JSON数值空值适配。@param x 可空值。@pre 无。@return 有限数或null。@code auto j=numeric(x); @endcode
+        /*!
+         * @brief JSON数值空值适配。
+         * @param[in] x 可空值。
+         * @pre 无。
+         * @return 有限数或null。
+         * @code
+         * auto j=numeric(x);
+         * @endcode
          */
         J numeric(std::optional<double> x) { return x && std::isfinite(*x) ? J(*x) : J(); }
-        /** @brief RFC4180字段。@param s 原文。@pre UTF-8。@return 转义字段。@code auto f=csv(id); @endcode */
+        /*!
+         * @brief RFC4180字段。
+         * @param[in] s 原文。
+         * @pre UTF-8。
+         * @return 转义字段。
+         * @code
+         * auto f=csv(id);
+         * @endcode
+         */
         std::string csv(const std::string& s) {
             if (s.find_first_of(",\"\r\n") == std::string::npos) {
                 return s;
@@ -78,7 +116,15 @@ namespace emberfield::io {
             }
             return out + '"';
         }
-        /** @brief 一条完整CSV记录。@param fields 字段。@pre 无。@return CRLF结尾。@code auto row=record(f); @endcode */
+        /*!
+         * @brief 一条完整CSV记录。
+         * @param[in] fields 字段。
+         * @pre 无。
+         * @return CRLF结尾。
+         * @code
+         * auto row=record(f);
+         * @endcode
+         */
         std::string record(std::initializer_list<std::string> fields) {
             std::string out;
             bool first = true;
@@ -91,8 +137,16 @@ namespace emberfield::io {
             }
             return out + "\r\n";
         }
-        /** @brief 路径前缀按分量比较。@param parent 绝对路径。@param child 绝对路径。@pre 已规范化。
-         * @return child位于parent或与其相同。@code auto b=contains(p,c); @endcode */
+        /*!
+         * @brief 路径前缀按分量比较。
+         * @param[in] parent 绝对路径。
+         * @param[in] child 绝对路径。
+         * @pre 已规范化。
+         * @return child位于parent或与其相同。
+         * @code
+         * auto b=contains(p,c);
+         * @endcode
+         */
         bool contains(const fs::path& parent, const fs::path& child) {
             auto a = parent.begin(), b = child.begin();
             for (; a != parent.end() && b != child.end(); ++a, ++b) {
@@ -102,8 +156,15 @@ namespace emberfield::io {
             }
             return a == parent.end();
         }
-        /** @brief 禁止路径任意现有分量经过符号链接。@param path 绝对路径。@pre 无。
-         * @note 无返回值，非法invalid_argument。@code safePath(p); @endcode */
+        /*!
+         * @brief 禁止路径任意现有分量经过符号链接。
+         * @param[in] path 绝对路径。
+         * @pre 无。
+         * @note 无返回值，非法invalid_argument。
+         * @code
+         * safePath(p);
+         * @endcode
+         */
         void safePath(const fs::path& path) {
             fs::path prefix;
             for (const auto& part : path) {
@@ -124,8 +185,16 @@ namespace emberfield::io {
 #endif
             }
         }
-        /** @brief 替换已完成文件。@param from 临时文件。@param to 正式文件。@pre 同文件系统。
-         * @note 无返回值，系统错误传播。@code replace(a,b); @endcode */
+        /*!
+         * @brief 替换已完成文件。
+         * @param[in] from 临时文件。
+         * @param[in] to 正式文件。
+         * @pre 同文件系统。
+         * @note 无返回值，系统错误传播。
+         * @code
+         * replace(a,b);
+         * @endcode
+         */
         void replace(const fs::path& from, const fs::path& to) {
 #ifdef _WIN32
             if (!MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING)) {
@@ -136,11 +205,24 @@ namespace emberfield::io {
             fs::rename(from, to);
 #endif
         }
-        /** @brief 限额写出缓冲，转发到文件而不缓存整个VTU。@code LimitedBuffer b(file.rdbuf(),limit); @endcode */
+        /**
+         * @brief 限额写出缓冲，转发到文件而不缓存整个VTU。
+         * @code
+         * LimitedBuffer b(file.rdbuf(),limit);
+         * @endcode
+         */
         class LimitedBuffer : public std::streambuf {
         public:
-            /** @brief 借用目标。@param target 文件缓冲。@param limit 允许字节。@pre target有效。@note 无返回值。@code
-             * LimitedBuffer b(t,100); @endcode */
+            /*!
+             * @brief 借用目标。
+             * @param[in] target 文件缓冲。
+             * @param[in] limit 允许字节。
+             * @pre target有效。
+             * @note 无返回值。
+             * @code
+             * LimitedBuffer b(t,100);
+             * @endcode
+             */
             LimitedBuffer(std::streambuf* target, std::uint64_t limit) : target_(target), remaining_(limit) {}
 
         protected:
@@ -162,17 +244,30 @@ namespace emberfield::io {
             int sync() override { return target_->pubsync(); }
 
         private:
-            std::streambuf* target_; ///< 借用文件。
-            std::uint64_t remaining_; ///< 剩余字节。
+            std::streambuf* target_; //!< 借用文件。
+            std::uint64_t remaining_; //!< 剩余字节。
         };
-        /** @brief 表格已提交前缀。@code Table t; @endcode */
+        /**
+         * @brief 表格已提交前缀。
+         * @code
+         * Table t;
+         * @endcode
+         */
         struct Table {
-            std::string path_;
-            std::uint64_t rows_{}, bytes_{};
+            std::string path_; //!< 表格在结果目录中的相对路径。
+            std::uint64_t rows_{}, //!< 已经提交的数据行数。
+                bytes_{}; //!< 已经提交的文件字节数。
         }; // ///< 相对路径、记录数和字节。
-        /** @brief 为JSON树和编码文本保守预估内存，不分配中间树。
-         * @param value 借用JSON。@param budget 允许估计值。@pre 有限深度协议树。
-         * @return 估计字节，超限length_error。@code auto n=jsonBudget(j,limit); @endcode */
+        /*!
+         * @brief 为JSON树和编码文本保守预估内存，不分配中间树。
+         * @param[in] value 借用JSON。
+         * @param[in] budget 允许估计值。
+         * @pre 有限深度协议树。
+         * @return 估计字节，超限length_error。
+         * @code
+         * auto n=jsonBudget(j,limit);
+         * @endcode
+         */
         std::size_t jsonBudget(const J& value, std::size_t budget) {
             std::size_t used = 512;
             if (used > budget) {
@@ -207,8 +302,16 @@ namespace emberfield::io {
             }
             return used;
         }
-        /** @brief 不复制根对象的摘要预算检查。@param object 根对象。@param budget 限额。
-         * @pre 无。@note 无返回值，超限length_error。@code summaryBudget(o,limit); @endcode */
+        /*!
+         * @brief 不复制根对象的摘要预算检查。
+         * @param[in] object 根对象。
+         * @param[in] budget 限额。
+         * @pre 无。
+         * @note 无返回值，超限length_error。
+         * @code
+         * summaryBudget(o,limit);
+         * @endcode
+         */
         void summaryBudget(const O& object, std::size_t budget) {
             std::size_t used = 0;
             for (const auto& [key, value] : object) {
@@ -229,27 +332,55 @@ namespace emberfield::io {
         constexpr auto boundaryHeader =
             "record,step,time_s,boundary_id,boundary_kind,aggregation,power_out_w,status\r\n";
     } // namespace
+    /**
+     * @struct ResultArchive::Impl
+     * @brief 持有输出目录锁、发布游标、归档配置与表格前缀。
+     */
     struct ResultArchive::Impl {
-        fs::path directory_, lock_; ///< 绝对会话与旁路独占目录。
-        bool ownsLock_{}, finished_{}, broken_{}; ///< 生命周期状态。
-        O summary_; ///< 当前候选摘要；仅写成功才为磁盘权威。
-        std::map<std::string, std::uint64_t> sizes_; ///< 本会话正式及临时文件大小。
-        std::uint64_t limit_{}, maxFrames_{}, warnings_{}, errors_{}; ///< 输出限额与诊断计数。
-        std::size_t hostLimit_{}; ///< 摘要和文本的增量预算。
-        Table steps_{"steps.csv"}, monitors_{"monitors.csv"}, boundary_{"boundary.csv"}; ///< 表格提交前缀。
-        bool hasMonitors_{}, hasEnergy_{}, transient_{}; ///< 选定输出。
-        VtuEncoding encoding_{}; ///< 字段编码。
-        std::vector<PvdEntry> frames_; ///< 已提交时间序列。
-        std::optional<std::uint64_t> acceptedStep_, publishedStep_; ///< 数值与发布游标，禁止倒序或重复。
-        /** @brief 清理本实例持有的空锁，无参数无前提。@note 无返回值，不抛。@code impl.reset(); @endcode */
+        fs::path directory_, //!< 会话的绝对输出目录。
+            lock_; //!< 与会话关联的独占锁目录。
+        bool ownsLock_{}, //!< 是否持有输出目录锁。
+            finished_{}, //!< 是否已经写入运行结束状态。
+            broken_{}; //!< 是否已出现归档错误。
+        O summary_; //!< 当前候选摘要；仅写成功才为磁盘权威。
+        std::map<std::string, std::uint64_t> sizes_; //!< 本会话正式及临时文件大小。
+        std::uint64_t limit_{}, //!< 单个结果文件的字节上限。
+            maxFrames_{}, //!< 允许保存的帧数。
+            warnings_{}, //!< 已记录的警告数。
+            errors_{}; //!< 已记录的错误数。
+        std::size_t hostLimit_{}; //!< 摘要和文本的增量预算。
+        Table steps_{"steps.csv"}, //!< 步记录表的提交前缀。
+            monitors_{"monitors.csv"}, //!< 监测表的提交前缀。
+            boundary_{"boundary.csv"}; //!< 边界热量表的提交前缀。
+        bool hasMonitors_{}, //!< 是否启用监测输出。
+            hasEnergy_{}, //!< 是否启用物理热量诊断输出。
+            transient_{}; //!< 是否为瞬态运行。
+        VtuEncoding encoding_{}; //!< 字段编码。
+        std::vector<PvdEntry> frames_; //!< 已提交时间序列。
+        std::optional<std::uint64_t> acceptedStep_, //!< 最近数值接受的步号。
+            publishedStep_; //!< 最近成功发布的步号。
+        /*!
+         * @brief 清理本实例持有的空锁，无参数无前提。
+         * @note 无返回值，不抛。
+         * @code
+         * impl.reset();
+         * @endcode
+         */
         ~Impl() noexcept {
             if (ownsLock_) {
                 std::error_code ec;
                 fs::remove(lock_, ec);
             }
         }
-        /** @brief 查询剩余逻辑字节，无参数。@pre 当前计数可信。@return 剩余；溢出length_error。@code auto
-         * n=remaining(); @endcode */
+        /*!
+         * @brief 查询剩余逻辑字节，无参数。
+         * @pre 当前计数可信。
+         * @return 剩余；溢出length_error。
+         * @code
+         * auto
+         * n=remaining();
+         * @endcode
+         */
         std::uint64_t remaining() const {
             std::uint64_t total = 0;
             for (const auto& [path, n] : sizes_) {
@@ -260,9 +391,17 @@ namespace emberfield::io {
             }
             return limit_ - total;
         }
-        /** @brief 有界完整文件写出，不修改正式文件。@tparam F 可调用编码器。@param path 相对临时路径。
-         * @param writer 编码器。@pre 独占目录。@note 无返回值；任何失败保留文件供诊断。
-         * @code file("x.tmp",[](auto& s){s<<"x";}); @endcode */
+        /*!
+         * @brief 有界完整文件写出，不修改正式文件。
+         * @tparam F 可调用编码器。
+         * @param[in] path 相对临时路径。
+         * @param[in] writer 编码器。
+         * @pre 独占目录。
+         * @note 无返回值；任何失败保留文件供诊断。
+         * @code
+         * file("x.tmp",[](auto& s){s<<"x";});
+         * @endcode
+         */
         template <class F>
             requires std::invocable<F, std::ostream&>
         void file(const std::string& path, F&& writer) {
@@ -283,8 +422,16 @@ namespace emberfield::io {
             }
             sizes_[path] = fs::file_size(directory_ / path);
         }
-        /** @brief 安全替换文本文件。@param path 相对正式路径。@param text 文本。@pre 独占目录。
-         * @note 无返回值，IO异常传播。@code text("run-summary.json",j); @endcode */
+        /*!
+         * @brief 安全替换文本文件。
+         * @param[in] path 相对正式路径。
+         * @param[in] text 文本。
+         * @pre 独占目录。
+         * @note 无返回值，IO异常传播。
+         * @code
+         * text("run-summary.json",j);
+         * @endcode
+         */
         void text(const std::string& path, const std::string& text) {
             const auto temp = path + ".tmp";
             file(temp, [&](std::ostream& out) { out << text; });
@@ -292,8 +439,14 @@ namespace emberfield::io {
             sizes_[path] = sizes_[temp];
             sizes_.erase(temp);
         }
-        /** @brief 同步表格清单后最后提交摘要，无参数。@pre 前面文件已完成。
-         * @note 无返回值，失败保留旧摘要。@code commit(); @endcode */
+        /*!
+         * @brief 同步表格清单后最后提交摘要，无参数。
+         * @pre 前面文件已完成。
+         * @note 无返回值，失败保留旧摘要。
+         * @code
+         * commit();
+         * @endcode
+         */
         void commit() {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::ResultArchive::Impl::commit", emberfield::NvtxColor::Orange);
             auto table = [](const Table& t) {
@@ -307,9 +460,17 @@ namespace emberfield::io {
             summaryBudget(summary_, hostLimit_ / 4);
             text("run-summary.json", J(summary_).serialize(true) + "\n");
         }
-        /** @brief 完整记录追加并flush。@param table 表。@param rows 已编码文本。@param count 记录数。
-         * @pre 尚未提交摘要。@note 无返回值，失败不更新前缀。
-         * @code append(steps,row,1); @endcode */
+        /*!
+         * @brief 完整记录追加并flush。
+         * @param[in] table 表。
+         * @param[in] rows 已编码文本。
+         * @param[in] count 记录数。
+         * @pre 尚未提交摘要。
+         * @note 无返回值，失败不更新前缀。
+         * @code
+         * append(steps,row,1);
+         * @endcode
+         */
         void append(Table& table, const std::string& rows, std::uint64_t count) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::ResultArchive::Impl::append", emberfield::NvtxColor::Orange);
             if (rows.size() > remaining()) {
@@ -324,8 +485,18 @@ namespace emberfield::io {
             table.bytes_ += rows.size();
             sizes_[table.path_] = table.bytes_;
         }
-        /** @brief 日志追加。@param level 级别。@param code 代码。@param message 单消息。
-         * @param step 可选步。@pre 无。@note 无返回值，错误传播。@code log("INFO","RUN","开始",{}); @endcode */
+        /*!
+         * @brief 日志追加。
+         * @param[in] level 级别。
+         * @param[in] code 代码。
+         * @param[in] message 单消息。
+         * @param[in] step 可选步。
+         * @pre 无。
+         * @note 无返回值，错误传播。
+         * @code
+         * log("INFO","RUN","开始",{});
+         * @endcode
+         */
         void log(const std::string& level, const std::string& code, const std::string& message,
                  std::optional<std::uint64_t> step) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::ResultArchive::Impl::log", emberfield::NvtxColor::Orange);

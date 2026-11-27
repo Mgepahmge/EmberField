@@ -1,7 +1,6 @@
 #include <Backend/FEM/Element/ReferenceElement.cuh>
-/** @file reference_element_test.cpp
- * @brief 以插值恒等式、仿射再现和侧限制验证参考有限元。
- */
+
+
 #include <Core/DataStructure/FEM/ReferenceElement.cuh>
 #include <cmath>
 #include <gtest/gtest.h>

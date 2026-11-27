@@ -1,4 +1,10 @@
-/** @file TimeAdvance.cu @brief 名义时间、事件插入及接受后提交递推。 */
+/**
+ * @file src/Core/Algorithms/Thermal/TimeAdvance.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 名义时间、事件插入及接受后提交递推。
+ *
+ * @details 按计算步骤组织操作，并显式接收输入与可写工作区。
+ */
 #include <Core/Algorithms/Thermal/TimeAdvance.cuh>
 #include <algorithm>
 #include <cmath>

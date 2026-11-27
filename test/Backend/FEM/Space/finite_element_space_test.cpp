@@ -1,8 +1,7 @@
 #include <Backend/FEM/Element/ReferenceElement.cuh>
 #include <Backend/Mesh/FacetTopology.cuh>
-/** @file finite_element_space_test.cpp
- * @brief 验证连续P1编号、拓扑侧兼容性、诊断限额与只读生命周期。
- */
+
+
 #include <Backend/FEM/Space/Space.cuh>
 #include <algorithm>
 #include <future>
@@ -14,8 +13,8 @@
 namespace {
     using namespace emberfield;
     using namespace fem;
-    /** @brief 创建用于独立编号测试的两个共享单纯形。
-     * @param tetra 是否四面体。@pre 无。@return 构建数据。@code auto d=data(false); @endcode */
+
+
     mesh::MeshData data(bool tetra = false) {
         mesh::MeshData d;
         for (std::size_t n = 0; n < 7; ++n) {
@@ -31,9 +30,8 @@ namespace {
         d.elements_.push_back(block);
         return d;
     }
-    /** @brief 对所有块中单元建立空间，使用指定预算。
-     * @param d 构建数据。@param limits 预算。@pre 数据满足Mesh结构要求。
-     * @return 空间结果。@code auto r=build(data()); @endcode */
+
+
     SpaceBuildResult build(mesh::MeshData d, SpaceLimits limits = {}) {
         std::vector<mesh::CellRef> active;
         std::vector<ElementKey> keys;
@@ -45,13 +43,13 @@ namespace {
         }
         return buildFiniteElementSpace(std::make_shared<const mesh::Mesh>(std::move(d)), active, keys, limits);
     }
-    /** @brief 查询诊断代码。@param r 结果。@param code 代码。@pre 无。
-     * @return 是否存在。@code auto ok=has(r,SpaceIssueCode::RepeatedNode); @endcode */
+
+
     bool has(const SpaceBuildResult& r, SpaceIssueCode code) {
         return std::any_of(r.issues_.begin(), r.issues_.end(), [code](const SpaceIssue& i) { return i.code_ == code; });
     }
-    /** @brief 将只读映射视图变为测试期望比较值。@param s 视图。@pre 有效。
-     * @return 数组副本。@code auto v=copy(s.cellDofs(0)); @endcode */
+
+
     std::vector<DofIndex> copy(std::span<const DofIndex> s) { return {s.begin(), s.end()}; }
 
     TEST(FiniteElementSpace, TriangleMappingPreservesLocalOrderAndSharesEdge) {

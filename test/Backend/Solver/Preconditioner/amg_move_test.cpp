@@ -1,16 +1,10 @@
-/** @file amg_move_test.cpp
- * @brief 验证 AMG 不透明层次的移动所有权和 apply 别名契约。
- */
 #include <Backend/Solver/Preconditioner/Amg.cuh>
 #include <gtest/gtest.h>
 
 namespace {
     using namespace emberfield;
 
-    /** @brief 构造供生命周期测试使用的短对角占优矩阵。
-     * @tparam T 浮点精度。@tparam I CSR 索引。
-     * @param n 矩阵阶数。@pre n>0。@return 三对角方阵。
-     * @code auto a = makeMatrix<double, int>(4); @endcode */
+
     template <linalg::Scalar T, CsrIndex I>
     CsrMatrix<T, I> makeMatrix(int n) {
         std::vector<I> offsets{0}, columns;
@@ -31,9 +25,7 @@ namespace {
         return {static_cast<std::size_t>(n), static_cast<std::size_t>(n), offsets, columns, values};
     }
 
-    /** @brief 检查 AMGs 状态在两类移动中保持唯一并可使用。
-     * @tparam T 精度。@tparam I 索引。@pre CUDA 设备可用。@note 无返回值。
-     * @code checkMove<float, std::int64_t>(); @endcode */
+
     template <linalg::Scalar T, CsrIndex I>
     void checkMove() {
         const auto matrix = makeMatrix<T, I>(4);

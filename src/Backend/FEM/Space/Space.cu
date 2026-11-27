@@ -1,7 +1,16 @@
-#include <Core/Algorithms/FEM/VertexNumbering.cuh>
-/** @file Space.cu
+/**
+ * @file src/Backend/FEM/Space/Space.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 实现按活动顶点身份确定性编号的连续P1空间，不进行物理或几何处理。
+ *
+ * @details 检查活动体单元及有限元键，对活动顶点编号并构造正向和反向映射。
  */
+#include <Core/Algorithms/FEM/VertexNumbering.cuh>
+/**
+ * @namespace emberfield::fem
+ * @brief 提供有限元参考单元、自由度空间、几何和积分接口。
+ */
+
 #include <Backend/FEM/Space/Space.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <algorithm>
@@ -42,10 +51,21 @@ namespace emberfield::fem {
         return "SPACE_UNKNOWN";
     }
     namespace {
-        /** @brief 限长记录诊断，同时保留截断错误状态。
-         * @param result 候选结果。@param limit 保存上限。@param code 稳定代码。
-         * @param message 解释。@param cell 相关单元。@param localDof 可选局部位置。@param error 错误或警告。
-         * @pre limit为正。@note 无返回值；分配异常传播。@code addIssue(r,100,code,"错误"); @endcode */
+        /*!
+         * @brief 限长记录诊断，同时保留截断错误状态。
+         * @param[in] result 候选结果。
+         * @param[in] limit 保存上限。
+         * @param[in] code 稳定代码。
+         * @param[in] message 解释。
+         * @param[in] cell 相关单元。
+         * @param[in] localDof 可选局部位置。
+         * @param[in] error 错误或警告。
+         * @pre limit为正。
+         * @note 无返回值；分配异常传播。
+         * @code
+         * addIssue(r,100,code,"错误");
+         * @endcode
+         */
         void addIssue(SpaceBuildResult& result, std::size_t limit, SpaceIssueCode code, std::string message,
                       std::optional<mesh::CellRef> cell = {}, std::optional<std::size_t> localDof = {},
                       bool error = true) {

@@ -1,5 +1,9 @@
-/** @file Backend.cu
+/**
+ * @file src/Backend/Solver/LinearAlgebra/Backend.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 实现同步 cuBLAS/cuSPARSE 调用及其句柄、描述符的 RAII 管理。
+ *
+ * @details 为线性求解准备或复用数据与执行资源。
  */
 #include <Backend/Solver/LinearAlgebra/Backend.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
@@ -11,65 +15,110 @@
 #include <type_traits>
 
 namespace emberfield::linalg::detail {
-    /** @brief 包含库错误检查、描述符及精度分派等内部实现。 */
+    /**
+     * @brief 包含库错误检查、描述符及精度分派等内部实现。
+     */
     namespace {
-        /** @brief 检查 CUDA 结果。@param status 状态。@param operation 操作。@pre 名称有效。
-         * @note 无返回值。@code check(cudaDeviceSynchronize(), "synchronize"); @endcode
+        /*!
+         * @brief 检查 CUDA 结果。
+         * @param[in] status 状态。
+         * @param[in] operation 操作。
+         * @pre 名称有效。
+         * @note 无返回值。
+         * @code
+         * check(cudaDeviceSynchronize(), "synchronize");
+         * @endcode
          */
         void check(cudaError_t status, const char* operation) {
             if (status != cudaSuccess) {
                 throw CudaError(status, operation);
             }
         }
-        /** @brief 检查 cuBLAS 结果。@param status 状态。@param operation 操作。@pre 名称有效。
-         * @note 无返回值。@code check(cublasCreate(&handle), "cublasCreate"); @endcode
+        /*!
+         * @brief 检查 cuBLAS 结果。
+         * @param[in] status 状态。
+         * @param[in] operation 操作。
+         * @pre 名称有效。
+         * @note 无返回值。
+         * @code
+         * check(cublasCreate(&handle), "cublasCreate");
+         * @endcode
          */
         void check(cublasStatus_t status, const char* operation) {
             if (status != CUBLAS_STATUS_SUCCESS) {
                 throw std::runtime_error(std::string(operation) + ": cuBLAS status " + std::to_string(status));
             }
         }
-        /** @brief 检查 cuSPARSE 结果。@param status 状态。@param operation 操作。@pre 名称有效。
-         * @note 无返回值。@code check(cusparseCreate(&handle), "cusparseCreate"); @endcode
+        /*!
+         * @brief 检查 cuSPARSE 结果。
+         * @param[in] status 状态。
+         * @param[in] operation 操作。
+         * @pre 名称有效。
+         * @note 无返回值。
+         * @code
+         * check(cusparseCreate(&handle), "cusparseCreate");
+         * @endcode
          */
         void check(cusparseStatus_t status, const char* operation) {
             if (status != CUSPARSE_STATUS_SUCCESS) {
                 throw std::runtime_error(std::string(operation) + ": " + cusparseGetErrorString(status));
             }
         }
-        /** @brief 自动释放 CUDA 库句柄或描述符，不允许复制。
-         * @tparam T 句柄指针类型。@tparam Destroy 对应销毁函数。
-         * @code Owner<cublasHandle_t, cublasDestroy> handle; @endcode
+        /**
+         * @brief 自动释放 CUDA 库句柄或描述符，不允许复制。
+         * @tparam T 句柄指针类型。
+         * @tparam Destroy 对应销毁函数。
+         * @code
+         * Owner<cublasHandle_t, cublasDestroy> handle;
+         * @endcode
          */
         template <class T, auto Destroy>
             requires std::is_pointer_v<T> && std::invocable<decltype(Destroy), T>
         class Owner {
         public:
-            /** @brief 创建空所有者，无参数、无额外约束。@note 无返回值。
-             * @code Owner<cublasHandle_t, cublasDestroy> owner; @endcode
+            /**
+             * @brief 创建空所有者，无参数、无额外约束。
+             * @note 无返回值。
+             * @code
+             * Owner<cublasHandle_t, cublasDestroy> owner;
+             * @endcode
              */
             Owner() = default;
-            /** @brief 尽力销毁资源，无参数。@pre 外部调用已经同步。@note 无返回值。
-             * @code { Owner<cublasHandle_t, cublasDestroy> owner; } @endcode
+            /**
+             * @brief 尽力销毁资源，无参数。
+             * @pre 外部调用已经同步。
+             * @note 无返回值。
+             * @code
+             * { Owner<cublasHandle_t, cublasDestroy> owner; }
+             * @endcode
              */
             ~Owner() noexcept {
                 if (value_) {
                     (void)Destroy(value_);
                 }
             }
-            Owner(const Owner&) = delete; ///< 禁止复制所有权。
-            Owner& operator=(const Owner&) = delete; ///< 禁止复制赋值。
-            /** @brief 获取初始化地址，无参数。@pre 仅用于空所有者。@return 句柄指针。
-             * @code check(cublasCreate(owner.address()), "create"); @endcode
+            Owner(const Owner&) = delete; //!< 禁止复制所有权。
+            Owner& operator=(const Owner&) = delete; //!< 禁止复制赋值。
+            /**
+             * @brief 获取初始化地址，无参数。
+             * @pre 仅用于空所有者。
+             * @return 句柄指针。
+             * @code
+             * check(cublasCreate(owner.address()), "create");
+             * @endcode
              */
             T* address() noexcept { return &value_; }
-            /** @brief 获取句柄，无参数、无额外约束。@return 句柄值。
-             * @code auto handle = owner.get(); @endcode
+            /**
+             * @brief 获取句柄，无参数、无额外约束。
+             * @return 句柄值。
+             * @code
+             * auto handle = owner.get();
+             * @endcode
              */
             T get() const noexcept { return value_; }
 
         private:
-            T value_{}; ///< 唯一持有的句柄或描述符。
+            T value_{}; //!< 唯一持有的句柄或描述符。
         };
         using BlasHandle = Owner<cublasHandle_t, cublasDestroy>;
         using SparseHandle = Owner<cusparseHandle_t, cusparseDestroy>;
@@ -79,8 +128,15 @@ namespace emberfield::linalg::detail {
         using LegacyDescriptor = Owner<cusparseMatDescr_t, cusparseDestroyMatDescr>;
         using ProductDescriptor = Owner<cusparseSpGEMMDescr_t, cusparseSpGEMM_destroyDescr>;
 
-        /** @brief 选择 CUDA 浮点类型，无参数、无额外约束。@tparam T 精度。@return CUDA 类型。
-         * @code auto type = dataType<double>(); @endcode
+        /**
+         * @brief 选择 CUDA 浮点类型，无参数、无额外约束。
+
+         * @tparam T 精度。
+
+         * @return CUDA 类型。
+         * @code
+         * auto type = dataType<double>();
+         * @endcode
          */
         template <Scalar T>
         constexpr cudaDataType dataType() {
@@ -91,8 +147,15 @@ namespace emberfield::linalg::detail {
                 return CUDA_R_64F;
             }
         }
-        /** @brief 下载设备缓冲区。@tparam T 元素类型。@param buffer 来源。@pre 同步已完成。
-         * @return 主机数组。@code auto values = download(buffer); @endcode
+        /*!
+         * @brief 下载设备缓冲区。
+         * @tparam T 元素类型。
+         * @param[in] buffer 来源。
+         * @pre 同步已完成。
+         * @return 主机数组。
+         * @code
+         * auto values = download(buffer);
+         * @endcode
          */
         template <BufferElement T>
         std::vector<T> download(const CudaBuffer<T>& buffer) {
@@ -101,9 +164,17 @@ namespace emberfield::linalg::detail {
             buffer.copyToHost(values);
             return values;
         }
-        /** @brief 初始化规范化 CSR 描述符。@tparam T 精度。@tparam I 索引类型。
-         * @param descriptor 目标。@param matrix 设备矩阵。@pre 描述符为空，矩阵为 global。
-         * @note 无返回值。@code createSparse(descriptor, matrix); @endcode
+        /*!
+         * @brief 初始化规范化 CSR 描述符。
+         * @tparam T 精度。
+         * @tparam I 索引类型。
+         * @param[out] descriptor 目标。
+         * @param[in] matrix 设备矩阵。
+         * @pre 描述符为空，矩阵为 global。
+         * @note 无返回值。
+         * @code
+         * createSparse(descriptor, matrix);
+         * @endcode
          */
         template <Scalar T, CsrIndex I>
         void createSparse(SparseDescriptor& descriptor, const CsrMatrix<T, I>& matrix) {

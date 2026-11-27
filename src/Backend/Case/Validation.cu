@@ -1,5 +1,9 @@
-/** @file Validation.cu
+/**
+ * @file src/Backend/Case/Validation.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 实现物性、选择器、分析模式与运行选项的聚合静态校验。
+ *
+ * @details 用于内存算例流程，与文件解析及结果发布解耦。
  */
 #include <Backend/Case/Validation.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
@@ -19,23 +23,51 @@ namespace emberfield::problem {
         }
     }
     namespace {
-        /** @brief 聚合静态检查状态，只借用定义，不保存全局状态。
-         * @code Checker checker(limits); @endcode */
+        /**
+         * @brief 聚合静态检查状态，只借用定义，不保存全局状态。
+         * @code
+         * Checker checker(limits);
+         * @endcode
+         */
         struct Checker {
-            CaseLimits limits_; ///< 资源限制。
-            Diagnostics report_; ///< 结果。
-            std::size_t count_{}; ///< 已访问选择器/对象数。
-            const CaseDefinition* definition_{}; ///< 借用算例，供时间覆盖检查。
-            /** @brief 初始化独立检查状态。@param limits 正限额。@pre 限额合法。
-             * @note 无返回值。@code Checker v(limits); @endcode */
+            CaseLimits limits_; //!< 资源限制。
+            Diagnostics report_; //!< 结果。
+            std::size_t count_{}; //!< 已访问选择器/对象数。
+            const CaseDefinition* definition_{}; //!< 借用算例，供时间覆盖检查。
+            /*!
+             * @brief 初始化独立检查状态。
+             * @param[in] limits 正限额。
+             * @pre 限额合法。
+             * @note 无返回值。
+             * @code
+             * Checker v(limits);
+             * @endcode
+             */
             explicit Checker(CaseLimits limits) : limits_(limits), report_(limits.maxDiagnostics_) {}
-            /** @brief 追加静态错误。@param code 错误码。@param path 路径。@param message 消息。
-             * @pre 无。@note 无返回值。@code error("INVALID","/","非法"); @endcode */
+            /*!
+             * @brief 追加静态错误。
+             * @param[in] code 错误码。
+             * @param[in] path 路径。
+             * @param[in] message 消息。
+             * @pre 无。
+             * @note 无返回值。
+             * @code
+             * error("INVALID","/","非法");
+             * @endcode
+             */
             void error(std::string code, const std::string& path, std::string message) {
                 report_.add({Severity::Error, std::move(code), path, {}, {}, std::move(message), "按字段约定修正输入"});
             }
-            /** @brief 消耗记录预算。@param path 路径。@param amount 记录数。@pre 无。
-             * @return 是否仍在限额内；失败同时追加诊断。@code if(!record("/")) return; @endcode */
+            /*!
+             * @brief 消耗记录预算。
+             * @param[in] path 路径。
+             * @param[in] amount 记录数。
+             * @pre 无。
+             * @return 是否仍在限额内；失败同时追加诊断。
+             * @code
+             * if(!record("/")) return;
+             * @endcode
+             */
             bool record(const std::string& path, std::size_t amount = 1) {
                 if (amount > limits_.maxValues_ - count_) {
                     error("RESOURCE_LIMIT", path, "算例对象数超过限额");
@@ -44,16 +76,34 @@ namespace emberfield::problem {
                 count_ += amount;
                 return true;
             }
-            /** @brief 检查文本长度。@param value 文本。@param path 路径。@param required 是否非空。
-             * @pre 无。@note 无返回值。@code text(id,"/id",true); @endcode */
+            /*!
+             * @brief 检查文本长度。
+             * @param[in] value 文本。
+             * @param[in] path 路径。
+             * @param[in] required 是否非空。
+             * @pre 无。
+             * @note 无返回值。
+             * @code
+             * text(id,"/id",true);
+             * @endcode
+             */
             void text(const std::string& value, const std::string& path, bool required = false) {
                 if ((required && value.empty()) || value.size() > limits_.maxStringBytes_) {
                     error("INVALID_STRING", path, "字符串为空或超过长度限额");
                 }
             }
-            /** @brief 检查标量范围。@param field 场。@param path 路径。@param range 0有限、1正、2非负。
-             * @param temporal 是否允许瞬态时间表。@pre range为0至2。@note 无返回值。@code scalar(k,"/conductivity",1);
-             * @endcode */
+            /*!
+             * @brief 检查标量范围。
+             * @param[in] field 场。
+             * @param[in] path 路径。
+             * @param[in] range 0有限、1正、2非负。
+             * @param[in] temporal 是否允许瞬态时间表。
+             * @pre range为0至2。
+             * @note 无返回值。
+             * @code
+             * scalar(k,"/conductivity",1);
+             * @endcode
+             */
             void scalar(const ScalarField& field, const std::string& path, int range = 0, bool temporal = false) {
                 try {
                     validateScalarField(field);
@@ -88,9 +138,18 @@ namespace emberfield::problem {
                     check(evaluate(field), path);
                 }
             }
-            /** @brief 检查选择器结构、维数与递归预算。@param r 选择器。@param path 路径。
-             * @param expected 期望维数。@param depth 当前深度。@pre depth从1开始。
-             * @note 无返回值。@code selector(r,"/domain",2); @endcode */
+            /*!
+             * @brief 检查选择器结构、维数与递归预算。
+             * @param[in] r 选择器。
+             * @param[in] path 路径。
+             * @param[in] expected 期望维数。
+             * @param[in] depth 当前深度。
+             * @pre depth从1开始。
+             * @note 无返回值。
+             * @code
+             * selector(r,"/domain",2);
+             * @endcode
+             */
             void selector(const RegionSelector& r, const std::string& path, int expected, std::size_t depth = 1) {
                 if (depth > limits_.maxSelectorDepth_) {
                     error("RESOURCE_LIMIT", path, "选择器过深");
@@ -127,8 +186,17 @@ namespace emberfield::problem {
                     }
                 }
             }
-            /** @brief 检查同类id唯一性。@param value id。@param path 路径。@param ids 当前类别集合。
-             * @pre ids仅包含当前类别。@note 无返回值，更新集合。@code id(value,"/id",ids); @endcode */
+            /*!
+             * @brief 检查同类id唯一性。
+             * @param[in] value id。
+             * @param[in] path 路径。
+             * @param[in] ids 当前类别集合。
+             * @pre ids仅包含当前类别。
+             * @note 无返回值，更新集合。
+             * @code
+             * id(value,"/id",ids);
+             * @endcode
+             */
             void id(const std::string& value, const std::string& path, std::unordered_set<std::string>& ids) {
                 text(value, path, true);
                 if (!ids.insert(value).second) {

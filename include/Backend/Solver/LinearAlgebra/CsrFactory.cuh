@@ -1,22 +1,50 @@
-/** @file CsrFactory.cuh @brief 在接管设备CSR前执行结构验证的Backend工厂。 */
+/**
+ * @file include/Backend/Solver/LinearAlgebra/CsrFactory.cuh
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 在接管设备CSR前执行结构验证的Backend工厂。
+ *
+ * @details 为线性求解准备或复用数据与执行资源。
+ */
 #pragma once
 #include <Core/DataStructure/Storage/CsrMatrix.cuh>
 namespace emberfield {
     namespace detail {
-        /** @brief 校验设备CSR索引。@param rows 行。@param columns 列。@param count 非零数。
-         * @param offsets 偏移。@param indices 列号。@param wide 宽索引。@param device 设备。
-         * @pre 已验证缓冲区形状和归属。@note 无，错误CudaError或invalid_argument。
-         * @code validateDeviceCsr(n,n,nz,rp,ci,false,device); @endcode */
+        /*!
+         * @brief 校验设备CSR索引。
+         * @param[in] rows 行。
+         * @param[in] columns 列。
+         * @param[in] count 非零数。
+         * @param[in] offsets 偏移。
+         * @param[in] indices 列号。
+         * @param[in] wide 宽索引。
+         * @param[in] device 设备。
+         * @pre 已验证缓冲区形状和归属。
+         * @note 无，错误CudaError或invalid_argument。
+         * @code
+         * validateDeviceCsr(n,n,nz,rp,ci,false,device);
+         * @endcode
+         */
         void validateDeviceCsr(std::size_t rows, std::size_t columns, std::size_t count, const void* offsets,
                                const void* indices, bool wide, int device);
     } // namespace detail
-    /** @brief 验证并接管同设备global缓冲区，允许重复、无序和显式零。
-     * @tparam T 存储元素。@tparam I CSR索引。@param rows 行。@param columns 列。
-     * @param offsets 行偏移所有权。@param indices 列号所有权。@param values 数值所有权。
-     * @pre 无并发设备写入；不要求数值有限。@return 拥有CSR，验证失败不移动输入。
-     * @throws std::invalid_argument 形状、设备、策略或索引非法。@throws std::length_error 容量越界。
-     * @throws CudaError 设备分配或执行失败。@code auto a=makeDeviceCsr(n,n,std::move(rp),std::move(ci),std::move(v));
-     * @endcode */
+    /*!
+     * @brief 验证并接管同设备global缓冲区，允许重复、无序和显式零。
+     * @tparam T 存储元素。
+     * @tparam I CSR索引。
+     * @param[in] rows 行。
+     * @param[in] columns 列。
+     * @param[in] offsets 行偏移所有权。
+     * @param[in] indices 列号所有权。
+     * @param[in] values 数值所有权。
+     * @pre 无并发设备写入；不要求数值有限。
+     * @return 拥有CSR，验证失败不移动输入。
+     * @throws std::invalid_argument 形状、设备、策略或索引非法。
+     * @throws std::length_error 容量越界。
+     * @throws CudaError 设备分配或执行失败。
+     * @code
+     * auto a=makeDeviceCsr(n,n,std::move(rp),std::move(ci),std::move(v));
+     * @endcode
+     */
     template <BufferElement T, CsrIndex I>
     CsrMatrix<T, I> makeDeviceCsr(std::size_t rows, std::size_t columns, CudaBuffer<I>&& offsets,
                                   CudaBuffer<I>&& indices, CudaBuffer<T>&& values) {

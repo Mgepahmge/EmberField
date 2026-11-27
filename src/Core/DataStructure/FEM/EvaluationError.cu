@@ -1,5 +1,9 @@
-/** @file EvaluationError.cu
+/**
+ * @file src/Core/DataStructure/FEM/EvaluationError.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 实现独立数值错误的稳定代码转换。
+ *
+ * @details 提供可跨计算层使用的数据表示及资源约定。
  */
 #include <Core/DataStructure/FEM/EvaluationError.cuh>
 namespace emberfield::fem {

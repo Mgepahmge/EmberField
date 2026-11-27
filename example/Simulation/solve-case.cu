@@ -1,6 +1,3 @@
-/** @file solve-case.cu
- * @brief 加载完整JSON与MSH，GPU组装稳态或多步后向Euler系统并调用已有求解器。
- */
 #include <Backend/Case/System.cuh>
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
 #include <Backend/Solver/Iterative/Cg.cuh>
@@ -10,16 +7,15 @@
 #include <limits>
 namespace {
     using namespace emberfield;
-    /** @brief 输出输入诊断。@param d 诊断。@pre 无。@note 无返回值。
-     * @code diagnostics(r.diagnostics()); @endcode */
+
+
     void diagnostics(const problem::Diagnostics& d) {
         for (const auto& e : d.entries()) {
             std::cerr << e.code_ << ": " << e.message_ << '\n';
         }
     }
-    /** @brief 按算例选择方法和恒等预条件子。@param o 已验证配置。
-     * @pre maxIterations可表示为int。@return 独占求解器。
-     * @code auto solver=makeSolver(options); @endcode */
+
+
     std::unique_ptr<Solver<double, assembly::Index>> makeSolver(const problem::LinearOptions& o) {
         if (o.maxIterations_ > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
             throw std::length_error("求解迭代上限超出int");
@@ -38,9 +34,8 @@ namespace {
         return std::make_unique<BiCgStab<double, assembly::Index>>(
             options, std::make_unique<Identity<double, assembly::Index>>());
     }
-    /** @brief 求解并要求真实残差达标。@param s 系统。@param o 配置。
-     * @param physical 可选历史场，只用于previousStep初猜。@pre 尺寸相容。
-     * @return 温度解；失败runtime_error。@code auto x=solve(s,o,previous); @endcode */
+
+
     Vector<double> solve(const systems::LinearSystem& s, const problem::LinearOptions& o,
                          const Vector<double>* physical) {
         auto solver = makeSolver(o);
@@ -63,9 +58,8 @@ namespace {
         return x;
     }
 } // namespace
-/** @brief 运行完整算例到A,b及温度解。@param argc 参数数。@param argv 配置路径。
- * @pre 有可用GPU。@return 0成功，1异常，2输入失败。
- * @code ./solve-case example/cases/transient.json @endcode */
+
+
 int main(int argc, char** argv) {
     using namespace emberfield;
     if (argc != 2) {

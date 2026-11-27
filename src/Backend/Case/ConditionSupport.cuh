@@ -1,5 +1,9 @@
-/** @file ConditionSupport.cuh
+/**
+ * @file src/Backend/Case/ConditionSupport.cuh
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 提供条件与联合准备共用的身份、预算及诊断工具，不包含物理积分。
+ *
+ * @details 用于内存算例流程，与文件解析及结果发布解耦。
  */
 #pragma once
 #include <Backend/Case/Conditions.cuh>
@@ -8,15 +12,34 @@
 #include <cmath>
 #include <limits>
 namespace emberfield::problem::detail {
-    /** @brief 添加准备错误。@param d 诊断。@param code 稳定码。@param message 中文说明。
-     * @param id 配置id。@param tag 可选网格tag。@pre 无。@note 追加无返回，系统异常传播。
-     * @code issue(d,"CONTEXT","空间错配"); @endcode */
+    /*!
+     * @brief 添加准备错误。
+     * @param[in] d 诊断。
+     * @param[in] code 稳定码。
+     * @param[in] message 中文说明。
+     * @param[in] id 配置id。
+     * @param[in] tag 可选网格tag。
+     * @pre 无。
+     * @note 追加无返回，系统异常传播。
+     * @code
+     * issue(d,"CONTEXT","空间错配");
+     * @endcode
+     */
     inline void issue(Diagnostics& d, std::string code, std::string message, std::string id = {},
                       std::optional<std::uint64_t> tag = {}) {
         d.add({Severity::Error, std::move(code), "/preparation", std::move(id), tag, std::move(message)});
     }
-    /** @brief 校验bound与space的精确关联。@param b 绑定。@param s 空间。@param d 追加诊断。
-     * @pre 输入引用有效。@return 是否通过本次核对。@code if(!context(b,s,d)) return; @endcode */
+    /*!
+     * @brief 校验bound与space的精确关联。
+     * @param[in] b 绑定。
+     * @param[in] s 空间。
+     * @param[in] d 追加诊断。
+     * @pre 输入引用有效。
+     * @return 是否通过本次核对。
+     * @code
+     * if(!context(b,s,d)) return;
+     * @endcode
+     */
     inline bool context(const BoundCase& b, const fem::FiniteElementSpace& s, Diagnostics& d) {
         const auto& data = b.data();
         const auto& def = data.definition_;
@@ -48,8 +71,18 @@ namespace emberfield::problem::detail {
         }
         return true;
     }
-    /** @brief 消费受限计数。@param used 已消费。@param count 增量。@param limit 上限。@param d 诊断。
-     * @pre used<=limit。@return 是否可增加；失败不改used。@code if(!consume(n,count,limit,d)) return; @endcode */
+    /*!
+     * @brief 消费受限计数。
+     * @param[in] used 已消费。
+     * @param[in] count 增量。
+     * @param[in] limit 上限。
+     * @param[in] d 诊断。
+     * @pre used<=limit。
+     * @return 是否可增加；失败不改used。
+     * @code
+     * if(!consume(n,count,limit,d)) return;
+     * @endcode
+     */
     inline bool consume(std::size_t& used, std::size_t count, std::size_t limit, Diagnostics& d) {
         if (count > limit - used) {
             issue(d, "PREPARATION_LIMIT", "条件展开访问数超过限额");
@@ -58,14 +91,29 @@ namespace emberfield::problem::detail {
         used += count;
         return true;
     }
-    /** @brief 获得DOF原始tag。@param s 空间。@param dof 全局DOF。@pre dof有效。
-     * @return 节点tag或空。@code auto tag=dofTag(s,i); @endcode */
+    /*!
+     * @brief 获得DOF原始tag。
+     * @param[in] s 空间。
+     * @param[in] dof 全局DOF。
+     * @pre dof有效。
+     * @return 节点tag或空。
+     * @code
+     * auto tag=dofTag(s,i);
+     * @endcode
+     */
     inline std::optional<std::uint64_t> dofTag(const fem::FiniteElementSpace& s, fem::DofIndex dof) {
         const auto node = s.dofInfo(dof).node_;
         return node ? std::optional<std::uint64_t>{s.mesh().data().nodes_.at(*node).tag_} : std::nullopt;
     }
-    /** @brief 读取有限非负温度并规范化零。@param field 场。@pre 已经静态校验。
-     * @return 温度；若内部不变量被破坏则logic_error。@code auto t=temperature(field); @endcode */
+    /*!
+     * @brief 读取有限非负温度并规范化零。
+     * @param[in] field 场。
+     * @pre 已经静态校验。
+     * @return 温度；若内部不变量被破坏则logic_error。
+     * @code
+     * auto t=temperature(field);
+     * @endcode
+     */
     inline double temperature(const ScalarField& field) {
         const double t = evaluate(field);
         if (!std::isfinite(t) || t < 0) {

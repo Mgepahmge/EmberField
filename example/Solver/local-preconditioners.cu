@@ -1,4 +1,4 @@
-/** @file local-preconditioners.cu @brief 在相同已知解系统上比较固定局部预条件动作。 */
+
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
 #include <Backend/Solver/Iterative/Cg.cuh>
 #include <Backend/Solver/Preconditioner/BlockRelaxation.cuh>
@@ -12,13 +12,13 @@
 namespace {
     using namespace emberfield;
     using Clock = std::chrono::steady_clock;
-    /** @brief 测量同步操作墙钟毫秒。@param start 起点。@pre 单调时钟。@return 毫秒。
-     * @code auto t=milliseconds(start); @endcode */
+
+
     double milliseconds(Clock::time_point start) {
         return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
     }
-    /** @brief 选择独立预条件对象。@param kind 名字。@param block 固定块行数。@pre 名字合法。
-     * @return 独占对象。@code auto p=make("ssor",32); @endcode */
+
+
     std::unique_ptr<Preconditioner<double>> make(const std::string& kind, std::size_t block) {
         if (kind == "identity") {
             return std::make_unique<Identity<double>>();
@@ -38,11 +38,8 @@ namespace {
         return std::make_unique<BlockRelaxation<double>>(o);
     }
 } // namespace
-/** @brief 运行一次预热和多次正式测量，输出逐次CSV，不预先承诺任何动作更快。
- * @param argc 参数数量。@param argv 边长、重复数、块大小、水平耦合权重。
- * @pre CUDA可用；边长2..1024，重复数1..100，块大小1..128，正有限权重。
- * @return 全部真实残差与解误差达标为零；错误为一。
- * @code ./local-preconditioners 128 5 32 1 @endcode */
+
+
 int main(int argc, char** argv) {
     try {
         const int side = argc > 1 ? std::stoi(argv[1]) : 128, repeats = argc > 2 ? std::stoi(argv[2]) : 5;

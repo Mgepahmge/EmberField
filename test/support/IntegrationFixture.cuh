@@ -1,12 +1,9 @@
-/** @file IntegrationFixture.cuh
- * @brief 创建有实际几何的单纯形空间供几何、热积分及GPU对照测试复用。
- */
 #pragma once
 #include <Backend/FEM/Element/Integration.cuh>
 
 namespace integrationfixture {
-    /** @brief 创建单个标准单纯形数据。@param d 维数2或3。@pre 合法维数。
-     * @return 拥有数据。@code auto m=data(2); @endcode */
+
+
     inline emberfield::mesh::MeshData data(unsigned d = 2) {
         using namespace emberfield::mesh;
         MeshData m;
@@ -25,8 +22,8 @@ namespace integrationfixture {
         m.elements_.push_back(block);
         return m;
     }
-    /** @brief 由所有体单元建立空间。@param m 网格数据。@pre 仅支持单纯形体块。
-     * @return 不可变空间；无效夹具抛logic_error。@code auto s=space(data()); @endcode */
+
+
     inline std::shared_ptr<const emberfield::fem::FiniteElementSpace> space(emberfield::mesh::MeshData m = data()) {
         using namespace emberfield;
         std::vector<mesh::CellRef> cells;
@@ -43,8 +40,8 @@ namespace integrationfixture {
         }
         return r.space_;
     }
-    /** @brief 创建完整几何。@param m 数据。@param o 策略。@pre 维数与策略匹配。
-     * @return 已准备几何。@code auto g=geometry(data()); @endcode */
+
+
     inline std::shared_ptr<const emberfield::fem::PreparedGeometry> geometry(emberfield::mesh::MeshData m = data(),
                                                                              emberfield::fem::GeometryOptions o = {}) {
         return emberfield::fem::buildPreparedGeometry(space(std::move(m)), o);

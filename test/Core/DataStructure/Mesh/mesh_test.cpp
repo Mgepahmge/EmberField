@@ -1,14 +1,11 @@
-/** @file mesh_test.cpp
- * @brief 验证网格构造、独立拓扑表达和不变量，不依赖文件IO或GPU。
- */
 #include <Core/DataStructure/Mesh/Mesh.cuh>
 #include <gtest/gtest.h>
 #include <limits>
 #include <stdexcept>
 namespace {
     using namespace emberfield::mesh;
-    /** @brief 构造无分类的多边形网格。@pre 无。@return 测试数据。
-     * @code auto d=polygon(); @endcode */
+
+
     MeshData polygon() {
         MeshData d;
         d.nodes_ = {{90, {0, 0, 0}, {}, {}},

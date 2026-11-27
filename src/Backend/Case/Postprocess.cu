@@ -1,5 +1,9 @@
-/** @file Postprocess.cu
+/**
+ * @file src/Backend/Case/Postprocess.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 复用有限元几何建立身份映射、AABB定位以及GPU物理场和离散热量诊断。
+ *
+ * @details 用于内存算例流程，与文件解析及结果发布解耦。
  */
 #include <Backend/Case/Postprocess.cuh>
 #include <Backend/Case/Region.cuh>
@@ -16,16 +20,33 @@
 namespace emberfield::problem {
     namespace {
         using Point = std::array<double, 3>;
-        /** @brief 受检预算乘法。@param a 数量。@param b 大小。@pre 无。@return 字节；超限length_error。@code auto
-         * n=bytes(c,64); @endcode */
+        /*!
+         * @brief 受检预算乘法。
+         * @param[in] a 数量。
+         * @param[in] b 大小。
+         * @pre 无。
+         * @return 字节；超限length_error。
+         * @code
+         * auto
+         * n=bytes(c,64);
+         * @endcode
+         */
         std::size_t bytes(std::size_t a, std::size_t b) {
             if (b && a > SIZE_MAX / b) {
                 throw std::length_error("后处理预算溢出");
             }
             return a * b;
         }
-        /** @brief 三维平方距离。@param a 点。@param b 点。@pre 有限。@return 平方距离。@code auto d=distance(a,b);
-         * @endcode */
+        /*!
+         * @brief 三维平方距离。
+         * @param[in] a 点。
+         * @param[in] b 点。
+         * @pre 有限。
+         * @return 平方距离。
+         * @code
+         * auto d=distance(a,b);
+         * @endcode
+         */
         double distance(const Point& a, const Point& b) {
             double s = 0;
             for (int k = 0; k < 3; ++k) {
@@ -33,9 +54,16 @@ namespace emberfield::problem {
             }
             return s;
         }
-        /** @brief 单纯形闭包最近点：枚举非空面，在面仿射空间投影并检查重心系数。
-         * @param vertices 有序顶点。@param p 查询。@pre 非退化三角形或四面体。
-         * @return 非负重心权重；枚举最多15个面。@code auto w=closest(v,p); @endcode */
+        /*!
+         * @brief 单纯形闭包最近点：枚举非空面，在面仿射空间投影并检查重心系数。
+         * @param[in] vertices 有序顶点。
+         * @param[in] p 查询。
+         * @pre 非退化三角形或四面体。
+         * @return 非负重心权重；枚举最多15个面。
+         * @code
+         * auto w=closest(v,p);
+         * @endcode
+         */
         std::array<double, 4> closest(std::span<const Point> vertices, const Point& p) {
             std::array<double, 4> best{};
             double bestDistance = INFINITY;
@@ -120,31 +148,57 @@ namespace emberfield::problem {
             }
             return best;
         }
-        /** @brief AABB节点；内部组件不公开为通用模块。@code Box b; @endcode */
+        /**
+         * @brief AABB节点；内部组件不公开为通用模块。
+         * @code
+         * Box b;
+         * @endcode
+         */
         struct Box {
-            Point low_{}, high_{};
-            std::size_t first_{}, end_{}, left_{SIZE_MAX}, right_{SIZE_MAX};
+            Point low_{}, //!< 空间包围盒的低端点。
+                high_{}; //!< 空间包围盒的高端点。
+            std::size_t first_{}, //!< 节点覆盖区间的起始位置。
+                end_{}, //!< 节点覆盖区间的结束位置。
+                left_{SIZE_MAX}, //!< 左子节点编号，空时为 SIZE_MAX。
+                right_{SIZE_MAX}; //!< 右子节点编号，空时为 SIZE_MAX。
         }; // ///< 包围盒、行段和子节点。
-        /** @brief 已定位的监测，不在每步搜索。@code Resolved r; @endcode */
+        /**
+         * @brief 已定位的监测，不在每步搜索。
+         * @code
+         * Resolved r;
+         * @endcode
+         */
         struct Resolved {
-            std::vector<std::size_t> rows_; ///< 区域活动行。
-            std::vector<std::uint64_t> dofs_; ///< 插值DOF。
-            std::vector<double> weights_; ///< 插值权重。
-            MonitorLocation location_; ///< 类型化有效定位，不含文件格式。
+            std::vector<std::size_t> rows_; //!< 区域活动行。
+            std::vector<std::uint64_t> dofs_; //!< 插值DOF。
+            std::vector<double> weights_; //!< 插值权重。
+            MonitorLocation location_; //!< 类型化有效定位，不含文件格式。
         };
     } // namespace
+    /**
+     * @struct ThermalPostprocessPlan::Impl
+     * @brief 保存同源后处理网格、采样定位与设备工作区。
+     */
     struct ThermalPostprocessPlan::Impl {
-        std::shared_ptr<const PreparedThermalCase> prepared_; ///< 同源准备。
-        std::shared_ptr<const field::VisualizationGrid> grid_; ///< 静态可视化网格。
-        std::vector<thermal::P1CellSample> cells_; ///< 单元GPU批上传源。
-        std::unique_ptr<thermal::detail::P1PostprocessWorkspace> cellWorkspace_; ///< 借用cells_的有界设备链。
-        std::optional<AssembledThermalModel> spatialOwner_; ///< 保留不可变S身份，防止地址复用。
-        std::optional<AssembledThermalModel> capacityOwner_; ///< 保留固定M身份。
-        std::unique_ptr<linalg::IterationContext<double, assembly::Index>> spatialOperation_,
-            capacityOperation_; ///< 缓存热平衡乘法资源。
-        /** @brief 对不可变模型矩阵复用执行计划。@param model 同源模型。@param x 向量。
-         * @param capacity 是否使用M。@pre 模型来自封闭组装链。@return 新独立设备结果。
-         * @code auto value=s.product(model,t,true); @endcode */
+        std::shared_ptr<const PreparedThermalCase> prepared_; //!< 同源准备。
+        std::shared_ptr<const field::VisualizationGrid> grid_; //!< 静态可视化网格。
+        std::vector<thermal::P1CellSample> cells_; //!< 单元GPU批上传源。
+        std::unique_ptr<thermal::detail::P1PostprocessWorkspace> cellWorkspace_; //!< 借用cells_的有界设备链。
+        std::optional<AssembledThermalModel> spatialOwner_; //!< 保留不可变S身份，防止地址复用。
+        std::optional<AssembledThermalModel> capacityOwner_; //!< 保留固定M身份。
+        std::unique_ptr<linalg::IterationContext<double, assembly::Index>> spatialOperation_, //!< 空间矩阵乘法计划。
+            capacityOperation_; //!< 热容矩阵乘法计划。
+        /*!
+         * @brief 对不可变模型矩阵复用执行计划。
+         * @param[in] model 同源模型。
+         * @param[in] x 向量。
+         * @param[in] capacity 是否使用M。
+         * @pre 模型来自封闭组装链。
+         * @return 新独立设备结果。
+         * @code
+         * auto value=s.product(model,t,true);
+         * @endcode
+         */
         Vector<double> product(const AssembledThermalModel& model, const Vector<double>& x, bool capacity) {
             auto& owner = capacity ? capacityOwner_ : spatialOwner_;
             auto& operation = capacity ? capacityOperation_ : spatialOperation_;
@@ -161,17 +215,24 @@ namespace emberfield::problem {
             operation->multiply(x, result);
             return result;
         }
-        std::vector<thermal::BoundaryPowerSample> boundary_; ///< 已积分自然功率项。
-        std::vector<thermal::BoundaryPowerSample> boundaryUnits_; ///< 单位h迹积分，通量使用面积。
-        std::vector<double> boundaryAreas_; ///< 自然侧面积乘二维厚度。
-        std::vector<std::size_t> boundaryDefinitions_; ///< 功率项定义行。
-        std::vector<Resolved> monitors_; ///< 静态定位。
-        std::vector<std::size_t> order_; ///< AABB叶子行顺序。
-        std::vector<Box> boxes_; ///< AABB树。
-        double sourcePower_{}; ///< 体源积分总功率。
-        bool requiresTime_{}; ///< 物理定义含时间表，禁止省略快照。
-        /** @brief 校验快照并借用对应约束。@param state 当前参数或空。@pre 同源。
-         * @return g数组。@code auto& g=s.constraints(state); @endcode */
+        std::vector<thermal::BoundaryPowerSample> boundary_; //!< 已积分自然功率项。
+        std::vector<thermal::BoundaryPowerSample> boundaryUnits_; //!< 单位h迹积分，通量使用面积。
+        std::vector<double> boundaryAreas_; //!< 自然侧面积乘二维厚度。
+        std::vector<std::size_t> boundaryDefinitions_; //!< 功率项定义行。
+        std::vector<Resolved> monitors_; //!< 静态定位。
+        std::vector<std::size_t> order_; //!< AABB叶子行顺序。
+        std::vector<Box> boxes_; //!< AABB树。
+        double sourcePower_{}; //!< 体源积分总功率。
+        bool requiresTime_{}; //!< 物理定义含时间表，禁止省略快照。
+        /*!
+         * @brief 校验快照并借用对应约束。
+         * @param[in] state 当前参数或空。
+         * @pre 同源。
+         * @return g数组。
+         * @code
+         * auto& g=s.constraints(state);
+         * @endcode
+         */
         const std::vector<double>& constraints(const EvaluatedThermalState* state) const {
             if (state) {
                 if (!state->plan() || state->plan()->assemblyPlan()->prepared() != prepared_) {
@@ -184,8 +245,17 @@ namespace emberfield::problem {
             }
             return prepared_->conditions()->constraints().temperatures();
         }
-        /** @brief 建立平衡AABB树。@param first 起始叶。@param end 结束叶。@pre 非空段。@return 树节点。@code auto
-         * root=tree(0,n); @endcode */
+        /*!
+         * @brief 建立平衡AABB树。
+         * @param[in] first 起始叶。
+         * @param[in] end 结束叶。
+         * @pre 非空段。
+         * @return 树节点。
+         * @code
+         * auto
+         * root=tree(0,n);
+         * @endcode
+         */
         std::size_t tree(std::size_t first, std::size_t end) {
             Box b;
             b.first_ = first;
@@ -230,9 +300,19 @@ namespace emberfield::problem {
             }
             return index;
         }
-        /** @brief 查询容差内单元，按最小行选择，防止材料界面歧义。@param index 子树。@param p 点。
-         * @param tolerance 米制容差。@param row 最佳行。@param weights 重心系数。@pre 已建树。
-         * @note 无返回值。@code locate(0,p,tol,row,w); @endcode */
+        /*!
+         * @brief 查询容差内单元，按最小行选择，防止材料界面歧义。
+         * @param[in] index 子树。
+         * @param[in] p 点。
+         * @param[in] tolerance 米制容差。
+         * @param[in] row 最佳行。
+         * @param[in] weights 重心系数。
+         * @pre 已建树。
+         * @note 无返回值。
+         * @code
+         * locate(0,p,tol,row,w);
+         * @endcode
+         */
         void locate(std::size_t index, const Point& p, double tolerance, std::size_t& row,
                     std::array<double, 4>& weights) const {
             const auto& b = boxes_[index];

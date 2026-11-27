@@ -1,5 +1,9 @@
-/** @file Diagnostics.cu
+/**
+ * @file src/Core/DataStructure/Case/Diagnostics.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 实现限长诊断与不丢失错误状态的合并。
+ *
+ * @details 提供可跨计算层使用的数据表示及资源约定。
  */
 #include <Core/DataStructure/Case/Diagnostics.cuh>
 #include <stdexcept>

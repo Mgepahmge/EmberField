@@ -1,4 +1,16 @@
-/** @file Iteration.cu @brief 借用BLAS/SpMV资源的向量、归约及Jacobi原语。 */
+/**
+ * @file src/Core/Operators/Vector/Iteration.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 借用BLAS/SpMV资源的向量、归约及Jacobi原语。
+ *
+ * @details 将计算请求转成设备操作，借用调用方提供的执行资源。
+ */
+
+/**
+ * @namespace emberfield::operators
+ * @brief 封装 CUDA 数学库调用及自写设备函数的启动。
+ */
+
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <Core/Kernel/Vector/Jacobi.cuh>
 #include <Core/Operators/Sparse/Spmv.cuh>

@@ -1,5 +1,9 @@
-/** @file Case.cu
+/**
+ * @file src/Frontend/IO/Case/Case.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 适配picojson的限额/重复键校验回调，执行类型化协议转换。
+ *
+ * @details 在文件协议和内存数据表示之间转换。
  */
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <Frontend/IO/Case/Case.cuh>
@@ -21,16 +25,27 @@ namespace emberfield::io {
     namespace {
         using namespace problem;
         using Json = picojson::value;
-        /** @brief 内部输入失败，仅在IO边界转为诊断。
-         * @code throw InputFailure{"INVALID_VALUE","/time","时间非法",0}; @endcode */
+        /**
+         * @brief 内部输入失败，仅在IO边界转为诊断。
+         * @code
+         * throw InputFailure{"INVALID_VALUE","/time","时间非法",0};
+         * @endcode
+         */
         struct InputFailure {
-            std::string code_; ///< 稳定错误码。
-            std::string path_; ///< JSON Pointer。
-            std::string message_; ///< 中文解释。
-            std::optional<std::size_t> offset_; ///< 可选原始字节偏移。
+            std::string code_; //!< 稳定错误码。
+            std::string path_; //!< JSON Pointer。
+            std::string message_; //!< 中文解释。
+            std::optional<std::size_t> offset_; //!< 可选原始字节偏移。
         };
-        /** @brief 转义JSON Pointer成员。@param key 原始键。@pre 无。
-         * @return 规范化路径片段。@code auto k=escapeKey("a/b"); @endcode */
+        /*!
+         * @brief 转义JSON Pointer成员。
+         * @param[in] key 原始键。
+         * @pre 无。
+         * @return 规范化路径片段。
+         * @code
+         * auto k=escapeKey("a/b");
+         * @endcode
+         */
         std::string escapeKey(const std::string& key) {
             std::string result;
             for (char ch : key) {
@@ -46,8 +61,17 @@ namespace emberfield::io {
             }
             return result;
         }
-        /** @brief 根据原文字节偏移确定来源位置。@param text 原文。@param offset 偏移。
-         * @param source 来源名。@pre 无。@return 一基行列。@code auto p=location(text,0,"case.json"); @endcode */
+        /*!
+         * @brief 根据原文字节偏移确定来源位置。
+         * @param[in] text 原文。
+         * @param[in] offset 偏移。
+         * @param[in] source 来源名。
+         * @pre 无。
+         * @return 一基行列。
+         * @code
+         * auto p=location(text,0,"case.json");
+         * @endcode
+         */
         SourceLocation location(const std::string& text, std::size_t offset, const std::string& source) {
             SourceLocation result{source, 1, 1};
             for (std::size_t i = 0; i < std::min(offset, text.size()); ++i) {
@@ -61,9 +85,15 @@ namespace emberfield::io {
             }
             return result;
         }
-        /** @brief 检查UTF-8、严格数字词法与整数范围，解析语法仍交给picojson。
-         * @param text 原文。@pre 经过字节限额检查。
-         * @note 无返回值；失败抛InputFailure。@code lexicalCheck(text); @endcode */
+        /*!
+         * @brief 检查UTF-8、严格数字词法与整数范围，解析语法仍交给picojson。
+         * @param[in] text 原文。
+         * @pre 经过字节限额检查。
+         * @note 无返回值；失败抛InputFailure。
+         * @code
+         * lexicalCheck(text);
+         * @endcode
+         */
         void lexicalCheck(const std::string& text) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::lexicalCheck", emberfield::NvtxColor::Orange);
             // picojson保留int64但会将溢出整数退化为double，预检阻止这种有损转换。
@@ -169,18 +199,31 @@ namespace emberfield::io {
                 --i;
             }
         }
-        /** @brief picojson递归解析的共享预算与来源表。
-         * @code ParseState state{limits,text,source,locations}; @endcode */
+        /**
+         * @brief picojson递归解析的共享预算与来源表。
+         * @code
+         * ParseState state{limits,text,source,locations};
+         * @endcode
+         */
         struct ParseState {
-            CaseLimits limits_; ///< 调用者限额。
-            const std::string& text_; ///< 原文借用。
-            const std::string& source_; ///< 来源借用。
-            std::map<std::string, SourceLocation>& locations_; ///< 输出位置表。
-            std::size_t values_{}; ///< 累计JSON值。
-            std::vector<std::size_t> lineStarts_{0}; ///< 一次扫描建立的行起点，避免每个值重复扫描全文。
-            /** @brief 借用输入并建立行索引。@param limits 限额。@param text 原文。
-             * @param source 来源。@param locations 位置输出。@pre 借用对象存活。
-             * @note 无返回值。@code ParseState state(limits,text,source,locations); @endcode */
+            CaseLimits limits_; //!< 调用者限额。
+            const std::string& text_; //!< 原文借用。
+            const std::string& source_; //!< 来源借用。
+            std::map<std::string, SourceLocation>& locations_; //!< 输出位置表。
+            std::size_t values_{}; //!< 累计JSON值。
+            std::vector<std::size_t> lineStarts_{0}; //!< 一次扫描建立的行起点，避免每个值重复扫描全文。
+            /*!
+             * @brief 借用输入并建立行索引。
+             * @param[in] limits 限额。
+             * @param[in] text 原文。
+             * @param[in] source 来源。
+             * @param[in] locations 位置输出。
+             * @pre 借用对象存活。
+             * @note 无返回值。
+             * @code
+             * ParseState state(limits,text,source,locations);
+             * @endcode
+             */
             ParseState(CaseLimits limits, const std::string& text, const std::string& source,
                        std::map<std::string, SourceLocation>& locations) :
                 limits_(limits), text_(text), source_(source), locations_(locations) {
@@ -190,9 +233,17 @@ namespace emberfield::io {
                     }
                 }
             }
-            /** @brief 记录节点并检查预算。@param path 路径。@param depth 深度。
-             * @param offset 原文偏移。@pre 无。@note 无返回值，超限抛InputFailure。
-             * @code state.enter("",1,0); @endcode */
+            /*!
+             * @brief 记录节点并检查预算。
+             * @param[in] path 路径。
+             * @param[in] depth 深度。
+             * @param[in] offset 原文偏移。
+             * @pre 无。
+             * @note 无返回值，超限抛InputFailure。
+             * @code
+             * state.enter("",1,0);
+             * @endcode
+             */
             void enter(const std::string& path, std::size_t depth, std::size_t offset) {
                 if (depth > limits_.maxNesting_ || values_++ >= limits_.maxValues_) {
                     throw InputFailure{"RESOURCE_LIMIT", path, "JSON嵌套或值数量超过限额", offset};
@@ -207,27 +258,54 @@ namespace emberfield::io {
                 locations_.emplace(path, SourceLocation{source_, line, offset - lineStarts_[line - 1] + 1});
             }
         };
-        /** @brief 复用picojson解析引擎的受限回调；拒绝对象重复键。
+        /**
+         * @brief 复用picojson解析引擎的受限回调；拒绝对象重复键。
          * @details 只适配库提供的解析上下文，不实现另一套JSON语法。
-         * @code StrictContext context(value,state,"",1); @endcode */
+         * @code
+         * StrictContext context(value,state,"",1);
+         * @endcode
+         */
         class StrictContext : public picojson::default_parse_context {
         public:
-            /** @brief 借用解析输出与共享预算。@param output 输出。@param state 共享状态。
-             * @param path 路径。@param depth 深度。@pre 借用对象存活。@note 无返回值。
-             * @code StrictContext ctx(value,state,"",1); @endcode */
+            /*!
+             * @brief 借用解析输出与共享预算。
+             * @param[out] output 输出。
+             * @param[in] state 共享状态。
+             * @param[in] path 路径。
+             * @param[in] depth 深度。
+             * @pre 借用对象存活。
+             * @note 无返回值。
+             * @code
+             * StrictContext ctx(value,state,"",1);
+             * @endcode
+             */
             StrictContext(Json& output, ParseState& state, std::string path, std::size_t depth) :
                 picojson::default_parse_context(&output), state_(state), path_(std::move(path)), depth_(depth) {}
-            /** @brief 拒绝溢出的浮点输入。@param value 已解析数值。@pre 无。
-             * @return 成功标志；非有限数抛InputFailure。@code ctx.set_number(1.0); @endcode */
+            /*!
+             * @brief 拒绝溢出的浮点输入。
+             * @param[in] value 已解析数值。
+             * @pre 无。
+             * @return 成功标志；非有限数抛InputFailure。
+             * @code
+             * ctx.set_number(1.0);
+             * @endcode
+             */
             bool set_number(double value) {
                 if (!std::isfinite(value)) {
                     throw InputFailure{"INVALID_VALUE", path_, "JSON数值溢出", {}};
                 }
                 return picojson::default_parse_context::set_number(value);
             }
-            /** @brief 复用库的字符串/Unicode解析并限制长度。
-             * @tparam Iter 输入迭代器。@param input 借用输入。@pre 满足input_iterator。
-             * @return 库语法结果；超限抛InputFailure。@code ctx.parse_string(input); @endcode */
+            /*!
+             * @brief 复用库的字符串/Unicode解析并限制长度。
+             * @tparam Iter 输入迭代器。
+             * @param[in] input 借用输入。
+             * @pre 满足input_iterator。
+             * @return 库语法结果；超限抛InputFailure。
+             * @code
+             * ctx.parse_string(input);
+             * @endcode
+             */
             template <class Iter>
                 requires std::input_iterator<Iter>
             bool parse_string(picojson::input<Iter>& input) {
@@ -237,9 +315,17 @@ namespace emberfield::io {
                 }
                 return ok;
             }
-            /** @brief 递归解析数组元素并共享预算。@tparam Iter 输入迭代器。
-             * @param input 输入。@param index 元素序号。@pre 当前输出为数组且Iter满足input_iterator。
-             * @return 解析成功标志。@code ctx.parse_array_item(input,0); @endcode */
+            /*!
+             * @brief 递归解析数组元素并共享预算。
+             * @tparam Iter 输入迭代器。
+             * @param[in] input 输入。
+             * @param[in] index 元素序号。
+             * @pre 当前输出为数组且Iter满足input_iterator。
+             * @return 解析成功标志。
+             * @code
+             * ctx.parse_array_item(input,0);
+             * @endcode
+             */
             template <class Iter>
                 requires std::input_iterator<Iter>
             bool parse_array_item(picojson::input<Iter>& input, std::size_t index) {
@@ -250,9 +336,17 @@ namespace emberfield::io {
                 StrictContext context(values.back(), state_, child, depth_ + 1);
                 return picojson::_parse(context, input);
             }
-            /** @brief 解析对象成员并拒绝重复键。@tparam Iter 输入迭代器。
-             * @param input 输入。@param key 已解码键。@pre 当前输出为对象且Iter满足input_iterator。
-             * @return 解析成功标志；重复键或超限抛InputFailure。@code ctx.parse_object_item(input,"name"); @endcode */
+            /*!
+             * @brief 解析对象成员并拒绝重复键。
+             * @tparam Iter 输入迭代器。
+             * @param[in] input 输入。
+             * @param[in] key 已解码键。
+             * @pre 当前输出为对象且Iter满足input_iterator。
+             * @return 解析成功标志；重复键或超限抛InputFailure。
+             * @code
+             * ctx.parse_object_item(input,"name");
+             * @endcode
+             */
             template <class Iter>
                 requires std::input_iterator<Iter>
             bool parse_object_item(picojson::input<Iter>& input, const std::string& key) {
@@ -271,9 +365,16 @@ namespace emberfield::io {
             }
 
         private:
-            /** @brief 在不改变逻辑流位置的情况下找到值的首字节。
-             * @tparam Iter 输入迭代器。@param input picojson输入。@pre input_iterator且由当前上下文独占借用。
-             * @return 原文字节偏移；兼容库内部预读。@code auto offset=valueOffset(input); @endcode */
+            /*!
+             * @brief 在不改变逻辑流位置的情况下找到值的首字节。
+             * @tparam Iter 输入迭代器。
+             * @param[in] input picojson输入。
+             * @pre input_iterator且由当前上下文独占借用。
+             * @return 原文字节偏移；兼容库内部预读。
+             * @code
+             * auto offset=valueOffset(input);
+             * @endcode
+             */
             template <class Iter>
                 requires std::input_iterator<Iter>
             std::size_t valueOffset(picojson::input<Iter>& input) {
@@ -283,21 +384,40 @@ namespace emberfield::io {
                 input.ungetc();
                 return offset;
             }
-            ParseState& state_; ///< 共享限额和位置。
-            std::string path_; ///< 当前逻辑位置。
-            std::size_t depth_; ///< 当前嵌套深度。
+            ParseState& state_; //!< 共享限额和位置。
+            std::string path_; //!< 当前逻辑位置。
+            std::size_t depth_; //!< 当前嵌套深度。
         };
-        /** @brief 类型化转换器，所有对象严格限定字段。
-         * @code Decoder decoder; auto definition=decoder.decode(root); @endcode */
+        /**
+         * @brief 类型化转换器，所有对象严格限定字段。
+         * @code
+         * Decoder decoder; auto definition=decoder.decode(root);
+         * @endcode
+         */
         class Decoder {
         public:
-            /** @brief 解析协议根对象。@param root 已解析JSON。@pre 无。
-             * @return 类型化定义；失败抛InputFailure。@code auto c=decode(root); @endcode */
+            /*!
+             * @brief 解析协议根对象。
+             * @param[in] root 已解析JSON。
+             * @pre 无。
+             * @return 类型化定义；失败抛InputFailure。
+             * @code
+             * auto c=decode(root);
+             * @endcode
+             */
             CaseDocument decode(const Json& root);
 
-            /** @brief 解码版本化的分阶段资源策略。@param root 严格解析的JSON。
-             * @pre 无。@return 完整候选策略；未知键、非法类型和非正数抛InputFailure。
-             * @code auto limits=decoder.resourceLimits(root); @endcode */
+            /*!
+             * @brief 解码版本化的分阶段资源策略。
+
+             * @param[in] root 严格解析的JSON。
+             * @pre 无。
+
+             * @return 完整候选策略；未知键、非法类型和非正数抛InputFailure。
+             * @code
+             * auto limits=decoder.resourceLimits(root);
+             * @endcode
+             */
             ResourceLimits resourceLimits(const Json& root) {
                 EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::Decoder::resourceLimits", emberfield::NvtxColor::Orange);
                 object(root, "",
@@ -351,9 +471,17 @@ namespace emberfield::io {
             }
 
         private:
-            /** @brief 将已知计数字段写入候选原生策略。@param root 根对象。@param name 分组名。
-             * @param fields 协议名字与存活目标地址。@pre root为对象且目标非空。
-             * @note 无返回值；未知键和非法预算抛InputFailure。@code budgetGroup(root,"mesh",fields); @endcode */
+            /*!
+             * @brief 将已知计数字段写入候选原生策略。
+             * @param[in] root 根对象。
+             * @param[in] name 分组名。
+             * @param[in] fields 协议名字与存活目标地址。
+             * @pre root为对象且目标非空。
+             * @note 无返回值；未知键和非法预算抛InputFailure。
+             * @code
+             * budgetGroup(root,"mesh",fields);
+             * @endcode
+             */
             void budgetGroup(const Json& root, const std::string& name,
                              std::initializer_list<std::pair<std::string_view, std::size_t*>> fields) {
                 if (!has(root, name)) {
@@ -375,10 +503,18 @@ namespace emberfield::io {
                     *field->second = positive(entry, path + "/" + key);
                 }
             }
-            /** @brief 保留输出预算的缺省状态。@tparam T 无符号整型。
-             * @param value 输出对象。@param key 字段名。@param target 覆盖目标。
-             * @pre value为对象。@note 无返回值；非法值抛InputFailure。
-             * @code optionalBudget(value,"maxFrames",result.maxFrames_); @endcode */
+            /*!
+             * @brief 保留输出预算的缺省状态。
+             * @tparam T 无符号整型。
+             * @param[out] value 输出对象。
+             * @param[in] key 字段名。
+             * @param[in] target 覆盖目标。
+             * @pre value为对象。
+             * @note 无返回值；非法值抛InputFailure。
+             * @code
+             * optionalBudget(value,"maxFrames",result.maxFrames_);
+             * @endcode
+             */
             template <std::unsigned_integral T>
             void optionalBudget(const Json& value, const std::string& key, std::optional<T>& target) {
                 if (has(value, key)) {
@@ -389,9 +525,17 @@ namespace emberfield::io {
                     target = static_cast<T>(number);
                 }
             }
-            /** @brief 检查对象类型与未知键。@param v JSON节点。@param p 路径。
-             * @param allowed 合法字段集合。@pre 无。@note 无返回值，非法抛InputFailure。
-             * @code object(v,p,{"kind"}); @endcode */
+            /*!
+             * @brief 检查对象类型与未知键。
+             * @param[in] v JSON节点。
+             * @param[in] p 路径。
+             * @param[in] allowed 合法字段集合。
+             * @pre 无。
+             * @note 无返回值，非法抛InputFailure。
+             * @code
+             * object(v,p,{"kind"});
+             * @endcode
+             */
             void object(const Json& v, const std::string& p, std::initializer_list<std::string_view> allowed) {
                 if (!v.is<picojson::object>()) {
                     fail("INVALID_TYPE", p, "必须为对象");
@@ -402,41 +546,90 @@ namespace emberfield::io {
                     }
                 }
             }
-            /** @brief 抛出待IO边界转换的输入错误。@param code 错误码。@param p 路径。
-             * @param message 消息。@pre 无。@note 无返回值，始终抛InputFailure。@code fail("INVALID","/","非法");
-             * @endcode */
+            /*!
+             * @brief 抛出待IO边界转换的输入错误。
+             * @param[in] code 错误码。
+             * @param[in] p 路径。
+             * @param[in] message 消息。
+             * @pre 无。
+             * @note 无返回值，始终抛InputFailure。
+             * @code
+             * fail("INVALID","/","非法");
+             * @endcode
+             */
             [[noreturn]] void fail(std::string code, const std::string& p, std::string message) {
                 throw InputFailure{std::move(code), p, std::move(message), {}};
             }
-            /** @brief 查询对象键。@param v 节点。@param key 键。@pre v为对象。
-             * @return 是否存在。@code auto found=has(v,"kind"); @endcode */
+            /*!
+             * @brief 查询对象键。
+             * @param[in] v 节点。
+             * @param[in] key 键。
+             * @pre v为对象。
+             * @return 是否存在。
+             * @code
+             * auto found=has(v,"kind");
+             * @endcode
+             */
             bool has(const Json& v, const std::string& key) { return v.get<picojson::object>().contains(key); }
-            /** @brief 读取必需成员。@param v 对象。@param key 键。@param p 路径。@pre v为对象。
-             * @return 借用成员；缺失抛InputFailure。@code auto& kind=required(v,"kind",p); @endcode */
+            /*!
+             * @brief 读取必需成员。
+             * @param[in] v 对象。
+             * @param[in] key 键。
+             * @param[in] p 路径。
+             * @pre v为对象。
+             * @return 借用成员；缺失抛InputFailure。
+             * @code
+             * auto& kind=required(v,"kind",p);
+             * @endcode
+             */
             const Json& required(const Json& v, const std::string& key, const std::string& p) {
                 if (!has(v, key)) {
                     fail("MISSING_FIELD", p + "/" + key, "缺少必填字段");
                 }
                 return v.get(key);
             }
-            /** @brief 严格读取字符串。@param v 节点。@param p 路径。@pre 无。
-             * @return 字符串副本；错类型抛InputFailure。@code auto s=text(v,p); @endcode */
+            /*!
+             * @brief 严格读取字符串。
+             * @param[in] v 节点。
+             * @param[in] p 路径。
+             * @pre 无。
+             * @return 字符串副本；错类型抛InputFailure。
+             * @code
+             * auto s=text(v,p);
+             * @endcode
+             */
             std::string text(const Json& v, const std::string& p) {
                 if (!v.is<std::string>()) {
                     fail("INVALID_TYPE", p, "必须为字符串");
                 }
                 return v.get<std::string>();
             }
-            /** @brief 严格读取布尔。@param v 节点。@param p 路径。@pre 无。
-             * @return 布尔值；不接受整数。@code auto b=boolean(v,p); @endcode */
+            /*!
+             * @brief 严格读取布尔。
+             * @param[in] v 节点。
+             * @param[in] p 路径。
+             * @pre 无。
+             * @return 布尔值；不接受整数。
+             * @code
+             * auto b=boolean(v,p);
+             * @endcode
+             */
             bool boolean(const Json& v, const std::string& p) {
                 if (!v.is<bool>()) {
                     fail("INVALID_TYPE", p, "必须为布尔值");
                 }
                 return v.get<bool>();
             }
-            /** @brief 读取物理标量数值。@param v 节点。@param p 路径。@pre 无。
-             * @return double；整数物理量允许转换，身份字段不使用此接口。@code auto x=number(v,p); @endcode */
+            /*!
+             * @brief 读取物理标量数值。
+             * @param[in] v 节点。
+             * @param[in] p 路径。
+             * @pre 无。
+             * @return double；整数物理量允许转换，身份字段不使用此接口。
+             * @code
+             * auto x=number(v,p);
+             * @endcode
+             */
             double number(const Json& v, const std::string& p) {
                 if (v.is<std::int64_t>()) {
                     return static_cast<double>(v.get<std::int64_t>());
@@ -446,16 +639,32 @@ namespace emberfield::io {
                 }
                 return v.get<double>();
             }
-            /** @brief 精确读取整数字面量。@param v 节点。@param p 路径。@pre 无。
-             * @return int64；浮点或错类型抛InputFailure。@code auto tag=integer(v,p); @endcode */
+            /*!
+             * @brief 精确读取整数字面量。
+             * @param[in] v 节点。
+             * @param[in] p 路径。
+             * @pre 无。
+             * @return int64；浮点或错类型抛InputFailure。
+             * @code
+             * auto tag=integer(v,p);
+             * @endcode
+             */
             std::int64_t integer(const Json& v, const std::string& p) {
                 if (!v.is<std::int64_t>()) {
                     fail("INVALID_TYPE", p, "必须为未经过浮点转换的整数");
                 }
                 return v.get<std::int64_t>();
             }
-            /** @brief 读取可表示的正计数。@param v 节点。@param p 路径。@pre 无。
-             * @return size_t；非正/越界抛InputFailure。@code auto n=positive(v,p); @endcode */
+            /*!
+             * @brief 读取可表示的正计数。
+             * @param[in] v 节点。
+             * @param[in] p 路径。
+             * @pre 无。
+             * @return size_t；非正/越界抛InputFailure。
+             * @code
+             * auto n=positive(v,p);
+             * @endcode
+             */
             std::size_t positive(const Json& v, const std::string& p) {
                 auto value = integer(v, p);
                 if (value <= 0 || static_cast<std::uint64_t>(value) > std::numeric_limits<std::size_t>::max()) {
@@ -463,23 +672,48 @@ namespace emberfield::io {
                 }
                 return static_cast<std::size_t>(value);
             }
-            /** @brief 严格借用数组。@param v 节点。@param p 路径。@pre 无。
-             * @return 借用数组，生命周期受v限制；错类型抛InputFailure。@code auto& a=array(v,p); @endcode */
+            /*!
+             * @brief 严格借用数组。
+             * @param[in] v 节点。
+             * @param[in] p 路径。
+             * @pre 无。
+             * @return 借用数组，生命周期受v限制；错类型抛InputFailure。
+             * @code
+             * auto& a=array(v,p);
+             * @endcode
+             */
             const picojson::array& array(const Json& v, const std::string& p) {
                 if (!v.is<picojson::array>()) {
                     fail("INVALID_TYPE", p, "必须为数组");
                 }
                 return v.get<picojson::array>();
             }
-            /** @brief 检查封闭类型名。@param v 节点。@param p 路径。@param expected 合法值。
-             * @pre 无。@note 无返回值，不匹配抛InputFailure。@code literal(v,p,"constant"); @endcode */
+            /*!
+             * @brief 检查封闭类型名。
+             * @param[in] v 节点。
+             * @param[in] p 路径。
+             * @param[in] expected 合法值。
+             * @pre 无。
+             * @note 无返回值，不匹配抛InputFailure。
+             * @code
+             * literal(v,p,"constant");
+             * @endcode
+             */
             void literal(const Json& v, const std::string& p, std::string_view expected) {
                 if (text(v, p) != expected) {
                     fail("UNSUPPORTED_CAPABILITY", p, "不支持的类型或选项，预期" + std::string(expected));
                 }
             }
-            /** @brief 解码常量场。@param v 节点。@param p 路径。@pre 无。
-             * @return 独立场值；非法抛InputFailure。@code auto f=field(v,p); @endcode */
+            /*!
+             * @brief 解码常量场。
+             * @param[in] v 节点。
+             * @param[in] p 路径。
+             * @pre 无。
+             * @return 独立场值；非法抛InputFailure。
+             * @code
+             * auto f=field(v,p);
+             * @endcode
+             */
             ScalarField field(const Json& v, const std::string& p) {
                 const auto kind = text(required(v, "kind", p), p + "/kind");
                 if (kind == "constant") {
@@ -524,9 +758,16 @@ namespace emberfield::io {
                 }
                 return result;
             }
-            /** @brief 递归解码类型化选择器。@param v 节点。@param p 路径。
+            /*!
+             * @brief 递归解码类型化选择器。
+             * @param[in] v 节点。
+             * @param[in] p 路径。
              * @pre JSON递归已经受限，随后仍需静态检查选择器深度。
-             * @return 拥有子树的选择器；非法抛InputFailure。@code auto r=region(v,p); @endcode */
+             * @return 拥有子树的选择器；非法抛InputFailure。
+             * @code
+             * auto r=region(v,p);
+             * @endcode
+             */
             RegionSelector region(const Json& v, const std::string& p) {
                 if (!v.is<picojson::object>()) {
                     fail("INVALID_TYPE", p, "选择器必须为对象");

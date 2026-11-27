@@ -1,6 +1,3 @@
-/** @file system_test.cpp
- * @brief 以独立稠密公式验证后向Euler、同时规定值消元与数值范围检查。
- */
 #include <Backend/Thermal/LinearSystem/Operations.cuh>
 #include <limits>
 #include "support/AssemblyFixture.cuh"

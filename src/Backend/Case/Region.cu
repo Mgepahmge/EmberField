@@ -1,5 +1,9 @@
-/** @file Region.cu
+/**
+ * @file src/Backend/Case/Region.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 实现块覆盖优先的物理分组与确定性的选择器集合运算。
+ *
+ * @details 用于内存算例流程，与文件解析及结果发布解耦。
  */
 #include <Backend/Case/Region.cuh>
 #include <Backend/Case/Validation.cuh>
@@ -64,13 +68,17 @@ namespace emberfield::problem {
         return result;
     }
     namespace {
-        /** @brief 有限递归选择状态，每次请求独立计数。
-         * @code Resolver resolver{index,limits}; @endcode */
+        /**
+         * @brief 有限递归选择状态，每次请求独立计数。
+         * @code
+         * Resolver resolver{index,limits};
+         * @endcode
+         */
         struct Resolver {
-            const PhysicalMembership& index_; ///< 借用有效索引。
-            CaseLimits limits_; ///< 工作限额。
-            Diagnostics report_; ///< 聚合诊断。
-            std::size_t visited_{}; ///< 节点访问预算。
+            const PhysicalMembership& index_; //!< 借用有效索引。
+            CaseLimits limits_; //!< 工作限额。
+            Diagnostics report_; //!< 聚合诊断。
+            std::size_t visited_{}; //!< 节点访问预算。
             Resolver(const PhysicalMembership& index, CaseLimits limits) :
                 index_(index), limits_(limits), report_(limits.maxDiagnostics_) {}
             void error(const std::string& code, const std::string& path, const std::string& message) {

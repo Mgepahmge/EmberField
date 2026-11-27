@@ -1,10 +1,14 @@
 # EmberField 用户手册
 
+## 从输入到结果的阅读顺序
+
+准备原生算例时，先确定网格中的物理组，再描述材料、热源、边界和时间选项。启动后检查进度和退出状态，完成后使用摘要、步记录及 VTU 或 PVD 核对结果。使用库接口时，到公共 API 小节选择内存计算或文件入口。
+
 本手册面向运行算例和在 CUDA/C++20 程序中调用 EmberField 的用户。当前可执行热模型为二维 Triangle3 或三维 Tet4 连续一阶温度场，支持稳态与固定步长后向 Euler 瞬态。MSH 读写器可表达更多网格类型，但读入成功不表示这些类型都能参与热求解。
 
 ## 快速开始
 
-按根目录 [README](../README.md) 完成构建；下面的命令从项目根目录执行。示例网格与配置文件位于 [example/cases](../example/cases/)。
+按项目的 [README](https://github.com/Mgepahmge/EmberField#readme) 完成构建。下面的命令从项目根目录执行，示例网格与配置文件位于 `example/cases/`。
 
 ~~~bash
 ./build/emberfield example/cases/steady.json --output-root ./results --output plate-steady
@@ -59,7 +63,7 @@ Driver API是CUDA驱动API版本，不是NVIDIA驱动软件包号；Memory*为�
 
 ## 算例配置
 
-配置为严格 UTF-8 JSON，根字段 schemaVersion 必须是整数 1。字段名和枚举值区分大小写；未知字段、重复键、非法数字与错误类型会被拒绝。示例 [steady.json](../example/cases/steady.json) 与 [transient.json](../example/cases/transient.json) 是可直接运行的完整配置。
+配置为严格 UTF-8 JSON，根字段 schemaVersion 必须是整数 1。字段名和枚举值区分大小写，未知字段、重复键、非法数字与错误类型会被拒绝。`example/cases/` 下的 `steady.json` 与 `transient.json` 是可直接运行的完整配置。
 
 | 根字段 | 要求 | 内容 |
 | --- | --- | --- |
@@ -167,7 +171,7 @@ monitors 可选数组，按 id 唯一标识：node 使用正的 nodeTag；point 
 
 ## 性能与资源配置
 
-资源文件是可选的，项目根目录 [limits.json](../limits.json) 是完整示例。它只设各阶段的拒绝阈值，不是总进程内存、显存或磁盘的硬隔离，也不会预分配所写的容量。配置错误在创建结果目录之前报告。
+资源文件是可选的，项目根目录的 `limits.json` 提供完整示例。文件定义各阶段的拒绝阈值，实际资源由各阶段按需分配。配置错误在创建结果目录之前报告。
 
 ~~~bash
 ./build/emberfield example/cases/transient.json \
@@ -285,6 +289,6 @@ int main() {
 }
 ~~~
 
-上面第二段只用退出码表示预期输入错误；实际程序还应输出 read.diagnostics_、binding.diagnostics_、space.diagnostics_ 里的诊断。完整的组装和求解调用见 [solve-case.cu](../example/Simulation/solve-case.cu)。读取、绑定、空间构建各自只发布完整成功对象；调用者应先检查结果再访问。程序化构造 CaseDefinition 时先调用 validateCase，不能把解析成功视为几何、离散和求解能力已经全部得到证明。
+上面第二段用退出码表示预期输入错误。实际程序还应输出 read.diagnostics_、binding.diagnostics_、space.diagnostics_ 中的诊断。完整的组装和求解调用见 `example/Simulation/solve-case.cu`。读取、绑定、空间构建各自发布完整成功对象，调用者应先检查结果再访问。程序化构造 CaseDefinition 时先调用 validateCase，再依次完成几何、离散和求解阶段的检查。
 
 性能分析使用可选的[NVTX作用域标签](profiling.md)，其中说明构建开关、公共宏与Nsight Systems采集方式。

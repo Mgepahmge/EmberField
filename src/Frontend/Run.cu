@@ -1,4 +1,16 @@
-/** @file Run.cu @brief 正式稳态/瞬态运行编排，不在求解器内部执行文件操作。 */
+/**
+ * @file src/Frontend/Run.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 正式稳态/瞬态运行编排，不在求解器内部执行文件操作。
+ *
+ * @details 加载配置及网格，建立内存算例和归档会话。候选通过求解及真实残差复核后才能发布，发布完成后提交候选状态。
+ */
+
+/**
+ * @namespace emberfield::problem
+ * @brief 定义热传导算例、并编排其准备、计算与运行事件。
+ */
+
 #include <Backend/Case/Session.cuh>
 #include <Backend/Case/System.cuh>
 #include <Backend/Case/Temporal.cuh>
@@ -25,12 +37,26 @@
 namespace emberfield::problem {
     namespace {
         using Clock = std::chrono::steady_clock;
-        /** @brief 完成阶段墙钟秒数。@param start 起点。@pre 单调时钟。@return 秒数。@code auto t=elapsed(start);
-         * @endcode */
+        /*!
+         * @brief 完成阶段墙钟秒数。
+         * @param[in] start 起点。
+         * @pre 单调时钟。
+         * @return 秒数。
+         * @code
+         * auto t=elapsed(start);
+         * @endcode
+         */
         double elapsed(Clock::time_point start) { return std::chrono::duration<double>(Clock::now() - start).count(); }
-        /** @brief 输出带严重性和定位信息的输入诊断。
-         * @param observer 借用呈现端。@param d 诊断集合。@pre 无。@note 无返回值，文本不作为机器协议。
-         * @code diagnostics(d); @endcode */
+        /*!
+         * @brief 输出带严重性和定位信息的输入诊断。
+         * @param[in] observer 借用呈现端。
+         * @param[in] d 诊断集合。
+         * @pre 无。
+         * @note 无返回值，文本不作为机器协议。
+         * @code
+         * diagnostics(d);
+         * @endcode
+         */
         void diagnostics(const Diagnostics& d, RunObserver& observer) {
             std::ostringstream text;
             for (const auto& x : d.entries()) {
@@ -57,10 +83,18 @@ namespace emberfield::problem {
             }
             observer.onEvent({.kind_ = RunEventKind::Message, .message_ = text.str(), .error_ = true});
         }
-        /** @brief 输出成功准备的算例与矩阵规模。
-         * @param observer 借用呈现端。@param input 配置路径。@param binding 活动网格与定义。@param model 已组装模型。
-         * @pre binding和model同源。@note 无返回值。
-         * @code printCaseSummary(input,bound.data(),model); @endcode */
+        /*!
+         * @brief 输出成功准备的算例与矩阵规模。
+         * @param[in] observer 借用呈现端。
+         * @param[in] input 配置路径。
+         * @param[in] binding 活动网格与定义。
+         * @param[in] model 已组装模型。
+         * @pre binding和model同源。
+         * @note 无返回值。
+         * @code
+         * printCaseSummary(input,bound.data(),model);
+         * @endcode
+         */
         void printCaseSummary(const std::filesystem::path& input, const BindingData& binding,
                               const AssembledThermalModel& model, const io::CaseDocument& document,
                               RunObserver& observer) {
@@ -84,10 +118,18 @@ namespace emberfield::problem {
             text << "\n[进度] 温度范围单位 K；完整逐步记录见 steps.csv\n" << std::flush;
             observer.onEvent({.kind_ = RunEventKind::Message, .message_ = text.str()});
         }
-        /** @brief 展示已发布状态的简短进度，不替代结构化结果。
-         * @param observer 借用呈现端。@param record 状态记录。@param minimumK 最低温度。@param maximumK 最高温度。
-         * @pre 数值有限且状态已发布。@note 无返回值。
-         * @code printProgress(record,minK,maxK); @endcode */
+        /*!
+         * @brief 展示已发布状态的简短进度，不替代结构化结果。
+         * @param[in] observer 借用呈现端。
+         * @param[in] record 状态记录。
+         * @param[in] minimumK 最低温度。
+         * @param[in] maximumK 最高温度。
+         * @pre 数值有限且状态已发布。
+         * @note 无返回值。
+         * @code
+         * printProgress(record,minK,maxK);
+         * @endcode
+         */
         void printProgress(const io::StepRecord& record, double minimumK, double maximumK, RunObserver& observer) {
             std::ostringstream text;
             std::ostringstream line;
@@ -108,8 +150,16 @@ namespace emberfield::problem {
             text << line.str() << '\n' << std::flush;
             observer.onEvent({.kind_ = RunEventKind::Message, .message_ = text.str()});
         }
-        /** @brief 数值状态的稳定字符串。@param status 求解终止状态。@pre 枚举有效。@return 机器字符串。@code auto
-         * s=statusName(status); @endcode */
+        /*!
+         * @brief 数值状态的稳定字符串。
+         * @param[in] status 求解终止状态。
+         * @pre 枚举有效。
+         * @return 机器字符串。
+         * @code
+         * auto
+         * s=statusName(status);
+         * @endcode
+         */
         std::string statusName(SolveStatus status) {
             switch (status) {
             case SolveStatus::Converged:
@@ -124,11 +174,20 @@ namespace emberfield::problem {
             return "error";
         }
     } // namespace
-    /** @brief 同步数值运行内部实现，外层负责资源销毁后的Finished通知。
-     * @param input 算例。@param output 输出目录。@param interrupted 可空信号标志。
-     * @param limits 预算。@param observer 借用呈现端。@param control 可空原子取消器。
-     * @pre 同公开运行入口。@return 同公开退出码。@code auto result=runCaseImpl(in,out,nullptr,limits,sink,nullptr);
-     * @endcode */
+    /*!
+     * @brief 同步数值运行内部实现，外层负责资源销毁后的Finished通知。
+     * @param[in] input 算例。
+     * @param[in] output 输出目录。
+     * @param[in] interrupted 可空信号标志。
+     * @param[in] limits 预算。
+     * @param[in] observer 借用呈现端。
+     * @param[in] control 可空原子取消器。
+     * @pre 同公开运行入口。
+     * @return 同公开退出码。
+     * @code
+     * auto result=runCaseImpl(in,out,nullptr,limits,sink,nullptr);
+     * @endcode
+     */
     static int runCaseImpl(const std::filesystem::path& input, const std::filesystem::path& output,
                            const volatile std::sig_atomic_t* interrupted, const ResourceLimits& limits,
                            RunObserver& observer, RunControl* control) {

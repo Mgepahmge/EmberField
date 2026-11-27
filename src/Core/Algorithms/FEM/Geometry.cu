@@ -1,4 +1,10 @@
-/** @file Geometry.cu @brief 单纯形映射及外法向数值算法，不分配动态存储。 */
+/**
+ * @file src/Core/Algorithms/FEM/Geometry.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 单纯形映射及外法向数值算法，不分配动态存储。
+ *
+ * @details 按计算步骤组织操作，并显式接收输入与可写工作区。
+ */
 #include <Core/Algorithms/FEM/Geometry.cuh>
 #include <algorithm>
 #include <cmath>
@@ -20,25 +26,65 @@ namespace emberfield::algorithms::fem {
     using emberfield::fem::EvaluationStage;
     namespace {
         using Point = std::array<double, 3>;
-        /** @brief 统一抛出几何失败。@param code 代码。@param message 描述。@param cell 单元。
-         * @param side 可选侧。@pre 无。@note 无返回；总是抛异常。
-         * @code fail(code,"退化",cell); @endcode */
+        /*!
+         * @brief 统一抛出几何失败。
+         * @param[in] code 代码。
+         * @param[in] message 描述。
+         * @param[in] cell 单元。
+         * @param[in] side 可选侧。
+         * @pre 无。
+         * @note 无返回；总是抛异常。
+         * @code
+         * fail(code,"退化",cell);
+         * @endcode
+         */
         [[noreturn]] void fail(EvaluationCode code, const char* message, mesh::CellRef cell,
                                std::optional<std::size_t> side = {}) {
             throw EvaluationError(code, EvaluationStage::Geometry, message, cell, side);
         }
-        /** @brief 向量差。@param a 被减数。@param b 减数。@pre 无。
-         * @return 三分量差。@code auto d=difference(a,b); @endcode */
+        /*!
+         * @brief 向量差。
+         * @param[in] a 被减数。
+         * @param[in] b 减数。
+         * @pre 无。
+         * @return 三分量差。
+         * @code
+         * auto d=difference(a,b);
+         * @endcode
+         */
         Point difference(const Point& a, const Point& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
-        /** @brief 稳定长度。@param p 向量。@pre 无。@return 欧氏范数。
-         * @code auto n=norm(p); @endcode */
+        /*!
+         * @brief 稳定长度。
+         * @param[in] p 向量。
+         * @pre 无。
+         * @return 欧氏范数。
+         * @code
+         * auto n=norm(p);
+         * @endcode
+         */
         double norm(const Point& p) { return std::hypot(p[0], p[1], p[2]); }
-        /** @brief 内积。@param a 向量。@param b 向量。@pre 有限且乘加可表示。
-         * @return 内积。@code auto s=dot(a,b); @endcode */
+        /*!
+         * @brief 内积。
+         * @param[in] a 向量。
+         * @param[in] b 向量。
+         * @pre 有限且乘加可表示。
+         * @return 内积。
+         * @code
+         * auto s=dot(a,b);
+         * @endcode
+         */
         double dot(const Point& a, const Point& b) { return std::fma(a[0], b[0], std::fma(a[1], b[1], a[2] * b[2])); }
-        /** @brief 从扩展精度恢复正double测度，避免非必要的中间范围问题。
-         * @param value 正测度。@param cell 身份。@param side 可选侧。@pre 无。
-         * @return 有限正double，否则抛EvaluationError。@code auto v=positive(value,cell); @endcode */
+        /*!
+         * @brief 从扩展精度恢复正double测度，避免非必要的中间范围问题。
+         * @param[in] value 正测度。
+         * @param[in] cell 身份。
+         * @param[in] side 可选侧。
+         * @pre 无。
+         * @return 有限正double，否则抛EvaluationError。
+         * @code
+         * auto v=positive(value,cell);
+         * @endcode
+         */
         double positive(long double value, mesh::CellRef cell, std::optional<std::size_t> side = {}) {
             const auto result = static_cast<double>(value);
             if (!std::isfinite(result)) {

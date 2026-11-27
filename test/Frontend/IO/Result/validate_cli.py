@@ -1,4 +1,3 @@
-"""Black-box CLI and published-file checks; --vtk additionally uses an independent VTK reader."""
 import argparse
 import csv
 import copy

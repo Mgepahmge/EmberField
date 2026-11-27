@@ -1,5 +1,9 @@
-/** @file Assembly.cu
+/**
+ * @file src/Backend/Case/Assembly.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 按固定体/侧顺序调用独立GPU积分和通用散加接口。
+ *
+ * @details 用于内存算例流程，与文件解析及结果发布解耦。
  */
 #include <Backend/Case/Assembly.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
@@ -8,11 +12,26 @@
 #include <stdexcept>
 namespace emberfield::problem {
     namespace detail {
-        /** @brief 仅发布完整热组装对象。@code auto p=ThermalAssemblyAccess::plan(p,a,o); @endcode */
+        /**
+         * @class emberfield::problem::detail::ThermalAssemblyAccess
+         * @brief 仅发布完整热组装对象。
+         * @code
+         * auto p=ThermalAssemblyAccess::plan(p,a,o);
+         * @endcode
+         */
         class ThermalAssemblyAccess {
         public:
-            /** @brief 接管计划组成。@param p 上下文。@param a 符号图。@param o 选项。
-             * @pre 均已验证。@return 只读计划。@code auto v=plan(p,a,o); @endcode */
+            /*!
+             * @brief 接管计划组成。
+             * @param[in] p 上下文。
+             * @param[in] a 符号图。
+             * @param[in] o 选项。
+             * @pre 均已验证。
+             * @return 只读计划。
+             * @code
+             * auto v=plan(p,a,o);
+             * @endcode
+             */
             static std::shared_ptr<const ThermalAssemblyPlan> plan(std::shared_ptr<const PreparedThermalCase> p,
                                                                    std::shared_ptr<const assembly::AssemblyPlan> a,
                                                                    ThermalAssemblyOptions o) {
@@ -22,8 +41,17 @@ namespace emberfield::problem {
                 v->options_ = o;
                 return v;
             }
-            /** @brief 接管数值组成。@param p 来源。@param s 空间及载荷。@param m 可选容量。
-             * @pre 全部成功。@return 拥有模型。@code auto v=model(p,s,m); @endcode */
+            /*!
+             * @brief 接管数值组成。
+             * @param[in] p 来源。
+             * @param[in] s 空间及载荷。
+             * @param[in] m 可选容量。
+             * @pre 全部成功。
+             * @return 拥有模型。
+             * @code
+             * auto v=model(p,s,m);
+             * @endcode
+             */
             static AssembledThermalModel model(std::shared_ptr<const ThermalAssemblyPlan> p, assembly::AssemblyValues s,
                                                std::optional<assembly::Matrix> m) {
                 AssembledThermalModel v;

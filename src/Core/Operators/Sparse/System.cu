@@ -1,4 +1,16 @@
-/** @file System.cu @brief 集中启动配置，工作区及数值状态由调用者提供。 */
+/**
+ * @file src/Core/Operators/Sparse/System.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 集中启动配置，工作区及数值状态由调用者提供。
+ *
+ * @details 将计算请求转成设备操作，借用调用方提供的执行资源。
+ */
+
+/**
+ * @namespace emberfield::operators::system
+ * @brief 计算离散热系统及约束消元所需的数据。
+ */
+
 #include <Core/Kernel/Sparse/System.cuh>
 #include <Core/Operators/Sparse/System.cuh>
 #include <algorithm>

@@ -1,4 +1,16 @@
-/** @file ThermalFields.cu @brief 集中管理计算核启动方式，不拥有缓冲区。 */
+/**
+ * @file src/Core/Operators/Reduction/ThermalFields.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 集中管理计算核启动方式，不拥有缓冲区。
+ *
+ * @details 将计算请求转成设备操作，借用调用方提供的执行资源。
+ */
+
+/**
+ * @namespace emberfield::operators::fields
+ * @brief 计算温度场及热量诊断所需的设备数据。
+ */
+
 #include <Core/Kernel/Reduction/ThermalFields.cuh>
 #include <Core/Operators/Reduction/ThermalFields.cuh>
 #include <algorithm>

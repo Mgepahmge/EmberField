@@ -1,4 +1,16 @@
-/** @file Integration.cu @brief 物理积分映射，不分配数组。 */
+/**
+ * @file src/Core/Algorithms/FEM/Integration.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 物理积分映射，不分配数组。
+ *
+ * @details 按计算步骤组织操作，并显式接收输入与可写工作区。
+ */
+
+/**
+ * @namespace emberfield::algorithms::fem
+ * @brief 建立有限元编号、几何映射、积分点和装配图。
+ */
+
 #include <Core/Algorithms/FEM/Integration.cuh>
 #include <cmath>
 namespace emberfield::algorithms::fem {
@@ -6,9 +18,19 @@ namespace emberfield::algorithms::fem {
     using emberfield::fem::EvaluationError;
     using emberfield::fem::EvaluationStage;
     namespace {
-        /** @brief 校验实际量有限且正权不消失。@param value 量。@param cell 母单元。
-         * @param side 侧。@param q 积分点。@param positive 是否为正权。
-         * @pre 无。@return 有限量，否则EvaluationError。@code auto w=checked(w,c,{},q,true); @endcode */
+        /*!
+         * @brief 校验实际量有限且正权不消失。
+         * @param[in] value 量。
+         * @param[in] cell 母单元。
+         * @param[in] side 侧。
+         * @param[in] q 积分点。
+         * @param[in] positive 是否为正权。
+         * @pre 无。
+         * @return 有限量，否则EvaluationError。
+         * @code
+         * auto w=checked(w,c,{},q,true);
+         * @endcode
+         */
         double checked(long double value, mesh::CellRef cell, std::optional<std::size_t> side, std::size_t q,
                        bool positive = false) {
             const double v = static_cast<double>(value);

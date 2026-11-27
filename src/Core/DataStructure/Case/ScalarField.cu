@@ -1,4 +1,10 @@
-/** @file ScalarField.cu @brief 稳定线性插值、右连续保持与全分段曲线相容检查。 */
+/**
+ * @file src/Core/DataStructure/Case/ScalarField.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 稳定线性插值、右连续保持与全分段曲线相容检查。
+ *
+ * @details 提供可跨计算层使用的数据表示及资源约定。
+ */
 #include <Core/DataStructure/Case/ScalarField.cuh>
 #include <algorithm>
 #include <cmath>

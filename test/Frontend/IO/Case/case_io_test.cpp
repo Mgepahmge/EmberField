@@ -1,6 +1,3 @@
-/** @file case_io_test.cpp
- * @brief 验证完整协议、picojson严格适配、精确整数、来源位置与资源限额。
- */
 #include <Frontend/IO/Case/Case.cuh>
 #include <Frontend/IO/Case/ResourceLimits.cuh>
 #include <Frontend/IO/Case/Write.cuh>
@@ -11,8 +8,8 @@
 namespace {
     using namespace emberfield;
     using namespace casefixture;
-    /** @brief 创建含全部主要字段的完整JSON。@pre 无。
-     * @return 合法稳态配置。@code auto text=steady(); @endcode */
+
+
     std::string steady() {
         return R"({
           "schemaVersion":1,"name":"中文算例","description":"单位为SI",
@@ -33,15 +30,15 @@ namespace {
           "output":{"directory":"out","format":"vtu","fields":["temperature"],"overwrite":false,"includeFinal":true}
         })";
     }
-    /** @brief 在测试字符串中恰好替换一个片段。@param text 字符串。@param from 原片段。
-     * @param to 新片段。@pre 片段存在。@note 无返回值。@code replace(text,"1","2"); @endcode */
+
+
     void replace(std::string& text, const std::string& from, const std::string& to) {
         const auto at = text.find(from);
         ASSERT_NE(at, std::string::npos);
         text.replace(at, from.size(), to);
     }
-    /** @brief 解析测试字符串。@param text 原文。@param limits 限额。@pre 限额为正。
-     * @return IO结果。@code auto r=parse(steady()); @endcode */
+
+
     io::CaseReadResult parse(const std::string& text, problem::CaseLimits limits = {}) {
         std::istringstream input(text);
         return io::readCase(input, std::filesystem::absolute("/cases/plate"), "case.json", limits);
@@ -217,12 +214,12 @@ namespace {
         EXPECT_FALSE(parse(text).definition_);
     }
     TEST(CaseIO, PreservesJsonDecimalPointUnderCommaNumericLocale) {
-        /** @brief 只在当前独立测试进程中暂存并恢复数值区域设置。
-         * @code NumericLocaleGuard guard; @endcode */
+
+
         struct NumericLocaleGuard {
-            std::string previous_{std::setlocale(LC_NUMERIC, nullptr)}; ///< 恢复用区域名称。
-            /** @brief 恢复区域设置。@pre 无。@note 无参数无返回值，不抛异常。
-             * @code { NumericLocaleGuard guard; } @endcode */
+            std::string previous_{std::setlocale(LC_NUMERIC, nullptr)};
+
+
             ~NumericLocaleGuard() { std::setlocale(LC_NUMERIC, previous_.c_str()); }
         } guard;
         if (!std::setlocale(LC_NUMERIC, "en_DK.utf8")) {

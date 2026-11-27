@@ -1,6 +1,3 @@
-/** @file thermal_assembly_test.cpp
- * @brief 全热模型GPU装配、分量锚定及完整稳态/瞬态系统验证。
- */
 #include <Backend/Case/System.cuh>
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
 #include <Backend/Solver/Iterative/Cg.cuh>
@@ -10,8 +7,8 @@ namespace {
     using namespace emberfield;
     using namespace problem;
     using namespace assemblyfixture;
-    /** @brief 准备独立测试模型。@param c 定义。@param data 网格。@pre 合法输入。
-     * @return 完整准备。@code auto p=prepare(c); @endcode */
+
+
     std::shared_ptr<const PreparedThermalCase> prepare(CaseDefinition c,
                                                        mesh::MeshData data = casefixture::meshData()) {
         auto b = casefixture::bind(c, std::move(data));
@@ -28,9 +25,8 @@ namespace {
         }
         return r.prepared();
     }
-    /** @brief 独立主机散加。@param global 行主序输出。@param n 全维度。
-     * @param dofs 局部编号。@param values 局部方阵。@pre 形状相容。
-     * @note 无返回。@code scatter(k,n,dofs,local.entries()); @endcode */
+
+
     void scatter(std::vector<double>& global, std::size_t n, std::span<const std::uint64_t> dofs,
                  const std::vector<double>& values) {
         for (std::size_t a = 0; a < dofs.size(); ++a) {

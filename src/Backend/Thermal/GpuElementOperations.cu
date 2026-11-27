@@ -1,5 +1,9 @@
-/** @file GpuElementOperations.cu
+/**
+ * @file src/Backend/Thermal/GpuElementOperations.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 实现复用设备积分表的大批量热算子及逐实体错误回传。
+ *
+ * @details 向算例层提供热传导计算接口及运行状态。
  */
 #include <Backend/Thermal/GpuElementOperations.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
@@ -11,39 +15,73 @@
 
 namespace emberfield::thermal {
     namespace detail {
-        /** @brief 保存批次来源身份与错误定位，禁止把同尺寸异源结果混加。 */
+        /**
+         * @struct emberfield::thermal::detail::GpuBatchIdentity
+         * @brief 保存批次来源身份与错误定位，禁止把同尺寸异源结果混加。
+         */
         struct GpuBatchIdentity {
-            std::shared_ptr<const fem::FiniteElementSpace> space_; ///< 原空间生命周期。
-            std::vector<mesh::CellRef> cells_; ///< 每行母元。
-            std::vector<std::optional<std::size_t>> sides_; ///< 侧批局部侧，体批为空。
+            std::shared_ptr<const fem::FiniteElementSpace> space_; //!< 原空间生命周期。
+            std::vector<mesh::CellRef> cells_; //!< 每行母元。
+            std::vector<std::optional<std::size_t>> sides_; //!< 侧批局部侧，体批为空。
         };
-        /** @brief 检查CUDA操作。@param status 返回码。@param operation 操作名。
-         * @pre 无。@note 无返回值，失败抛CudaError。@code cudaCheck(cudaGetLastError(),"launch"); @endcode */
+        /*!
+         * @brief 检查CUDA操作。
+         * @param[in] status 返回码。
+         * @param[in] operation 操作名。
+         * @pre 无。
+         * @note 无返回值，失败抛CudaError。
+         * @code
+         * cudaCheck(cudaGetLastError(),"launch");
+         * @endcode
+         */
         void cudaCheck(cudaError_t status, const char* operation) {
             if (status != cudaSuccess) {
                 throw CudaError(status, operation);
             }
         }
-        /** @brief 数组大小受检乘法。@param a 大小。@param b 大小。@param limit 数组预算。
-         * @pre 无。@return 乘积，否则length_error。@code auto n=product(e,q,limit); @endcode */
+        /*!
+         * @brief 数组大小受检乘法。
+         * @param[in] a 大小。
+         * @param[in] b 大小。
+         * @param[in] limit 数组预算。
+         * @pre 无。
+         * @return 乘积，否则length_error。
+         * @code
+         * auto n=product(e,q,limit);
+         * @endcode
+         */
         std::size_t product(std::size_t a, std::size_t b, std::size_t limit) {
             if (b && a > limit / b) {
                 throw std::length_error("GPU批数组超过限额或索引范围");
             }
             return a * b;
         }
-        /** @brief GPU积分上传仅接受已校验的体积分表或侧积分表。 */
+        /**
+         * @brief GPU积分上传仅接受已校验的体积分表或侧积分表。
+         */
         template <class Table>
         concept GpuIntegrationTable =
             std::same_as<Table, fem::CellIntegrationData> || std::same_as<Table, fem::FacetIntegrationData>;
-        /** @brief 内部接管与调度器，公共入口不暴露设备几何的可写指针。
-         * @code auto b=GpuBatchAccess::upload(tables,limits); @endcode */
+        /**
+         * @class emberfield::thermal::detail::GpuBatchAccess
+         * @brief 内部接管与调度器，公共入口不暴露设备几何的可写指针。
+         * @code
+         * auto b=GpuBatchAccess::upload(tables,limits);
+         * @endcode
+         */
         class GpuBatchAccess {
         public:
-            /** @brief 上传同形积分数据。@tparam Table 仅允许体或侧表。
-             * @param tables 非空同源数组。@param limits 正限额。@pre 无。
+            /*!
+             * @brief 上传同形积分数据。
+             * @tparam Table 仅允许体或侧表。
+             * @param[in] tables 非空同源数组。
+             * @param[in] limits 正限额。
+             * @pre 无。
              * @return 不可变设备批；非法形状/限额或资源错误传播。
-             * @code auto b=upload(tables,limits); @endcode */
+             * @code
+             * auto b=upload(tables,limits);
+             * @endcode
+             */
             template <GpuIntegrationTable Table>
             static GpuElementBatch upload(std::span<const Table> tables, GpuBatchLimits limits) {
                 EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::thermal::detail::GpuBatchAccess::upload",
@@ -102,10 +140,20 @@ namespace emberfield::thermal {
                 batch.identity_ = std::move(identity);
                 return batch;
             }
-            /** @brief 校验设备和运行样本。@param b 几何批。@param values 系数。
-             * @param scales 每实体厚度。@param kind 所需类型。@param degree 最低精度。@param range 范围。
-             * @pre 无。@note 无返回值，非法参数invalid_argument，设备错误CudaError。
-             * @code validate(b,k,s,GpuBatchKind::Cell,1,2); @endcode */
+            /*!
+             * @brief 校验设备和运行样本。
+             * @param[in] b 几何批。
+             * @param[in] values 系数。
+             * @param[in] scales 每实体厚度。
+             * @param[in] kind 所需类型。
+             * @param[in] degree 最低精度。
+             * @param[in] range 范围。
+             * @pre 无。
+             * @note 无返回值，非法参数invalid_argument，设备错误CudaError。
+             * @code
+             * validate(b,k,s,GpuBatchKind::Cell,1,2);
+             * @endcode
+             */
             static void validate(const GpuElementBatch& b, std::span<const double> values,
                                  std::span<const double> scales, GpuBatchKind kind, unsigned degree, int range) {
                 if (!b.identity_ || !b.count_ || b.kind_ != kind || b.exactDegree_ < degree ||
@@ -128,8 +176,15 @@ namespace emberfield::thermal {
                     }
                 }
             }
-            /** @brief 创建空输出设备方阵批。@param b 来源。@pre 有效批。
-             * @return 候选输出。@code auto r=matrix(b); @endcode */
+            /*!
+             * @brief 创建空输出设备方阵批。
+             * @param[in] b 来源。
+             * @pre 有效批。
+             * @return 候选输出。
+             * @code
+             * auto r=matrix(b);
+             * @endcode
+             */
             static GpuLocalMatrixBatch matrix(const GpuElementBatch& b) {
                 GpuLocalMatrixBatch r;
                 r.identity_ = b.identity_;
@@ -138,8 +193,15 @@ namespace emberfield::thermal {
                 r.values_ = CudaBuffer<double>(emberfield::detail::checkedProduct(b.count_, b.dofs_ * b.dofs_));
                 return r;
             }
-            /** @brief 创建空输出设备向量批。@param b 来源。@pre 有效批。
-             * @return 候选输出。@code auto r=vector(b); @endcode */
+            /*!
+             * @brief 创建空输出设备向量批。
+             * @param[in] b 来源。
+             * @pre 有效批。
+             * @return 候选输出。
+             * @code
+             * auto r=vector(b);
+             * @endcode
+             */
             static GpuLocalVectorBatch vector(const GpuElementBatch& b) {
                 GpuLocalVectorBatch r;
                 r.identity_ = b.identity_;
@@ -148,8 +210,16 @@ namespace emberfield::thermal {
                 r.values_ = CudaBuffer<double>(emberfield::detail::checkedProduct(b.count_, b.dofs_));
                 return r;
             }
-            /** @brief 同源性检查。@param b 来源。@param a 向量。@pre 无。
-             * @note 无返回值，错配invalid_argument。@code same(b,a); @endcode */
+            /*!
+             * @brief 同源性检查。
+             * @param[in] b 来源。
+             * @param[in] a 向量。
+             * @pre 无。
+             * @note 无返回值，错配invalid_argument。
+             * @code
+             * same(b,a);
+             * @endcode
+             */
             static void same(const GpuElementBatch& b, const GpuLocalVectorBatch& a) {
                 if (b.identity_.get() != a.identity_.get() || b.count_ != a.count_ || b.dofs_ != a.dofs_ ||
                     b.deviceId() != a.values_.deviceId()) {
@@ -161,9 +231,16 @@ namespace emberfield::thermal {
                     throw std::invalid_argument("当前设备与GPU批不同");
                 }
             }
-            /** @brief GPU计算后仅回读状态。@param b 来源。@param errors 每实体状态。
-             * @pre 核函数已启动。@note 同步拷贝；失败抛带母元/侧的EvaluationError。
-             * @code verify(b,errors); @endcode */
+            /*!
+             * @brief GPU计算后仅回读状态。
+             * @param[in] b 来源。
+             * @param[in] errors 每实体状态。
+             * @pre 核函数已启动。
+             * @note 同步拷贝；失败抛带母元/侧的EvaluationError。
+             * @code
+             * verify(b,errors);
+             * @endcode
+             */
             static void verify(const GpuElementBatch& b, const CudaBuffer<int>& errors) {
                 EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::thermal::detail::GpuBatchAccess::verify",
                                             emberfield::NvtxColor::Yellow);
@@ -180,20 +257,48 @@ namespace emberfield::thermal {
                     }
                 }
             }
-            /** @brief 启动一个独立积分算子。@param b 来源。@param op 算子0K/1M/2Q/3g/4对流。
-             * @param coefficient 样本。@param ambient 对流温度或空。@param scales 厚度。
-             * @param matrix 矩阵输出或空。@param vector 向量输出或空。@pre 调用入口已验证样本。
-             * @note 无返回值，错误候选不向外发布。@code run(b,0,k,{},s,&m,nullptr); @endcode */
+            /*!
+             * @brief 启动一个独立积分算子。
+             * @param[in] b 来源。
+             * @param[in] op 算子0K/1M/2Q/3g/4对流。
+             * @param[in] coefficient 样本。
+             * @param[in] ambient 对流温度或空。
+             * @param[in] scales 厚度。
+             * @param[in] matrix 矩阵输出或空。
+             * @param[in] vector 向量输出或空。
+             * @pre 调用入口已验证样本。
+             * @note 无返回值，错误候选不向外发布。
+             * @code
+             * run(b,0,k,{},s,&m,nullptr);
+             * @endcode
+             */
             static void run(const GpuElementBatch& b, int op, std::span<const double> coefficient,
                             std::span<const double> ambient, std::span<const double> scales,
                             GpuLocalMatrixBatch* matrix, GpuLocalVectorBatch* vector);
-            /** @brief 组合对流。@param m 矩阵。@param f 载荷。@pre 同一来源。
-             * @return 组合结果。@code auto c=convection(m,f); @endcode */
+            /*!
+             * @brief 组合对流。
+             * @param[in] m 矩阵。
+             * @param[in] f 载荷。
+             * @pre 同一来源。
+             * @return 组合结果。
+             * @code
+             * auto c=convection(m,f);
+             * @endcode
+             */
             static GpuConvectionBatch convection(GpuLocalMatrixBatch m, GpuLocalVectorBatch f) {
                 return GpuConvectionBatch(std::move(m), std::move(f));
             }
-            /** @brief 设备端相加。@param b 来源。@param a 左向量。@param c 右向量。
-             * @pre 无。@return 新结果，失败不修改输入。@code auto r=add(b,a,c); @endcode */
+            /*!
+             * @brief 设备端相加。
+             * @param[in] b 来源。
+             * @param[in] a 左向量。
+             * @param[in] c 右向量。
+             * @pre 无。
+             * @return 新结果，失败不修改输入。
+             * @code
+             * auto r=add(b,a,c);
+             * @endcode
+             */
             static GpuLocalVectorBatch add(const GpuElementBatch& b, const GpuLocalVectorBatch& a,
                                            const GpuLocalVectorBatch& c);
         };

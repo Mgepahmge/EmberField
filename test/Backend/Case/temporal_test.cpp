@@ -1,5 +1,5 @@
 #include <Frontend/IO/Case/Document.cuh>
-/** @file temporal_test.cpp @brief 时间函数端点、极端值与曲线全区间相容性测试。 */
+
 #include <Backend/Case/Postprocess.cuh>
 #include <Backend/Case/Temporal.cuh>
 #include <Backend/Solver/Iterative/Cg.cuh>
@@ -42,7 +42,7 @@ TEST(TimeField, rejectsInvalidTablesAndFiniteTime) {
 namespace {
     using namespace emberfield;
     using namespace assemblyfixture;
-    /** @brief 构造时间字段算例。无参数无前提。@return 合法定义。@code auto c=timeCase(); @endcode */
+
     io::CaseDocument timeCase() {
         io::CaseDocument c(casefixture::definition());
         c.mesh_.path_ = std::filesystem::absolute("/tmp/plate.msh");
@@ -58,8 +58,8 @@ namespace {
                                 TimeTableScalar{{{0, 300}, {2, 340}}}}});
         return c;
     }
-    /** @brief 独立准备。@param c 合法算例。@pre 无。@return 准备上下文；失败异常。
-     * @code auto p=prepareTime(c); @endcode */
+
+
     std::shared_ptr<const PreparedThermalCase> prepareTime(const CaseDefinition& c,
                                                            mesh::MeshData data = casefixture::meshData()) {
         auto b = casefixture::bind(c, std::move(data));
@@ -76,8 +76,8 @@ namespace {
         }
         return p.prepared();
     }
-    /** @brief 替换测试定义中的物理字段。@param c 副本。@param time 时刻。@pre 表已验证。
-     * @return 同刻常量参考。@code auto d=freeze(c,1); @endcode */
+
+
     CaseDefinition freeze(CaseDefinition c, double time) {
         for (auto& source : c.sources_) {
             source.value_ = ConstantScalar{evaluate(source.value_, time)};

@@ -1,7 +1,12 @@
-#include <Backend/Mesh/FacetTopology.cuh>
-/** @file Geometry.cu
+/**
+ * @file src/Backend/FEM/Element/Geometry.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 实现尺度归一化带主元映射、母单元外向和相邻侧检查。
+ *
+ * @details 检查空间、网格和侧拓扑的一致性，并调用 Core 算法计算仿射映射和侧法向，保存可复用的几何结果。
  */
+#include <Backend/Mesh/FacetTopology.cuh>
+
 #include <Backend/FEM/Element/Geometry.cuh>
 #include <Core/Algorithms/FEM/Geometry.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
@@ -13,16 +18,35 @@
 namespace emberfield::fem {
     namespace {
         using Point = std::array<double, 3>;
-        /** @brief 统一抛出几何失败。@param code 代码。@param message 描述。@param cell 单元。
-         * @param side 可选侧。@pre 无。@note 无返回；总是抛异常。
-         * @code fail(code,"退化",cell); @endcode */
+        /*!
+         * @brief 统一抛出几何失败。
+         * @param[in] code 代码。
+         * @param[in] message 描述。
+         * @param[in] cell 单元。
+         * @param[in] side 可选侧。
+         * @pre 无。
+         * @note 无返回；总是抛异常。
+         * @code
+         * fail(code,"退化",cell);
+         * @endcode
+         */
         [[noreturn]] void fail(EvaluationCode code, const char* message, mesh::CellRef cell,
                                std::optional<std::size_t> side = {}) {
             throw EvaluationError(code, EvaluationStage::Geometry, message, cell, side);
         }
 
-        /** @brief 稳定长度。@param p 向量。@pre 无。@return 欧氏范数。
-         * @code auto n=norm(p); @endcode */
+        /*!
+         * @brief 稳定长度。
+
+         * @param[in] p 向量。
+
+         * @pre 无。
+
+         * @return 欧氏范数。
+         * @code
+         * auto n=norm(p);
+         * @endcode
+         */
         double norm(const Point& p) { return std::hypot(p[0], p[1], p[2]); }
 
     } // namespace

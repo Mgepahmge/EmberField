@@ -1,20 +1,18 @@
 #include <Backend/Solver/LinearAlgebra/CsrFactory.cuh>
-/** @file amg_native_test.cpp
- * @brief 独立主机算法对照 GPU 聚合阶段，并验证 V/W/F 的调度与数值动作。
- */
+
+
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
 #include <Backend/Solver/Preconditioner/Amg.cuh>
 #include <gtest/gtest.h>
 #include <numeric>
 #include <random>
 #include "NativeAggregationOracle.cuh"
-/** @brief 原生 AMG 算法与主机数学基准测试。 */
+
 namespace {
     using namespace emberfield;
-    /** @brief CUDA 测试环境。@code NativeAmgTest fixture; @endcode */
+
     class NativeAmgTest : public ::testing::Test {
     protected:
-        /** @brief 选择 GPU，无参数、无额外约束。@note 无返回值。@code SetUp(); @endcode */
         void SetUp() override {
             int count{};
             if (cudaGetDeviceCount(&count) != cudaSuccess || !count) {
@@ -23,8 +21,8 @@ namespace {
             ASSERT_EQ(cudaSetDevice(0), cudaSuccess);
         }
     };
-    /** @brief 构造带等权边、非对称边和孤立点的可重现稀疏方阵。
-     * @param n 阶数。@pre n>0。@return 严格对角占优矩阵。@code auto a=sample(61); @endcode */
+
+
     io::HostCsr sample(int n) {
         io::HostCsr a;
         a.rows_ = a.columns_ = n;
@@ -50,9 +48,8 @@ namespace {
         }
         return a;
     }
-    /** @brief 比较 GPU CSR 和独立主机基准。
-     * @param a GPU 矩阵。@param expected 主机矩阵。@pre 无额外约束。
-     * @note 无返回值。@code compare(a,expected); @endcode */
+
+
     void compare(const CsrMatrix<double>& a, const io::HostCsr& expected) {
         EXPECT_EQ(a.rowCount(), size_t(expected.rows_));
         EXPECT_EQ(linalg::detail::hostCopy(a.rowOffsets()), expected.offsets_);
@@ -151,15 +148,14 @@ namespace {
         EXPECT_TRUE(factor.singular_);
         EXPECT_FALSE(factor.factored_);
     }
-    /** @brief 不使用循环调度器的主机数值基准，固定 Jacobi 和直接消元。
-     * @details 从稀疏主机矩阵构造层次，显式实现参考的 V/W/F 递归，独立验证 GPU 调度与初值。
-     * @code HostCycle oracle(matrix); auto expected=oracle.apply(AmgCycle::W,b); @endcode */
+
+
     class HostCycle {
-        std::vector<io::HostCsr> matrices_; ///< 主机层次。
-        std::vector<testoracle::AggregateMap> maps_; ///< 聚合表。
-        std::vector<std::vector<double>> rhs_, x_; ///< 每层右端与近似解。
-        /** @brief 主机 Jacobi 一次更新。@param d 层。@pre 状态有效。@note 无返回值。@code smooth(0); @endcode
-         */
+        std::vector<io::HostCsr> matrices_;
+        std::vector<testoracle::AggregateMap> maps_;
+        std::vector<std::vector<double>> rhs_, x_;
+
+
         void smooth(size_t d) {
             const auto& a = matrices_[d];
             auto next = x_[d];
@@ -175,8 +171,8 @@ namespace {
             }
             x_[d] = std::move(next);
         }
-        /** @brief 限制右端或残差。@param d 层。@param residual 是否残差。
-         * @pre 层非粗层。@note 无返回值。@code restrict(0,true); @endcode */
+
+
         void restrict(size_t d, bool residual) {
             auto fine = rhs_[d];
             const auto& a = matrices_[d];
@@ -192,14 +188,14 @@ namespace {
                 rhs_[d + 1][maps_[d].fineToCoarse_[i]] += fine[i];
             }
         }
-        /** @brief 累加延拓。@param d 层。@pre 非粗层。@note 无返回值。@code prolong(0); @endcode */
+
         void prolong(size_t d) {
             for (size_t i = 0; i < x_[d].size(); ++i) {
                 x_[d][i] += x_[d + 1][maps_[d].fineToCoarse_[i]];
             }
         }
-        /** @brief 主机部分主元消元直接解。@param d 粗层。@pre 非奇异。@note 无返回值。@code solve(d); @endcode
-         */
+
+
         void solve(size_t d) {
             const auto& a = matrices_[d];
             int n = a.rows_;
@@ -236,8 +232,8 @@ namespace {
                 x_[d][i] = v / m[i * n + i];
             }
         }
-        /** @brief 独立递归 V 或 W。@param d 层。@param w 是否 W。@param zero 是否清零。
-         * @pre 状态完整。@note 无返回值。@code vw(0,true,true); @endcode */
+
+
         void vw(size_t d, bool w, bool zero) {
             if (zero) {
                 std::fill(x_[d].begin(), x_[d].end(), 0);
@@ -255,8 +251,8 @@ namespace {
             prolong(d);
             smooth(d);
         }
-        /** @brief 独立实现参考嵌套 F。@param d 层。@pre 状态完整。
-         * @note 无返回值。@code f(0); @endcode */
+
+
         void f(size_t d) {
             std::fill(x_[d].begin(), x_[d].end(), 0);
             if (d + 1 == matrices_.size()) {
@@ -270,8 +266,6 @@ namespace {
         }
 
     public:
-        /** @brief 构造主机层次。@param a 最细矩阵。@pre 可粗化到 <=4 阶。
-         * @note 无返回值。@code HostCycle oracle(a); @endcode */
         explicit HostCycle(io::HostCsr a) {
             for (;;) {
                 matrices_.push_back(a);
@@ -285,8 +279,8 @@ namespace {
                 maps_.push_back(std::move(t));
             }
         }
-        /** @brief 求主机循环动作。@param kind 类型。@param b 右端。@pre 维度正确。
-         * @return 近似解。@code auto x=oracle.apply(kind,b); @endcode */
+
+
         std::vector<double> apply(AmgCycle kind, const std::vector<double>& b) {
             rhs_[0] = b;
             if (kind == AmgCycle::F) {
@@ -298,8 +292,8 @@ namespace {
             return x_[0];
         }
     };
-    /** @brief 构造一维 Poisson 主机矩阵。@param n 阶数。@pre 正数。
-     * @return CSR。@code auto a=poissonHost(127); @endcode */
+
+
     io::HostCsr poissonHost(int n) {
         io::HostCsr a;
         a.rows_ = a.columns_ = n;
@@ -319,8 +313,8 @@ namespace {
         }
         return a;
     }
-    /** @brief 比较三种 GPU 循环和独立主机递归，并验证线性、别名及求解。
-     * @pre GPU 可用。@note 无返回值。@code checkCycles<double,int>(); @endcode */
+
+
     template <linalg::Scalar T, CsrIndex I>
     void checkCycles() {
         const auto host = poissonHost(127);

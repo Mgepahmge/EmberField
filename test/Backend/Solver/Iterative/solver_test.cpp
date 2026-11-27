@@ -1,6 +1,3 @@
-/** @file solver_test.cpp
- * @brief 验证平滑、预条件和求解接口的数学行为及生命周期。
- */
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
 #include <Backend/Solver/Preconditioner/Amg.cuh>
 #include <Backend/Solver/Preconditioner/Identity.cuh>
@@ -8,18 +5,14 @@
 #include <gtest/gtest.h>
 #include <limits>
 
-/** @brief 包含求解器解析解与异常路径测试。 */
+
 namespace {
     using namespace emberfield;
-    /** @brief CUDA 求解测试环境。
-     * @code SolverTest<double> fixture; @endcode
-     */
+
+
     template <linalg::Scalar T>
     class SolverTest : public ::testing::Test {
     protected:
-        /** @brief 激活设备，无参数、无额外约束。@note 无返回值。
-         * @code SetUp(); @endcode
-         */
         void SetUp() override {
             int count{};
             if (cudaGetDeviceCount(&count) != cudaSuccess || !count) {
@@ -30,10 +23,8 @@ namespace {
     };
     using Precisions = ::testing::Types<float, double>;
     TYPED_TEST_SUITE(SolverTest, Precisions);
-    /** @brief 建立一维 Poisson 或非对称三对角系统。@tparam T 精度。@tparam I 索引。
-     * @param n 行数。@param nonsymmetric 是否非对称。
-     * @pre n 正。@return 系数矩阵。@code auto a = poisson<double>(20); @endcode
-     */
+
+
     template <linalg::Scalar T, CsrIndex I = int>
     CsrMatrix<T, I> poisson(int n, bool nonsymmetric = false) {
         std::vector<I> offsets{0}, columns;

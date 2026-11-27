@@ -1,5 +1,9 @@
 # Matrix Market 用户手册
 
+## 核查矩阵和求解条件
+
+先区分文件读入成功与迭代求解成功。检查维度、数值精度和矩阵的对称性前提，再决定求解方法。读取对称格式时，格式中的对称声明用于解释输入条目，正定性仍由调用方根据问题判定。
+
 ## 输入格式
 
 `<Frontend/IO/Matrix/MatrixMarket.cuh>` 提供 `emberfield::io::readMatrixMarket`，从输入流读取

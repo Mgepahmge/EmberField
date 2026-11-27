@@ -1,6 +1,16 @@
-/** @file Mesh.cu
+/**
+ * @file src/Core/DataStructure/Mesh/Mesh.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 验证宿主网格结构并建立独立于持久标签的连续索引。
+ *
+ * @details 提供可跨计算层使用的数据表示及资源约定。
  */
+
+/**
+ * @namespace emberfield::mesh
+ * @brief 表示 Gmsh 网格实体、单元和 facet 拓扑。
+ */
+
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <Core/DataStructure/Mesh/Mesh.cuh>
 #include <algorithm>
@@ -11,20 +21,42 @@
 
 namespace emberfield::mesh {
     namespace {
-        /** @brief 拒绝非法结构。@param condition 要求满足的条件。@param message 上下文。
-         * @pre message有效。@note 无返回值，失败抛invalid_argument。@code require(n>0,"size"); @endcode */
+        /*!
+         * @brief 拒绝非法结构。
+         * @param[in] condition 要求满足的条件。
+         * @param[in] message 上下文。
+         * @pre message有效。
+         * @note 无返回值，失败抛invalid_argument。
+         * @code
+         * require(n>0,"size");
+         * @endcode
+         */
         void require(bool condition, const char* message) {
             if (!condition) {
                 throw std::invalid_argument(message);
             }
         }
-        /** @brief 检查实体键。@param key 实体身份。@pre 无。@note 无返回值。
-         * @code validateKey({2,1}); @endcode */
+        /*!
+         * @brief 检查实体键。
+         * @param[in] key 实体身份。
+         * @pre 无。
+         * @note 无返回值。
+         * @code
+         * validateKey({2,1});
+         * @endcode
+         */
         void validateKey(EntityKey key) {
             require(key.dimension_ >= 0 && key.dimension_ <= 3 && key.tag_ >= 0, "Invalid mesh entity key");
         }
-        /** @brief 检查浮点样本。@param values 数值视图。@pre 无。@note 无返回值。
-         * @code finite(node.position_); @endcode */
+        /*!
+         * @brief 检查浮点样本。
+         * @param[in] values 数值视图。
+         * @pre 无。
+         * @note 无返回值。
+         * @code
+         * finite(node.position_);
+         * @endcode
+         */
         void finite(std::span<const double> values) {
             for (double value : values) {
                 require(std::isfinite(value), "Nonfinite mesh coordinate or attribute");

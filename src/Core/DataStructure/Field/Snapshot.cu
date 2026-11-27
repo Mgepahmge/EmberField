@@ -1,6 +1,16 @@
-/** @file Snapshot.cu
+/**
+ * @file src/Core/DataStructure/Field/Snapshot.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 实现类型化数组、UTF-8文本、可视化拓扑与快照的完整性检查。
+ *
+ * @details 提供可跨计算层使用的数据表示及资源约定。
  */
+
+/**
+ * @namespace emberfield::field
+ * @brief 表示用于后处理和输出的计算网格与场快照。
+ */
+
 #include <Core/DataStructure/Field/Snapshot.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <cmath>
@@ -10,9 +20,17 @@
 
 namespace emberfield::field {
     namespace {
-        /** @brief 校验数组集合和名称。@param arrays 数组。@param tuples 所需元组数，空表示任意。
-         * @param names 已使用名称。@pre 无。@note 无返回值，错误invalid_argument。
-         * @code arraysChecked(a,3,names); @endcode */
+        /*!
+         * @brief 校验数组集合和名称。
+         * @param[in] arrays 数组。
+         * @param[in] tuples 所需元组数，空表示任意。
+         * @param[in] names 已使用名称。
+         * @pre 无。
+         * @note 无返回值，错误invalid_argument。
+         * @code
+         * arraysChecked(a,3,names);
+         * @endcode
+         */
         void arraysChecked(std::span<const NumericArray> arrays, std::optional<std::uint64_t> tuples,
                            std::set<std::string>& names) {
             for (const auto& a : arrays) {

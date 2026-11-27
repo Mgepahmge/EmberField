@@ -1,6 +1,3 @@
-/** @file thermal_element_test.cpp
- * @brief 以解析矩阵、单位尺度和错误输入验证独立热运算。
- */
 #include <Backend/Thermal/ElementOperations.cuh>
 #include <cmath>
 #include <gtest/gtest.h>
@@ -10,8 +7,8 @@ namespace {
     using namespace emberfield;
     using namespace thermal;
     using namespace integrationfixture;
-    /** @brief 常量点样本。@param q 点数。@param v 值。@pre 无。
-     * @return 拥有数组。@code auto a=sample(3,2); @endcode */
+
+
     std::vector<double> sample(std::size_t q, double v) { return std::vector<double>(q, v); }
     TEST(ThermalElement, TriangleAnalyticMatricesAndSource) {
         const auto t = fem::evaluateCellIntegration(geometry(data()), 0);

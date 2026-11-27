@@ -1,9 +1,16 @@
-/** @file CsrChecks.cu @brief 规范CSR结构和有限数值的同步设备检查，不保存可变输入缓存。 */
+/**
+ * @file src/Backend/Solver/LinearAlgebra/CsrChecks.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 规范CSR结构和有限数值的同步设备检查，不保存可变输入缓存。
+ *
+ * @details 为线性求解准备或复用数据与执行资源。
+ */
 #include <Backend/Solver/LinearAlgebra/Backend.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <Core/Operators/Sparse/Checks.cuh>
 #include "../../../Core/DataStructure/Execution/DeviceChecks.cuh"
-/** @brief CSR规范结构和有限值的设备检查。 */
+/**
+ * @brief CSR规范结构和有限值的设备检查。 */
 namespace emberfield::linalg::detail {
     namespace {} // namespace
     template <CsrIndex I>

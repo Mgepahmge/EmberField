@@ -1,19 +1,15 @@
-/** @file multigrid_operations_test.cpp
- * @brief 独立验证求解流程依赖的对角线、残差、延拓、Galerkin 与粗层 LU 运算。
- */
 #include <Backend/Solver/LinearAlgebra/CoarseLu.cuh>
 #include <Backend/Solver/LinearAlgebra/Diagonal.cuh>
 #include <Backend/Solver/LinearAlgebra/IterationContext.cuh>
 #include <gtest/gtest.h>
 
-/** @brief 独立数学运算测试，不依赖任何求解组件。 */
+
 namespace {
     using namespace emberfield;
-    /** @brief 设备测试环境。@code MultigridOperationTest<double> fixture; @endcode */
+
     template <linalg::Scalar T>
     class MultigridOperationTest : public ::testing::Test {
     protected:
-        /** @brief 激活 CUDA 设备，无参数、无额外约束。@note 无返回值。@code SetUp(); @endcode */
         void SetUp() override {
             int count{};
             if (cudaGetDeviceCount(&count) != cudaSuccess || !count) {

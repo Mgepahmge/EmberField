@@ -1,6 +1,3 @@
-/** @file storage.cu
- * @brief 演示向量、稠密矩阵、CSR 矩阵以及不同内存策略上的内核访问。
- */
 #include <Core/DataStructure/Storage/CsrMatrix.cuh>
 #include <Core/DataStructure/Storage/DenseMatrix.cuh>
 #include <Core/DataStructure/Storage/Vector.cuh>
@@ -8,13 +5,10 @@
 #include <array>
 #include <iostream>
 
-/** @brief 包含数据结构示例的内核与错误检查辅助函数。 */
+
 namespace {
-    /** @brief 在 GPU 上按指定倍数缩放连续元素。
-     * @param values 可写设备指针。@param count 元素数。@param scale 缩放倍数。
-     * @pre values 覆盖 count 个元素，所属设备是当前设备。@note 无返回值。
-     * @code scaleValues<<<1, 32>>>(vector.deviceData(), vector.size(), 2.0); @endcode
-     */
+
+
     __global__ void scaleValues(double* values, std::size_t count, double scale) {
         const auto index = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
         if (index < count) {
@@ -22,10 +16,7 @@ namespace {
         }
     }
 
-    /** @brief 将 CUDA 失败转换为项目异常。@param result CUDA 结果。@param operation 操作名称。
-     * @pre operation 有效。@note 无返回值。
-     * @code checkCuda(cudaDeviceSynchronize(), "cudaDeviceSynchronize"); @endcode
-     */
+
     void checkCuda(cudaError_t result, const char* operation) {
         if (result != cudaSuccess) {
             throw emberfield::CudaError(result, operation);
@@ -33,11 +24,7 @@ namespace {
     }
 } // namespace
 
-/** @brief 在三种设备可访问内存中运行向量内核，并验证稠密与稀疏矩阵存储。
- * @details 无参数，输出各策略的内核验证结果。
- * @pre 设备支持映射内存和统一内存。@return 成功返回 0，发生异常时返回 1。
- * @code ./build/example/storage @endcode
- */
+
 int main() {
     using namespace emberfield;
     try {

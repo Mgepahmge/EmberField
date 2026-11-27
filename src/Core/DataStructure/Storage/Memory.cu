@@ -1,6 +1,16 @@
-/** @file Memory.cu
+/**
+ * @file src/Core/DataStructure/Storage/Memory.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 实现 CUDA 内存策略分派、设备归属管理与同步数据传输。
+ *
+ * @details 提供可跨计算层使用的数据表示及资源约定。
  */
+
+/**
+ * @namespace emberfield::detail
+ * @brief 实现共享类型和 CUDA 包装所需的内部辅助例程。
+ */
+
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <Core/DataStructure/Storage/Memory.cuh>
 
@@ -11,9 +21,15 @@
 namespace emberfield {
     namespace detail {
         namespace {
-            /** @brief 检查 CUDA 调用结果，失败时抛出异常。
-             * @param result CUDA 结果。@param operation 操作名称。@pre operation 有效。@note 无返回值。
-             * @code checkCuda(cudaGetLastError(), "kernel launch"); @endcode
+            /*!
+             * @brief 检查 CUDA 调用结果，失败时抛出异常。
+             * @param[in] result CUDA 结果。
+             * @param[in] operation 操作名称。
+             * @pre operation 有效。
+             * @note 无返回值。
+             * @code
+             * checkCuda(cudaGetLastError(), "kernel launch");
+             * @endcode
              */
             void checkCuda(cudaError_t result, const char* operation) {
                 if (result != cudaSuccess) {
@@ -21,13 +37,22 @@ namespace emberfield {
                 }
             }
 
-            /** @brief 在操作期间激活所属设备，退出时恢复调用方设备。
-             * @code DeviceScope scope(device); @endcode
+            /**
+             * @brief 在操作期间激活所属设备，退出时恢复调用方设备。
+             * @code
+             * DeviceScope scope(device);
+             * @endcode
              */
             class DeviceScope {
             public:
-                /** @brief 激活指定设备。@param device 目标设备。@pre 编号有效。@note 无返回值。
-                 * @code DeviceScope scope(0); @endcode
+                /*!
+                 * @brief 激活指定设备。
+                 * @param[out] device 目标设备。
+                 * @pre 编号有效。
+                 * @note 无返回值。
+                 * @code
+                 * DeviceScope scope(0);
+                 * @endcode
                  */
                 explicit DeviceScope(int device) {
                     checkCuda(cudaGetDevice(&previousDevice_), "cudaGetDevice");
@@ -35,8 +60,12 @@ namespace emberfield {
                         checkCuda(cudaSetDevice(device), "cudaSetDevice");
                     }
                 }
-                /** @brief 尽力恢复原设备，无参数、无额外约束。@note 无返回值。
-                 * @code { DeviceScope scope(0); } @endcode
+                /**
+                 * @brief 尽力恢复原设备，无参数、无额外约束。
+                 * @note 无返回值。
+                 * @code
+                 * { DeviceScope scope(0); }
+                 * @endcode
                  */
                 ~DeviceScope() noexcept { (void)cudaSetDevice(previousDevice_); }
                 /// 禁止复制设备切换守卫，防止重复恢复上下文。
@@ -45,11 +74,20 @@ namespace emberfield {
                 DeviceScope& operator=(const DeviceScope&) = delete;
 
             private:
-                int previousDevice_{}; ///< 调用方原先激活的设备编号。
+                int previousDevice_{}; //!< 调用方原先激活的设备编号。
             };
 
-            /** @brief 分配全局内存。@param bytes 字节数。@pre bytes 非零且设备可用。
-             * @return 分配地址，失败抛异常。@code auto* pointer = allocate(GlobalMemory{}, 64); @endcode
+            /*!
+             * @brief 分配全局内存。
+
+             * @param[in] bytes 字节数。
+
+             * @pre bytes 非零且设备可用。
+             * @return 分配地址，失败抛异常。
+
+             * @code
+             * auto* pointer = allocate(GlobalMemory{}, 64);
+             * @endcode
              */
             void* allocate(GlobalMemory, std::size_t bytes) {
                 EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::detail::allocate/GlobalMemory",
@@ -58,8 +96,14 @@ namespace emberfield {
                 checkCuda(cudaMalloc(&result, bytes), "cudaMalloc");
                 return result;
             }
-            /** @brief 分配页锁定主机内存。@param bytes 字节数。@pre bytes 非零且 CUDA 可用。
-             * @return 分配地址，失败抛异常。@code auto* pointer = allocate(PinnedMemory{}, 64); @endcode
+            /*!
+             * @brief 分配页锁定主机内存。
+             * @param[in] bytes 字节数。
+             * @pre bytes 非零且 CUDA 可用。
+             * @return 分配地址，失败抛异常。
+             * @code
+             * auto* pointer = allocate(PinnedMemory{}, 64);
+             * @endcode
              */
             void* allocate(PinnedMemory, std::size_t bytes) {
                 EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::detail::allocate/PinnedMemory",
@@ -68,8 +112,14 @@ namespace emberfield {
                 checkCuda(cudaMallocHost(&result, bytes), "cudaMallocHost");
                 return result;
             }
-            /** @brief 分配映射主机内存。@param bytes 字节数。@pre bytes 非零且设备支持映射。
-             * @return 主机地址，失败抛异常。@code auto* pointer = allocate(MappedMemory{}, 64); @endcode
+            /*!
+             * @brief 分配映射主机内存。
+             * @param[in] bytes 字节数。
+             * @pre bytes 非零且设备支持映射。
+             * @return 主机地址，失败抛异常。
+             * @code
+             * auto* pointer = allocate(MappedMemory{}, 64);
+             * @endcode
              */
             void* allocate(MappedMemory, std::size_t bytes) {
                 EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::detail::allocate/MappedMemory",
@@ -86,8 +136,14 @@ namespace emberfield {
                 checkCuda(cudaHostAlloc(&result, bytes, cudaHostAllocMapped), "cudaHostAlloc");
                 return result;
             }
-            /** @brief 分配统一内存。@param bytes 字节数。@pre bytes 非零且设备支持统一内存。
-             * @return 分配地址，失败抛异常。@code auto* pointer = allocate(ManagedMemory{}, 64); @endcode
+            /*!
+             * @brief 分配统一内存。
+             * @param[in] bytes 字节数。
+             * @pre bytes 非零且设备支持统一内存。
+             * @return 分配地址，失败抛异常。
+             * @code
+             * auto* pointer = allocate(ManagedMemory{}, 64);
+             * @endcode
              */
             void* allocate(ManagedMemory, std::size_t bytes) {
                 EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::detail::allocate/ManagedMemory",
@@ -96,20 +152,44 @@ namespace emberfield {
                 checkCuda(cudaMallocManaged(&result, bytes), "cudaMallocManaged");
                 return result;
             }
-            /** @brief 尽力释放全局内存。@param pointer 所属设备上的分配地址。
-             * @pre 外部异步访问已结束。@note 无返回值。@code deallocate(GlobalMemory{}, pointer); @endcode
+            /*!
+             * @brief 尽力释放全局内存。
+             * @param[in] pointer 所属设备上的分配地址。
+             * @pre 外部异步访问已结束。
+             * @note 无返回值。
+             * @code
+             * deallocate(GlobalMemory{}, pointer);
+             * @endcode
              */
             void deallocate(GlobalMemory, void* pointer) noexcept { (void)cudaFree(pointer); }
-            /** @brief 尽力释放页锁定主机内存。@param pointer 对应分配地址。
-             * @pre 外部异步访问已结束。@note 无返回值。@code deallocate(PinnedMemory{}, pointer); @endcode
+            /*!
+             * @brief 尽力释放页锁定主机内存。
+             * @param[in] pointer 对应分配地址。
+             * @pre 外部异步访问已结束。
+             * @note 无返回值。
+             * @code
+             * deallocate(PinnedMemory{}, pointer);
+             * @endcode
              */
             void deallocate(PinnedMemory, void* pointer) noexcept { (void)cudaFreeHost(pointer); }
-            /** @brief 尽力释放映射主机内存。@param pointer 主机分配地址。
-             * @pre 外部异步访问已结束。@note 无返回值。@code deallocate(MappedMemory{}, pointer); @endcode
+            /*!
+             * @brief 尽力释放映射主机内存。
+             * @param[in] pointer 主机分配地址。
+             * @pre 外部异步访问已结束。
+             * @note 无返回值。
+             * @code
+             * deallocate(MappedMemory{}, pointer);
+             * @endcode
              */
             void deallocate(MappedMemory, void* pointer) noexcept { (void)cudaFreeHost(pointer); }
-            /** @brief 尽力释放统一内存。@param pointer 所属设备上的分配地址。
-             * @pre 外部异步访问已结束。@note 无返回值。@code deallocate(ManagedMemory{}, pointer); @endcode
+            /*!
+             * @brief 尽力释放统一内存。
+             * @param[in] pointer 所属设备上的分配地址。
+             * @pre 外部异步访问已结束。
+             * @note 无返回值。
+             * @code
+             * deallocate(ManagedMemory{}, pointer);
+             * @endcode
              */
             void deallocate(ManagedMemory, void* pointer) noexcept { (void)cudaFree(pointer); }
         } // namespace

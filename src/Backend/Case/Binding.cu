@@ -1,7 +1,12 @@
-#include <Backend/Mesh/FacetTopology.cuh>
-/** @file Binding.cu
+/**
+ * @file src/Backend/Case/Binding.cu
+ * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 实现算例到活动域的事务绑定，明确区分身份合法与后端可执行。
+ *
+ * @details 根据物理组及活动域把材料、载荷和约束绑定到网格实体。完整绑定成功后才返回可供后续阶段使用的模型。
  */
+#include <Backend/Mesh/FacetTopology.cuh>
+
 #include <Backend/Case/Binding.cuh>
 #include <Backend/Case/Region.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
@@ -21,24 +26,49 @@ namespace emberfield::problem {
         return p;
     }
     namespace {
-        /** @brief 生成独立绑定诊断。@param report 结果集合。@param code 错误码。
-         * @param path 字段路径。@param message 消息。@param id 定义id。@param tag 单元标签。
-         * @pre 无。@note 无返回值。@code issue(report,"MATERIAL_GAP","/","缺失"); @endcode */
+        /*!
+         * @brief 生成独立绑定诊断。
+         * @param[out] report 结果集合。
+         * @param[in] code 错误码。
+         * @param[in] path 字段路径。
+         * @param[in] message 消息。
+         * @param[in] id 定义id。
+         * @param[in] tag 单元标签。
+         * @pre 无。
+         * @note 无返回值。
+         * @code
+         * issue(report,"MATERIAL_GAP","/","缺失");
+         * @endcode
+         */
         void issue(Diagnostics& report, std::string code, std::string path, std::string message, std::string id = {},
                    std::optional<mesh::Tag> tag = {}) {
             report.add({Severity::Error, std::move(code), std::move(path), std::move(id), tag, std::move(message),
                         "检查网格分组及算例定义"});
         }
-        /** @brief 判断首个计算后端计划支持的域布局；不表示已存在组装器。
-         * @param t 参考类型。@param dimension 物理维数。@pre 无。
-         * @return 是否为完整一阶Triangle3/Tet4。@code auto ok=firstOrderDomain(type,2); @endcode */
+        /*!
+         * @brief 判断首个计算后端计划支持的域布局；不表示已存在组装器。
+         * @param[in] t 参考类型。
+         * @param[in] dimension 物理维数。
+         * @pre 无。
+         * @return 是否为完整一阶Triangle3/Tet4。
+         * @code
+         * auto ok=firstOrderDomain(type,2);
+         * @endcode
+         */
         bool firstOrderDomain(const mesh::ElementType& t, int dimension) {
             return t.order_ == 1 && t.referenceLayout_ == "complete" && t.dimension_ == dimension &&
                 ((dimension == 2 && t.family_ == mesh::CellFamily::Triangle && t.nodeCount_ == 3) ||
                  (dimension == 3 && t.family_ == mesh::CellFamily::Tetrahedron && t.nodeCount_ == 4));
         }
-        /** @brief 判断可靠的显式低维线性布局。@param t 参考类型。@pre 无。
-         * @return 是否可按完整节点身份匹配线性侧。@code auto ok=linearBoundary(type); @endcode */
+        /*!
+         * @brief 判断可靠的显式低维线性布局。
+         * @param[in] t 参考类型。
+         * @pre 无。
+         * @return 是否可按完整节点身份匹配线性侧。
+         * @code
+         * auto ok=linearBoundary(type);
+         * @endcode
+         */
         bool linearBoundary(const mesh::ElementType& t) {
             return t.order_ == 1 && t.referenceLayout_ == "complete" &&
                 ((t.dimension_ == 1 && t.family_ == mesh::CellFamily::Segment && t.nodeCount_ == 2) ||

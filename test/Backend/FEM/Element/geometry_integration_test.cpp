@@ -1,6 +1,3 @@
-/** @file geometry_integration_test.cpp
- * @brief 用解析变换、矩条件、局部侧序及失败边界验证几何和积分。
- */
 #include <algorithm>
 #include <cmath>
 #include <future>
@@ -12,8 +9,8 @@ namespace {
     using namespace emberfield;
     using namespace fem;
     using namespace integrationfixture;
-    /** @brief 取得几何失败代码。@param m 数据。@param o 策略。@pre 夹具结构合法。
-     * @return 失败代码；意外成功为测试失败。@code auto c=error(data()); @endcode */
+
+
     EvaluationCode error(mesh::MeshData m, GeometryOptions o = {}) {
         try {
             auto unused = geometry(std::move(m), o);
@@ -218,8 +215,8 @@ namespace {
         EXPECT_THROW(evaluateFacetIntegration(p, 99), std::out_of_range);
         EXPECT_THROW(evaluateCellIntegration({}, 0), std::invalid_argument);
     }
-    /** @brief 小阶乘供独立矩oracle。@param n 小非负数。@pre n<10。
-     * @return n!。@code auto f=factorial(3); @endcode */
+
+
     double factorial(unsigned n) {
         double f = 1;
         for (unsigned i = 2; i <= n; ++i) {

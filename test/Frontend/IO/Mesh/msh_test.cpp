@@ -1,6 +1,3 @@
-/** @file msh_test.cpp
- * @brief 覆盖MSH文本、二进制、旧版、元数据和损坏输入，所有用例在宿主执行。
- */
 #include <Frontend/IO/Mesh/Msh.cuh>
 #include <algorithm>
 #include <bit>
@@ -13,8 +10,8 @@
 namespace {
     using namespace emberfield::mesh;
     using namespace emberfield::io;
-    /** @brief 提供手写4.1输入。@pre 无。@return 文本。
-     * @code auto input=fixture(); @endcode */
+
+
     std::string fixture() {
         return R"($MeshFormat
 4.1 0 8
@@ -49,14 +46,14 @@ $Periodic
 $EndPeriodic
 )";
     }
-    /** @brief 从字符串解析文档。@param text 输入。@pre 合法输入。@return 文档。
-     * @code auto d=parse(fixture()); @endcode */
+
+
     MshDocument parse(const std::string& text) {
         std::istringstream in(text, std::ios::in | std::ios::binary);
         return readMsh(in);
     }
-    /** @brief 往返测试。@param d 文档。@param e 编码。@param v 版本。@pre 可表示。
-     * @return 独立文档。@code auto r=roundtrip(d,MshEncoding::Ascii); @endcode */
+
+
     MshDocument roundtrip(const MshDocument& d, MshEncoding e, MshVersion v = MshVersion::V41) {
         std::ostringstream out(std::ios::out | std::ios::binary);
         writeMsh(out, d, e, v);
@@ -171,9 +168,8 @@ $EndPeriodic
             }
         }
     }
-    /** @brief 手工构造指定端序、指定宽度的二进制网格。@tparam T 数值类型。
-     * @param out 流。@param value 数值。@pre 算术类型。@note 无返回值。
-     * @code appendBig(out,1); @endcode */
+
+
     template <class T>
         requires std::is_arithmetic_v<T>
     void appendBig(std::ostream& out, T value) {
