@@ -1,9 +1,10 @@
 /**
  * @file include/Frontend/ResourceLimits.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 完整运行的分阶段资源策略及逐字段输出覆盖。
+ * @brief 定义用户侧发布及文件读取资源限额。
  *
- * @details 组合从输入读取到结果输出的各项预算，保留分模块的默认值，并允许按字段覆盖输出配置。
+ * @details
+ * 类型记录文件与导出大小、安全路径处理和输出资源的约束。可选覆盖项在运行前与默认配置合并，形成前端与相应计算阶段使用的限制。
  */
 #pragma once
 #include <Backend/Case/Assembly.cuh>

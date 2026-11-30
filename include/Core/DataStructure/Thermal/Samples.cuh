@@ -1,9 +1,10 @@
 /**
  * @file include/Core/DataStructure/Thermal/Samples.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 热后处理的设备输入和结果布局，不持有资源。
+ * @brief 定义温度后处理的设备样本与规约结果。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details 定长样本为 P1 梯度、边界功率和温度插值提供
+ * DOF、权重、梯度与测度。布局可直接上传设备，规约数据按对应物理量返回。
  */
 #pragma once
 #include <cstdint>

@@ -1,9 +1,9 @@
 /**
  * @file include/Core/DataStructure/FEM/ReferenceElement.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 定义独立于实际几何、物理算例和积分规则的标量参考有限元。
+ * @brief 定义参考有限元及本地节点与侧的表示。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details 类型按几何族、阶数、基族区分参考元素，保存局部点和参考梯度数据的布局。侧映射表达参考迹顺序到母元的对应关系。
  */
 #pragma once
 #include <Core/DataStructure/Mesh/Mesh.cuh>

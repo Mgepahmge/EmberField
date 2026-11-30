@@ -1,9 +1,10 @@
 /**
  * @file src/Frontend/CLI/ConvergenceProgress.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 用首轮残差到真实阈值的距离展示收敛。
+ * @brief 将求解器残差快照转换为可显示进度。
  *
- * @details 处理命令行流程及用户可见状态。
+ * @details 以初始误差、当前误差和目标阈值生成有界估计，并处理缺失或不适用的状态。UI
+ * 可据此更新提示，不需要预先知道最终迭代数。
  */
 #pragma once
 #include <Core/DataStructure/Solver/IterationObserver.cuh>

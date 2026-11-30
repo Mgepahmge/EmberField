@@ -1,9 +1,9 @@
 /**
  * @file include/Core/DataStructure/Storage/CudaBuffer.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 定义具有值语义和可变内存策略的类型化 CUDA 缓冲区。
+ * @brief 管理设备相关存储的专有所有权及复制。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details 缓冲区按策略分配全局、统一或页锁定内存，记录设备和大小。转移接口区分深复制、移动及设备或主机访问限制。
  */
 #pragma once
 
@@ -57,6 +57,14 @@ namespace emberfield {
         explicit CudaBuffer(MemoryStrategy strategy = GlobalMemory{}) noexcept : storage_(strategy) {}
         /*!
          * @brief 分配指定数量的未初始化元素。
+         *
+         * @details 把元素数转换为字节数后由底层所有者按策略分配。非空缓冲区记录当前 CUDA 设备；零元素时只保留策略信息。
+         *
+         * 缓冲区适用于平凡元素，分配后由调用方初始化。根据策略选择主机地址、设备地址或复制接口。
+         *
+         * @throws std::length_error 元素总字节数超出可表示范围。
+         * @throws CudaError 设备查询或分配失败。
+         *
          * @param[in] count 元素数。
          * @param[in] strategy 内存策略。
          * @pre 字节数不溢出，非零分配需要 CUDA。
@@ -69,6 +77,14 @@ namespace emberfield {
             storage_(detail::checkedProduct(count, sizeof(T)), strategy) {}
         /*!
          * @brief 从主机数组构造缓冲区。
+         *
+         * @details
+         * 按主机数组的元素数和指定策略创建独立存储，再将所有元素复制进去。构造结束后缓冲区与原主机数组可分别持有。
+         *
+         * 分配新存储或复制失败时会清理已获取的内存。调用者仅需保持输入主机范围在本次构造期间有效。
+         *
+         * @throws CudaError 设备查询、分配或复制失败。
+         *
          * @param[in] values 主机元素。
          * @param[in] strategy 内存策略。
          * @pre values 有效，非零分配需要 CUDA。
@@ -132,6 +148,15 @@ namespace emberfield {
         ~CudaBuffer() = default;
         /*!
          * @brief 同步复制全部数据而保留目标类型及地址。
+         *
+         * @details 同步覆盖已分配的整个目标缓冲区。底层根据两个内存策略选择主机复制或 CUDA
+         * 复制，目标的设备、地址和策略保持原样。
+         *
+         * 源与目标均为非空时须在同一设备。调用者完成异步访问后可通过该入口反复更新同一块已分配空间。
+         *
+         * @throws std::invalid_argument 元素数量或非空缓冲区的设备不相容。
+         * @throws CudaError 设备切换或 CUDA 复制失败。
+         *
          * @param[in] other 来源。
          * @pre 元素数相同且非空存储属于同一设备，异步访问已结束。
          * @note 无返回值。
@@ -142,6 +167,14 @@ namespace emberfield {
         void copyDataFrom(const CudaBuffer& other) { storage_.copyDataFrom(other.storage_); }
         /*!
          * @brief 保留数据并转换内存类型，失败不改变对象。
+         *
+         * @details
+         * 新策略与当前属于不同类别时，空缓冲区只记住策略，非空缓冲区在原设备分配新存储并同步复制。成功后新策略和地址一起生效。
+         *
+         * 成功切换后用新的访问入口重新获取指针。分配或复制失败时原内容和地址保持有效。
+         *
+         * @throws CudaError 设备切换、分配或 CUDA 复制失败。
+         *
          * @param[in] strategy 新策略。
          * @pre 异步访问已结束。
          * @note 无返回值。
@@ -164,7 +197,16 @@ namespace emberfield {
         }
         /*!
          * @brief 同步导出全部元素至主机。
-         * @param[in] values 主机数组。
+         *
+         * @details
+         * 把全部元素复制到调用方提供的主机范围，要求其长度与缓冲区相同。成功返回时主机范围可用于结果读取或数值检查。
+         *
+         * 设备全局存储使用同步的设备到主机复制。其他策略可从对应主机地址复制。调用者先同步仍在更新该缓冲区的外部流。
+         *
+         * @param[out] values 用于接收全部元素的主机数组。
+         * @throws std::invalid_argument 输出容量不匹配。
+         * @throws CudaError 设备切换或 CUDA 复制失败。
+         *
          * @pre 元素数相同，异步访问已结束。
          * @note 无返回值。
          * @code

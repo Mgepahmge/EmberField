@@ -1,9 +1,9 @@
 /**
  * @file src/Frontend/CLI/Console.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 普通终端消息接收端，无ANSI控制序列。
+ * @brief 实现普通命令行显示的观察和输出接口。
  *
- * @details 处理命令行流程及用户可见状态。
+ * @details 普通控制台将运行阶段和求解反馈映射到文本输出。运行会话和结果发布通过共享 Frontend 入口执行。
  */
 #pragma once
 #include <Core/DataStructure/Case/RunObserver.cuh>

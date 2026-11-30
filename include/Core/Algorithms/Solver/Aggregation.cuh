@@ -1,11 +1,10 @@
 /**
  * @file include/Core/Algorithms/Solver/Aggregation.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 显式借用匹配和吸收工作区的AMG算法。
+ * @brief 执行代数多重网格的匹配与单点处理阶段。
  *
- * @details 按计算步骤组织操作，并显式接收输入与可写工作区。
+ * @details 算法在借入的图、映射和工作区之间组织同步互选、匹配及单点吸收设备操作。工作区及中间数组容量由层次准备者提供。
  */
-
 /**
  * @namespace emberfield::algorithms::solver
  * @brief 组织基于强连接图的匹配及单点聚集。

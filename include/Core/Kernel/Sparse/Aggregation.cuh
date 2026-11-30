@@ -1,11 +1,11 @@
 /**
  * @file include/Core/Kernel/Sparse/Aggregation.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 设备计算实现。
+ * @brief 实现 AMG 强图、匹配、层传输和粗矩阵计算所需的设备步骤。
  *
- * @details 设备函数由对应 Operator 配置并启动，调用方按接口准备设备存储。
+ * @details 文件汇集逐点、逐边或逐聚合处理的 kernel，包括权重检查、互选接收、成员整理、限制、延拓及小规模
+ * LU。分阶段编排和中间存储由上层完成。
  */
-
 /**
  * @namespace emberfield::kernels::aggregation
  * @brief 执行稀疏强连接、聚集和层间转移。
@@ -33,16 +33,16 @@ namespace emberfield::kernels::aggregation {
 
     /*!
      * @brief 压缩坐标键。
-
+     *
      * @param[in] r 行。
-
+     *
      * @param[in] c 列。
-
+     *
      * @param[in] bits 列位宽。
      * @pre 位宽可容纳列。
-
+     *
      * @return 键。
-
+     *
      * @code
      * sortKey(1,2,8);
      * @endcode
@@ -52,13 +52,13 @@ namespace emberfield::kernels::aggregation {
     /*!
      * @brief 对称边哈希，用于匹配强度相同时的确定性选择。
      * @param[in] i 端点。
-
+     *
      * @param[in] j 端点。
-
+     *
      * @pre 非负。
-
+     *
      * @return 优先级。
-
+     *
      * @code
      * edgePriority(1,2);
      * @endcode
@@ -72,15 +72,23 @@ namespace emberfield::kernels::aggregation {
 
     /*!
      * @brief 逐条映射矩阵坐标，为规范化或直接 Galerkin 生成键值数组。
-     * @param[in] n 本阶段维度或条目数。
-     * @param[in] rowOffsets 当前设备上的rowOffsets数组或参数。
-     * @param[in] columnIndices 当前设备上的columnIndices数组或参数。
-     * @param[in] entries 当前设备上的entries数组或参数。
-     * @param[in] map 当前设备上的map数组或参数。
-     * @param[in] keys 当前设备上的keys数组或参数。
-     * @param[in] values 当前设备上的values数组或参数。
-     * @param[in] bits 当前设备上的bits数组或参数。
-     * @pre 上一阶段的结构与维度有效，当前设备正确，各数组容量满足对应阶段要求。
+     *
+     * @details 每个线程处理一个细行，以输入 CSR
+     * 的条目槽位作为键和值的写入位置。映射为空时编码原始坐标，存在映射时用行和列的粗编号编码坐标。数值直接取自对应细条目。
+     *
+     * 多个输入条目可能映射到同一坐标，此内核为每个条目保留独立槽位。后续排序归约才合并重复坐标，可据此构建规范 CSR
+     * 或直接构建 Galerkin 粗算子。
+     *
+     * @param[in] n 输入矩阵的行数。
+     * @param[in] rowOffsets 长度为 n 加一的设备 CSR 行偏移。
+     * @param[in] columnIndices 按 CSR 条目排列的细列号。
+     * @param[in] entries 与列号同序的矩阵系数。
+     * @param[in] map 可选的设备细点到粗点映射，空指针表示保留输入坐标。
+     * @param[out] keys 每个输入 CSR 条目对应的排序键。
+     * @param[out] values 每个输入 CSR 条目对应的矩阵系数。
+     * @param[in] bits 列字段位宽，应覆盖所编码的列坐标。
+     * @pre 启动覆盖 n 行，两个输出数组各有 rowOffsets[n] 个槽位，映射覆盖所有被访问的细行和细列。
+     *
      * @note 无返回值。
      * @code
      * mapEntries<<<blocks,256>>>(n,rowOffsets,columnIndices,entries,map,keys,values,bits);
@@ -206,17 +214,24 @@ namespace emberfield::kernels::aggregation {
 
     /*!
      * @brief 计数或填充双向强边；空键指针表示计数，否则使用扫描后的行写入偏移。
-     * @param[in] n 本阶段维度或条目数。
-     * @param[in] rowOffsets 当前设备上的rowOffsets数组或参数。
-     * @param[in] columnIndices 当前设备上的columnIndices数组或参数。
-     * @param[in] entries 当前设备上的entries数组或参数。
-     * @param[in] maximum 当前设备上的maximum数组或参数。
-     * @param[in] threshold 当前设备上的threshold数组或参数。
-     * @param[in] keys 当前设备上的keys数组或参数。
-     * @param[in] weights 当前设备上的weights数组或参数。
-     * @param[in] count 当前设备上的count数组或参数。
-     * @param[in] bits 当前设备上的bits数组或参数。
-     * @pre 上一阶段的结构与维度有效，当前设备正确，各数组容量满足对应阶段要求。
+     *
+     * @details
+     * 按行遍历非对角条目，使用系数绝对值与行最大非对角绝对值的比值评估强度。行最大值为零时没有输出。正强度且达到阈值的条目分别产生正向和反向候选。
+     *
+     * 键缓冲为空时仅生成每行的输出计数，调用方对计数做排他扫描。第二次启动使用扫描后的偏移，把候选写入互不重叠的区间。对同一坐标的候选由后续归约选取最大权重。
+     *
+     * @param[in] n 细层矩阵及强连接图的行数。
+     * @param[in] rowOffsets 长度为 n 加一的设备 CSR 行偏移。
+     * @param[in] columnIndices 每个 CSR 条目的细列号。
+     * @param[in] entries 与列号同序的矩阵系数。
+     * @param[in] maximum 每行的最大非对角绝对值，长度为 n。
+     * @param[in] threshold 行归一化权重的保留阈值。
+     * @param[out] keys 可空的压缩候选键数组，空时进入计数阶段。
+     * @param[out] weights 输出候选的正权重，与键同序，计数阶段不访问。
+     * @param[in,out] count 计数阶段写入各行槽数，写出阶段读取各行排他偏移。
+     * @param[in] bits 排序键的列字段位宽。
+     * @pre 启动覆盖 n 行，写出阶段已经完成排他扫描并分配足够的键及权重槽位。
+     *
      * @note 无返回值。
      * @code
      * strength<<<blocks,256>>>(n,rowOffsets,columnIndices,entries,maximum,threshold,keys,weights,count,bits);
@@ -378,16 +393,23 @@ namespace emberfield::kernels::aggregation {
 
     /*!
      * @brief 按第一阶段映射收缩图，过滤内部边，生成待最大权归并的跨聚合边。
-     * @param[in] n 本阶段维度或条目数。
-     * @param[in] rowOffsets 当前设备上的rowOffsets数组或参数。
-     * @param[in] columnIndices 当前设备上的columnIndices数组或参数。
-     * @param[in] entries 当前设备上的entries数组或参数。
-     * @param[in] map 当前设备上的map数组或参数。
-     * @param[in] offsets 当前设备上的offsets数组或参数。
-     * @param[in] keys 当前设备上的keys数组或参数。
-     * @param[in] values 当前设备上的values数组或参数。
-     * @param[in] bits 当前设备上的bits数组或参数。
-     * @pre 上一阶段的结构与维度有效，当前设备正确，各数组容量满足对应阶段要求。
+     *
+     * @details
+     * 逐行将细层正权边的两个端点投影到聚合编号。端点属于同一聚合时跳过该边，剩余边编码为粗坐标，并保持细边的权重。
+     *
+     * 第一次启动统计每行通过筛选的边数。调用方扫描并分配输出后再次启动，按行偏移写到压缩区间。多个细边映射到同一粗边时，后续按坐标归并并取最大权。
+     *
+     * @param[in] n 细连接图行数。
+     * @param[in] rowOffsets 长度为 n 加一的设备图行偏移。
+     * @param[in] columnIndices 每个图条目的细列号。
+     * @param[in] entries 与细列号同序的边权。
+     * @param[in] map 每个细点的聚合编号。
+     * @param[in,out] offsets 计数阶段写入各行有效边数，写出阶段读取各行排他偏移。
+     * @param[out] keys 可空的粗图坐标键，空时仅计数。
+     * @param[out] values 与粗图键同序的细边权重，计数阶段不访问。
+     * @param[in] bits 粗图排序键中列字段的位宽。
+     * @pre 启动覆盖 n 行，写出阶段已按首轮计数扫描并分配对应输出容量。
+     *
      * @note 无返回值。
      * @code
      * mapGraph<<<blocks,256>>>(n,rowOffsets,columnIndices,entries,map,offsets,keys,values,bits);
@@ -466,15 +488,22 @@ namespace emberfield::kernels::aggregation {
 
     /*!
      * @brief 单点基于轮前快照向大小为二或三的聚合提议，强度相同取较小目标编号。
-     * @param[in] n 本阶段维度或条目数。
-     * @param[in] rowOffsets 当前设备上的rowOffsets数组或参数。
-     * @param[in] columnIndices 当前设备上的columnIndices数组或参数。
-     * @param[in] weights 当前设备上的weights数组或参数。
-     * @param[in] map 当前设备上的map数组或参数。
-     * @param[in] sizes 当前设备上的sizes数组或参数。
-     * @param[in] proposal 当前设备上的proposal数组或参数。
-     * @param[in] scores 当前设备上的scores数组或参数。
-     * @pre 上一阶段的结构与维度有效，当前设备正确，各数组容量满足对应阶段要求。
+     *
+     * @details
+     * 每个线程为一个细点检查本轮开始时所属聚合。只有单成员聚合可发出提议，候选目标限于大小为二或三且有正权连边的聚合。按更大边权优先，遇到相同强度时选更小的目标编号。
+     *
+     * 每个细点都会写入一个目标和一个得分。无候选时目标为负一且得分为零。下一阶段据此分配目标的剩余容量，当前内核保持轮前快照可供所有线程读取。
+     *
+     * @param[in] n 细连接图的行数。
+     * @param[in] rowOffsets 细连接图的设备 CSR 偏移。
+     * @param[in] columnIndices 细连接图的邻接点编号。
+     * @param[in] weights 与邻接条目同序的正连接权重。
+     * @param[in] map 轮前细点到聚合的快照。
+     * @param[in] sizes 轮前各聚合的成员数。
+     * @param[out] proposal 每个细点选中的聚合编号或负一。
+     * @param[out] scores 对应提议的边权，没有提议时为零。
+     * @pre 启动覆盖 n 个细点，输入映射和规模属于同一轮，输出均至少有 n 个槽位。
+     *
      * @note 无返回值。
      * @code
      * proposeAbsorption<<<blocks,256>>>(n,rowOffsets,columnIndices,weights,map,sizes,proposal,scores);
@@ -507,17 +536,23 @@ namespace emberfield::kernels::aggregation {
 
     /*!
      * @brief 目标按剩余容量接收单点来源，按强度降序及细点编号升序排序，并写入新映射。
-     * @param[in] coarse 本阶段维度或条目数。
-     * @param[in] rowOffsets 当前设备上的rowOffsets数组或参数。
-     * @param[in] columnIndices 当前设备上的columnIndices数组或参数。
-     * @param[in] sizes 当前设备上的sizes数组或参数。
-     * @param[in] members 当前设备上的members数组或参数。
-     * @param[in] proposal 当前设备上的proposal数组或参数。
-     * @param[in] scores 当前设备上的scores数组或参数。
-     * @param[in] nextMap 当前设备上的nextMap数组或参数。
-     * @pre 上一阶段的结构与维度有效，当前设备正确，各数组容量满足对应阶段要求。
+     *
+     * @details
+     * 为每个大小为二或三的目标聚合扫描当前成员的邻接，收集提议指向该目标的细点。去除多条边重复发现的同一细点，按提议得分降序和细点编号升序保留容量以内的候选。
+     *
+     * 每个细点至多提议一个目标，因此多个目标线程写入各自接受的细点，无需原子修改映射。调用方先令下一轮映射等于当前映射。此内核仅更新被接受的点，其他点保留已有归属。
+     *
+     * @param[in] coarse 当前粗聚合总数。
+     * @param[in] rowOffsets 细连接图的设备 CSR 偏移。
+     * @param[in] columnIndices 与细图偏移对应的邻接点数组。
+     * @param[in] sizes 轮前各聚合成员数。
+     * @param[in] members 每个聚合四个槽位的轮前成员表。
+     * @param[in] proposal 提议阶段为各细点选定的目标编号。
+     * @param[in] scores 与 proposal 同序的提议权重。
+     * @param[in,out] nextMap 初始化为轮前映射，接受后更新相应的细点条目。
+     * @pre 启动覆盖 coarse 个粗点，图为双向邻接，所有轮前数组在本次内核执行期间保持有效。
+     *
      * @note 无返回值。
-     * @details 通过去重避免同一来源被多个成员的邻接重复接收，最多接收两点，禁止轮内级联。
      * @code
      * acceptAbsorption<<<blocks,256>>>(coarse,rowOffsets,columnIndices,sizes,members,proposal,scores,nextMap);
      * @endcode
@@ -580,13 +615,20 @@ namespace emberfield::kernels::aggregation {
 
     /*!
      * @brief 把固定四槽成员表按扫描偏移压缩为有序成员 CSR，并累计规模直方图。
-     * @param[in] coarse 本阶段维度或条目数。
-     * @param[in] sizes 当前设备上的sizes数组或参数。
-     * @param[in] slots 当前设备上的slots数组或参数。
-     * @param[in] offsets 当前设备上的offsets数组或参数。
-     * @param[out] out 当前设备上的out数组或参数。
-     * @param[in] histogram 当前设备上的histogram数组或参数。
-     * @pre 上一阶段的结构与维度有效，当前设备正确，各数组容量满足对应阶段要求。
+     *
+     * @details
+     * 每个线程读取一个聚合的有效成员数，将四槽表中已整理的有效段复制到排他扫描确定的输出区间。此处沿用槽内成员次序。
+     *
+     * 可选统计数组按一到四个成员的聚合规模累计个数，多个聚合可更新同一统计槽，因此更新使用整数原子加。调用方先将直方图清零，之后在同一流的后继操作中读取。
+     *
+     * @param[in] coarse 粗聚合总数。
+     * @param[in] sizes 每个粗聚合的有效成员数。
+     * @param[in] slots 每个聚合四槽的设备成员表。
+     * @param[in] offsets 按成员数排他扫描获得的各聚合输出起点。
+     * @param[out] out 将成员去掉空槽后的连续设备数组。
+     * @param[in,out] histogram 可空的四槽设备直方图，使用时应在启动前清零。
+     * @pre 启动覆盖 coarse 个聚合，成员数均至多为四，输出容量覆盖所有有效成员。
+     *
      * @note 无返回值。
      * @code
      * packMembers<<<blocks,256>>>(coarse,sizes,slots,offsets,out,histogram);
@@ -609,19 +651,19 @@ namespace emberfield::kernels::aggregation {
     /*!
      * @brief 在单线程块共享内存中执行最多 64 阶的部分主元 LU。
      * @param[in] n 阶数。
-
+     *
      * @param[in] rowOffsets CSR 偏移。
-
+     *
      * @param[in] columnIndices 列号。
-
+     *
      * @param[in] a 系数。
      * @param[out] lu 输出因子。
-
+     *
      * @param[in] pivots 逐步主元。
-
+     *
      * @param[in] bad 奇异或非有限标志。
      * @pre n 在 1..64，规范 CSR，以 64 线程启动单个块。
-
+     *
      * @note 无返回值。
      * @details 以矩阵最大绝对值缩放 64*epsilon 阈值。选主元、换行、消元间均块同步。
      * 失败状态由全部线程统一读取并退出，避免同步分歧。

@@ -1,9 +1,10 @@
 /**
  * @file src/Backend/FEM/Element/GeometryAccess.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 内部几何工厂共享已核对来源的只读侧拓扑，不提供公开跳过校验标志。
+ * @brief 接管经过校验的仿射几何结果。
  *
- * @details 向上层提供有限元计算入口，管理准备阶段产生的数据。
+ * @details 内部工厂把 Core 生成的几何数据存入 Backend
+ * 只读对象，连接空间、母元和侧的来源。封装类控制这些候选状态的构造权限。
  */
 #pragma once
 #include <Backend/FEM/Element/Geometry.cuh>
@@ -13,8 +14,8 @@ namespace emberfield::fem::detail {
     /**
      * @class emberfield::fem::detail::GeometryAccess
      * @brief 公开工厂与同源热准备链的受限构造访问。
-     * @code
-     * auto g=GeometryAccess::build(s,o,n,u,topology);
+     * @code{.cpp}
+     * auto g = GeometryAccess::build(s, o, n, u, topology);
      * @endcode
      */
     class GeometryAccess {
@@ -28,8 +29,8 @@ namespace emberfield::fem::detail {
          * @param[in] topology 内部已认证同网格同序活动单元的拓扑，空表示自行构建。
          * @pre 非空topology只能来自封闭绑定链，来源由调用层context验证，且无外部可变别名。
          * @return 完整只读几何；保留全部几何与邻接检查。
-         * @code
-         * auto g=GeometryAccess::build(s,o,n,u,topology);
+         * @code{.cpp}
+         * auto g = GeometryAccess::build(s, o, n, u, topology);
          * @endcode
          */
         static std::shared_ptr<const PreparedGeometry> build(std::shared_ptr<const FiniteElementSpace> space,

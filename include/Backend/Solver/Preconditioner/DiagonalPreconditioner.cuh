@@ -1,9 +1,12 @@
 /**
  * @file include/Backend/Solver/Preconditioner/DiagonalPreconditioner.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 设备正对角Jacobi预条件动作，区别于多轮Jacobi平滑器。
+ * @brief 提供基于正对角倒数的设备预条件子。
  *
- * @details 为线性求解准备或复用数据与执行资源。
+ * @details setup 在规范快照上提取正、有限且倒数可表示的对角项，建立所属设备上的状态与工作向量。apply
+ * 对输入逐项缩放，待结果核验后复制到输出。
+ *
+ * 正对角为 CG 所需的正定预条件动作提供条件。原矩阵变化后应重建对角状态。
  */
 #pragma once
 #include <Backend/Solver/LinearAlgebra/IterationValidation.cuh>
@@ -18,8 +21,10 @@ namespace emberfield {
      * @tparam I 索引。
      * @details setup失败保留旧状态，来源随后可销毁。
      * 不认证完整矩阵SPD，同实例不可并发。
-     * @code
-     * DiagonalPreconditioner<double> p;p.setup(a);p.apply(r,z);
+     * @code{.cpp}
+     * DiagonalPreconditioner<double> p;
+     * p.setup(a);
+     * p.apply(r, z);
      * @endcode
      */
     template <linalg::Scalar T, CsrIndex I = int>
@@ -28,7 +33,7 @@ namespace emberfield {
         /*!
          * @brief 创建空状态，无参数无额外约束。
          * @note 无返回值。
-         * @code
+         * @code{.cpp}
          * DiagonalPreconditioner<double> p;
          * @endcode
          */
@@ -36,8 +41,10 @@ namespace emberfield {
         /*!
          * @brief RAII释放，无参数无额外约束。
          * @note 无返回值。
-         * @code
-         * { DiagonalPreconditioner<double> p; }
+         * @code{.cpp}
+         * {
+         *     DiagonalPreconditioner<double> p;
+         * }
          * @endcode
          */
         ~DiagonalPreconditioner() override = default;
@@ -48,8 +55,8 @@ namespace emberfield {
          * @param[in] other 来源随后未就绪。
          * @pre 无并发。
          * @note 无返回值。
-         * @code
-         * auto q=std::move(p);
+         * @code{.cpp}
+         * auto q = std::move(p);
          * @endcode
          */
         DiagonalPreconditioner(DiagonalPreconditioner&& other) noexcept = default;
@@ -58,18 +65,24 @@ namespace emberfield {
          * @param[in] other 来源。
          * @pre 无并发。
          * @return 当前对象。
-         * @code
-         * q=std::move(p);
+         * @code{.cpp}
+         * q = std::move(p);
          * @endcode
          */
         DiagonalPreconditioner& operator=(DiagonalPreconditioner&& other) noexcept = default;
         /*!
-         * @brief 在设备提取正有限对角及有限倒数。
+         * @brief 在规范 CSR 上准备有限的正对角倒数。
+         *
+         * @details
+         * 冻结独立快照，在所属设备提取每一行的正对角并核对倒数可表示。候选还分配右端和结果暂存，供反复应用并保护原输出。
+         *
+         * 正对角使对应线性缩放满足正定预条件的一个构造条件。只有候选准备成功后才改变活跃状态，系数变动时重新准备倒数。
          * @param[in] matrix 非空有限方阵。
          * @pre 规范化后对角严格正。
-         * @note 无返回值。
+         * @note 本函数无返回值。
          * @throws std::invalid_argument 条件不满足。
-         * @code
+         *
+         * @code{.cpp}
          * p.setup(a);
          * @endcode
          */
@@ -86,15 +99,22 @@ namespace emberfield {
             state_ = std::move(next);
         }
         /*!
-         * @brief 计算z=D^-1*rhs，保留输出地址与策略。
+         * @brief 将逆对角逐项作用于当前输入。
+         *
+         * @details
+         * 先验证长度和设备，保存 rhs
+         * 到内部缓冲，再调用设备缩放并回读错误状态。仅当所有项均有限时，才将内部结果复制到目标向量。
+         *
+         * 输入与输出允许别名，保留 x 的内存策略与地址。设备状态缓冲由实例复用，调用者须串行调用同一个预条件子。
          * @param[in] rhs 有限输入。
          * @param[in] x 覆盖输出。
          * @pre setup成功，尺寸设备匹配。
-         * @note 无返回值。
+         * @note 本函数无返回值。
          * @throws std::logic_error 未setup。
          * @throws std::runtime_error 非有限结果。
-         * @code
-         * p.apply(r,z);
+         *
+         * @code{.cpp}
+         * p.apply(r, z);
          * @endcode
          */
         void apply(const Vector<T>& rhs, Vector<T>& x) override {
@@ -115,8 +135,8 @@ namespace emberfield {
         /**
          * @struct emberfield::DiagonalPreconditioner::State
          * @brief 拥有逆对角及复用缓存。
-         * @code
-         * State s(n,device);
+         * @code{.cpp}
+         * State s(n, device);
          * @endcode
          */
         struct State {
@@ -131,8 +151,8 @@ namespace emberfield {
              * @param[in] device 所属设备。
              * @pre 当前设备一致。
              * @note 无返回值。
-             * @code
-             * State s(n,device);
+             * @code{.cpp}
+             * State s(n, device);
              * @endcode
              */
             State(std::size_t n, int device) : inverse_(n), rhs_(n), result_(n), status_(1), device_(device) {}

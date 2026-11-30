@@ -1,7 +1,14 @@
+/**
+ * @file include/Core/DataStructure/Instrumentation/NVTXProfiler.cuh
+ * @author Mgepahmge (https://github.com/Mgepahmge)
+ * @brief 定义作用域性能标记及启用配置。
+ *
+ * @details 范围在进入与退出作用域时成对提交 NVTX
+ * 事件，可带名称、颜色和域。禁用配置保持对应接口可用，以便相同代码在不同构建下运行。
+ */
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Mingyu Wang, Ankang Xie, Song Wang, Chen Wang
 /**
- *
  * @file include/Core/DataStructure/Instrumentation/NVTXProfiler.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 可在编译期移除的RAII NVTX范围与快捷标签宏。

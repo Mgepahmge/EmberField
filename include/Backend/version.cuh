@@ -1,11 +1,12 @@
 /**
  * @file include/Backend/version.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 定义 EmberField 版本数据结构与版本查询接口。
+ * @brief 声明 EmberField 的版本查询。
  *
- * @details 声明版本查询入口，供 CLI 和链接库调用方报告当前构建的项目版本。
+ * @details 版本对象保存主、次和修订号，查询返回库构建配置给出的值。CLI、日志和结果元数据可通过同一 API 获取版本。
+ *
+ * 该接口与算例内容、CUDA 设备及求解配置无关，可以在加载网格或创建执行资源之前调用。
  */
-
 #pragma once
 
 /**

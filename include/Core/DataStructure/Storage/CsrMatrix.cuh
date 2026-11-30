@@ -1,9 +1,10 @@
 /**
  * @file include/Core/DataStructure/Storage/CsrMatrix.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 定义按行压缩的 CUDA 稀疏矩阵及其结构校验。
+ * @brief 拥有稀疏矩阵的 CSR 结构与数值存储。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details 矩阵分别管理行偏移、列号和系数缓冲区，结构与维度在构造时验证。通用 CSR
+ * 可含重复或无序项，需要规范结构的操作先通过对应入口处理。
  */
 #pragma once
 
@@ -22,7 +23,7 @@ namespace emberfield {
      * @class emberfield::CsrMatrix
      * @brief 使用独立缓冲区保存行偏移、列索引与非零元素的 CSR 矩阵。
      * @tparam T 满足 BufferElement 的元素类型。
-
+     *
      * @tparam Index 满足 CsrIndex 的索引类型。
      * @details 构造时检查 CSR 结构；允许未排序的列索引、重复列索引及显式零元素。
      * 索引接口只读以保护结构，数值可单独更新。三个缓冲区始终具有相同内存策略。
@@ -150,6 +151,14 @@ namespace emberfield {
         }
         /*!
          * @brief 保留矩阵内容并原地转换全部缓冲区，失败不改变原对象。
+         *
+         * @details
+         * 通过临时矩阵拷贝原结构和值，再分别转换行偏移、列索引及系数的存储策略。三者转换完成后统一替换原对象，保持稀疏结构与设备身份相容。
+         *
+         * 转换过程中任一分配或复制失败，原矩阵仍完整。成功切换后，重新借出设备或主机地址；原有执行描述符也需要重新绑定。
+         *
+         * @throws CudaError 临时矩阵构造、设备切换或复制失败。
+         *
          * @param[in] strategy 新策略。
          * @pre 异步访问已结束。
          * @note 无返回值。

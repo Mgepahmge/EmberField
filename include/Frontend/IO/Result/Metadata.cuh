@@ -1,9 +1,10 @@
 /**
  * @file include/Frontend/IO/Result/Metadata.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 输出所需的静态元数据和Backend到Frontend的显式适配。
+ * @brief 读写结果归档的元数据信息。
  *
- * @details 在文件协议和内存数据表示之间转换。
+ * @details 接口描述归档和时间步元数据所需的值，连接版本、物理字段和结果文件索引。计算结果保持为内存对象直到 Frontend
+ * 编码。
  */
 #pragma once
 #include <Core/DataStructure/Case/Results.cuh>

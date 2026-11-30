@@ -1,9 +1,10 @@
 /**
  * @file include/Core/Operators/Reduction/ThermalFields.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 借用数组和临时空间的计算接口。
+ * @brief 启动温度、热流及边界功率的设备后处理原语。
  *
- * @details 将计算请求转成设备操作，借用调用方提供的执行资源。
+ * @details 接口接收已准备的样本、温度与可写缓冲区，按批次配置插值、梯度、热流和规约
+ * kernel。数值验证和读回由调用方组织。
  */
 #pragma once
 #include <Core/DataStructure/Scalar.cuh>

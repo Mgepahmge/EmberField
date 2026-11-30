@@ -281,4 +281,13 @@ namespace emberfield::algorithms::fem {
         }
         f.normal_ = n;
     }
+    bool compatibleFacetGeometry(const std::array<double, 3>& firstNormal, double firstMeasure,
+                                 const std::array<double, 3>& secondNormal, double secondMeasure, double tolerance) {
+        Point sum{};
+        for (std::size_t k = 0; k < sum.size(); ++k) {
+            sum[k] = firstNormal[k] + secondNormal[k];
+        }
+        const auto relative = std::abs(firstMeasure - secondMeasure) / std::max(firstMeasure, secondMeasure);
+        return !(norm(sum) > tolerance || relative > tolerance);
+    }
 } // namespace emberfield::algorithms::fem

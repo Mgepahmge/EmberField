@@ -1,9 +1,9 @@
 /**
  * @file src/Backend/Thermal/LocalResultAccess.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 内部受检局部结果构造工具，不作为公共扩展点。
+ * @brief 构造 Backend 热积分的只读局部结果。
  *
- * @details 向算例层提供热传导计算接口及运行状态。
+ * @details 工厂接管已验证的矩阵、向量和对流配对数据，将基础数组包装为公开结果对象。形状和数值约束由调用的计算入口检查。
  */
 #pragma once
 #include <Backend/Thermal/ElementOperations.cuh>
@@ -13,8 +13,8 @@ namespace emberfield::thermal::detail {
     /**
      * @class emberfield::thermal::detail::LocalResultAccess
      * @brief 校验局部结果后接管；主机积分和GPU回读共用。
-     * @code
-     * auto m=LocalResultAccess::matrix(n,std::move(values));
+     * @code{.cpp}
+     * auto m = LocalResultAccess::matrix(n, std::move(values));
      * @endcode
      */
     class LocalResultAccess {
@@ -25,8 +25,8 @@ namespace emberfield::thermal::detail {
          * @param[in] v 有限数组。
          * @pre n>0。
          * @return 成功值；非法形状或数值抛logic_error。
-         * @code
-         * auto m=matrix(3,v);
+         * @code{.cpp}
+         * auto m = matrix(3, v);
          * @endcode
          */
         static LocalMatrix matrix(std::size_t n, std::vector<double> v) {
@@ -42,8 +42,8 @@ namespace emberfield::thermal::detail {
          * @param[in] v 有限数组。
          * @pre n>0。
          * @return 成功值；非法形状或数值抛logic_error。
-         * @code
-         * auto f=vector(3,v);
+         * @code{.cpp}
+         * auto f = vector(3, v);
          * @endcode
          */
         static LocalVector vector(std::size_t n, std::vector<double> v) {
@@ -58,8 +58,8 @@ namespace emberfield::thermal::detail {
          * @param[in] v 向量。
          * @pre 同序同尺寸。
          * @return 成对贡献。
-         * @code
-         * auto c=convection(m,v);
+         * @code{.cpp}
+         * auto c = convection(m, v);
          * @endcode
          */
         static ConvectionContribution convection(LocalMatrix m, LocalVector v) {

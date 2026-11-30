@@ -1,9 +1,10 @@
 /**
  * @file include/Frontend/IO/Case/Document.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 文件算例的来源和发布选项，与内存物理定义分离。
+ * @brief 定义前端算例文档、网格来源和发布选项。
  *
- * @details 在文件协议和内存数据表示之间转换。
+ * @details 文档整合计算定义、网格来源及文件发布设置，各设置具有各自的相对路径和预算语义。绑定网格后 Backend
+ * 只接收计算所需对象。
  */
 #pragma once
 #include <Core/DataStructure/Case/Definition.cuh>

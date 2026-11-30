@@ -1,12 +1,13 @@
 /**
  * @file include/Core/DataStructure/Execution/DeviceScope.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 临时设备选择的资源基础类型。
+ * @brief 提供作用域内的 CUDA 设备选择及同设备检查。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details 作用域保存并在退出时恢复线程原设备。共用设备查询忽略未绑定的设备号并拒绝冲突，供操作准备选择调用环境。
  */
 #pragma once
 #include <Core/DataStructure/Storage/Memory.cuh>
+#include <initializer_list>
 namespace emberfield::linalg::detail {
     /**
      * @class emberfield::linalg::detail::OperationScope
@@ -54,4 +55,25 @@ namespace emberfield::linalg::detail {
     private:
         int previousDevice_{-1}; //!< 原设备；负数表示未切换。
     };
+    /*!
+     * @brief 检查操作数设备是否一致。
+     * @param[in] devices 设备编号，忽略 -1。
+     * @pre 无额外约束，不一致时抛异常。
+     * @return 公共设备或 -1。
+     * @code
+     * auto device = commonDevice({x.deviceId(), y.deviceId()});
+     * @endcode
+     */
+    inline int commonDevice(std::initializer_list<int> devices) {
+        int result = -1;
+        for (const int device : devices) {
+            if (device >= 0) {
+                if (result >= 0 && result != device) {
+                    throw std::invalid_argument("Operands belong to different CUDA devices");
+                }
+                result = device;
+            }
+        }
+        return result;
+    }
 } // namespace emberfield::linalg::detail

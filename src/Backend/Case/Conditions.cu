@@ -6,6 +6,7 @@
  * @details 用于内存算例流程，与文件解析及结果发布解耦。
  */
 #include <Backend/Case/Conditions.cuh>
+#include <Core/Algorithms/Thermal/Conditions.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <cmath>
 #include <map>
@@ -35,12 +36,6 @@ namespace emberfield::problem {
             return {};
         }
         const auto& data = b.data();
-        struct Proposal {
-            fem::DofIndex dof_; //!< 全局编号。
-            double value_; //!< 规范化K值。
-            std::size_t definition_; //!< 来源定义。
-            mesh::FacetUse use_; //!< 来源侧。
-        };
         std::size_t visits = 0;
         // 展开前预算校验，不能先创建无界提案数组。
         for (const auto& selection : data.boundaries_) {
@@ -66,7 +61,7 @@ namespace emberfield::problem {
                 }
             }
         }
-        std::vector<Proposal> proposals;
+        std::vector<algorithms::thermal::PrescribedTemperature> proposals;
         proposals.reserve(visits);
         std::set<std::pair<std::size_t, std::size_t>> unique;
         for (const auto& selection : data.boundaries_) {
@@ -87,48 +82,19 @@ namespace emberfield::problem {
                 }
             }
         }
-        std::sort(proposals.begin(), proposals.end(), [](const Proposal& a, const Proposal& b) {
-            return std::tie(a.dof_, a.definition_, a.use_.cell_, a.use_.localSide_) <
-                std::tie(b.dof_, b.definition_, b.use_.cell_, b.use_.localSide_);
-        });
         DirichletConstraints result;
-        bool failed = false;
-        for (std::size_t begin = 0; begin < proposals.size();) {
-            auto end = begin + 1;
-            while (end < proposals.size() && proposals[end].dof_ == proposals[begin].dof_) {
-                ++end;
-            }
-            const auto& first = proposals[begin];
-            result.dofs_.push_back(first.dof_);
-            result.temperatures_.push_back(first.value_);
-            std::optional<std::size_t> last;
-            for (auto i = begin; i < end; ++i) {
-                const auto& p = proposals[i];
-                const auto& firstField =
-                    std::get<TemperatureBoundary>(data.definition_.boundaries_[first.definition_].value_).temperature_;
-                const auto& otherField =
-                    std::get<TemperatureBoundary>(data.definition_.boundaries_[p.definition_].value_).temperature_;
-                if (!equivalentFields(firstField, otherField,
-                                      data.definition_.time_ ? data.definition_.time_->start_ : 0,
-                                      data.definition_.time_ ? data.definition_.time_->end_ : 0)) {
-                    failed = true;
-                    const auto& a = data.definition_.boundaries_[first.definition_].id_;
-                    const auto& id = data.definition_.boundaries_[p.definition_].id_;
-                    std::ostringstream text;
-                    text.precision(17);
-                    text << "DOF " << p.dof_ << " 的规定温度冲突：" << a << "=" << first.value_ << " 与 " << id << "="
-                         << p.value_ << " K；局部侧 " << first.use_.localSide_ << " / " << p.use_.localSide_;
-                    detail::issue(diagnostics, "DIRICHLET_CONFLICT", text.str(), id, detail::dofTag(s, p.dof_));
-                }
-                if (!last || *last != p.definition_) {
-                    result.sourceIndices_.push_back(p.definition_);
-                    last = p.definition_;
-                }
-            }
-            result.sourceOffsets_.push_back(result.sourceIndices_.size());
-            begin = end;
-        }
-        if (failed) {
+        const bool consistent = algorithms::thermal::mergePrescribedTemperatures(
+            proposals, data.definition_, result.dofs_, result.temperatures_, result.sourceOffsets_,
+            result.sourceIndices_, [&](const auto& first, const auto& p) {
+                const auto& a = data.definition_.boundaries_[first.definition_].id_;
+                const auto& id = data.definition_.boundaries_[p.definition_].id_;
+                std::ostringstream text;
+                text.precision(17);
+                text << "DOF " << p.dof_ << " 的规定温度冲突：" << a << "=" << first.value_ << " 与 " << id << "="
+                     << p.value_ << " K；局部侧 " << first.use_.localSide_ << " / " << p.use_.localSide_;
+                detail::issue(diagnostics, "DIRICHLET_CONFLICT", text.str(), id, detail::dofTag(s, p.dof_));
+            });
+        if (!consistent) {
             return {};
         }
         return result;
@@ -167,41 +133,28 @@ namespace emberfield::problem {
             }
         }
         std::vector<double> temperature(s.dofCount());
-        std::vector<std::optional<std::size_t>> firstCell(s.dofCount());
-        bool failed = false;
         const auto source = [&](std::size_t row) {
             return override[row] ? def.initialState_->overrides_.at(*override[row]).id_ : std::string("default");
         };
-        for (std::size_t row = 0; row < s.cellCount(); ++row) {
+        const auto cellDofs = [&](std::size_t row) { return s.cellDofs(row); };
+        const auto cellTemperature = [&](std::size_t row) {
             const auto& field = override[row] ? def.initialState_->overrides_.at(*override[row]).temperature_
                                               : def.initialState_->defaultTemperature_;
-            const double value = detail::temperature(field);
-            for (auto dof : s.cellDofs(row)) {
-                if (dof >= s.dofCount() || dof > std::numeric_limits<std::size_t>::max()) {
-                    throw std::logic_error("空间DOF超出宿主索引范围");
-                }
-                const auto index = static_cast<std::size_t>(dof);
-                if (!firstCell[index]) {
-                    firstCell[index] = row;
-                    temperature[index] = value;
-                }
-                else if (temperature[index] != value) {
-                    failed = true;
-                    std::ostringstream text;
-                    text.precision(17);
-                    const auto first = *firstCell[index];
-                    text << "DOF " << dof << " 初温冲突：cellRow " << first << "(" << source(first)
-                         << ")=" << temperature[index] << " 与 " << row << "(" << source(row) << ")=" << value << " K";
-                    detail::issue(diagnostics, "INITIAL_DOF_CONFLICT", text.str(), source(row), detail::dofTag(s, dof));
-                }
-            }
-        }
-        for (std::size_t i = 0; i < temperature.size(); ++i) {
-            if (!firstCell[i]) {
-                failed = true;
-                detail::issue(diagnostics, "INITIAL_DOF_GAP", "初态未覆盖某个空间DOF", {}, detail::dofTag(s, i));
-            }
-        }
+            return detail::temperature(field);
+        };
+        const auto conflict = [&](std::uint64_t dof, std::size_t first, std::size_t row, double reference,
+                                  double value) {
+            std::ostringstream text;
+            text.precision(17);
+            text << "DOF " << dof << " 初温冲突：cellRow " << first << "(" << source(first) << ")=" << reference
+                 << " 与 " << row << "(" << source(row) << ")=" << value << " K";
+            detail::issue(diagnostics, "INITIAL_DOF_CONFLICT", text.str(), source(row), detail::dofTag(s, dof));
+        };
+        const auto uncovered = [&](std::size_t dof) {
+            detail::issue(diagnostics, "INITIAL_DOF_GAP", "初态未覆盖某个空间DOF", {}, detail::dofTag(s, dof));
+        };
+        bool failed = !algorithms::thermal::mergeInitialTemperatures(s.cellCount(), cellDofs, cellTemperature,
+                                                                     temperature, conflict, uncovered);
         for (std::size_t i = 0; i < constraints.dofs().size(); ++i) {
             const auto dof = constraints.dofs()[i];
             if (dof >= temperature.size() || dof > std::numeric_limits<std::size_t>::max()) {

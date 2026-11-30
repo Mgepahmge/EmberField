@@ -35,13 +35,13 @@ add_library(emberfield_core STATIC
     src/Core/DataStructure/Storage/Memory.cu
     src/Core/DataStructure/Mesh/Mesh.cu
     src/Core/DataStructure/Case/Diagnostics.cu
+    src/Core/Algorithms/Mesh/Region.cu
     src/Core/Algorithms/Mesh/FacetTopology.cu
     src/Core/Algorithms/FEM/ReferenceElement.cu
     src/Core/DataStructure/FEM/EvaluationError.cu
     src/Core/DataStructure/FEM/Quadrature.cu
     src/Core/Operators/Vector/Iteration.cu
-    src/Core/Operators/Sparse/Spmv.cu
-    src/Core/DataStructure/Case/ScalarField.cu
+    src/Core/Algorithms/Thermal/ScalarField.cu
     src/Core/DataStructure/Field/Snapshot.cu
     src/Core/DataStructure/Case/Definition.cu
     src/Core/DataStructure/Case/OutputOptions.cu
@@ -54,21 +54,24 @@ add_library(emberfield_core STATIC
     src/Core/Operators/Sparse/Aggregation.cu
     src/Core/Operators/Reduction/Primitives.cu
     src/Core/Algorithms/Thermal/ElementIntegration.cu
+    src/Core/Algorithms/Thermal/BatchIntegration.cu
     src/Core/Operators/Sparse/StorageValidation.cu
+    src/Core/Operators/Sparse/CsrFactory.cu
     src/Core/Algorithms/FEM/SymbolicAssembly.cu
-    src/Core/Operators/Dense.cu
+    src/Core/Algorithms/FEM/Scatter.cu
     src/Core/Algorithms/FEM/Integration.cu
     src/Core/Algorithms/FEM/Geometry.cu
+    src/Core/Algorithms/FEM/SimplexLocation.cu
     src/Core/Algorithms/Solver/Aggregation.cu
+    src/Core/Algorithms/Solver/AmgHierarchy.cu
     src/Core/Algorithms/Thermal/TimeAdvance.cu
+    src/Core/Algorithms/Thermal/SystemAssembly.cu
+    src/Core/Algorithms/Thermal/Postprocess.cu
+    src/Core/Algorithms/Thermal/Balances.cu
     src/Core/DataStructure/FEM/ReferenceElement.cu
 )
 add_library(emberfield STATIC
     src/Backend/version.cu
-    src/Backend/Solver/LinearAlgebra/CsrFactory.cu
-    src/Backend/Solver/LinearAlgebra/Backend.cu
-    src/Backend/Solver/LinearAlgebra/IterationContext.cu
-    src/Backend/Solver/Preconditioner/Amg.cu
     src/Backend/Case/Validation.cu
     src/Backend/Case/Region.cu
     src/Backend/Case/Binding.cu
@@ -81,9 +84,6 @@ add_library(emberfield STATIC
     src/Backend/Case/Preparation.cu
     src/Backend/Thermal/GpuElementOperations.cu
     src/Backend/Case/GpuPreparation.cu
-    src/Backend/Solver/LinearAlgebra/CsrChecks.cu
-    src/Backend/Solver/LinearAlgebra/SpmvPlan.cu
-    src/Backend/Solver/Preconditioner/LocalBlockExecution.cu
     src/Backend/Case/Temporal.cu
     src/Backend/Thermal/PostprocessOperations.cu
     src/Backend/Case/Postprocess.cu

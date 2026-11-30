@@ -1,5 +1,6 @@
 #include <Backend/Solver/Preconditioner/Amg.cuh>
 #include <gtest/gtest.h>
+#include <type_traits>
 
 namespace {
     using namespace emberfield;
@@ -63,5 +64,9 @@ namespace {
         checkMove<double, int>();
         checkMove<float, std::int64_t>();
         checkMove<double, std::int64_t>();
+        using AlternateIndex = std::conditional_t<std::same_as<long, std::int64_t>, long long, long>;
+        static_assert(CsrIndex<AlternateIndex> && !std::same_as<AlternateIndex, std::int32_t> &&
+                      !std::same_as<AlternateIndex, std::int64_t>);
+        checkMove<double, AlternateIndex>();
     }
 } // namespace

@@ -1,9 +1,10 @@
 /**
  * @file src/Backend/Case/StepSystemCache.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 单个热运行实例的最近后向Euler计划缓存。
+ * @brief 声明瞬态步系统计划与复用状态。
  *
- * @details 用于内存算例流程，与文件解析及结果发布解耦。
+ * @details 缓存依据相容的系数、步长及约束位置持有后向 Euler
+ * 计划。运行阶段在来源或数值版本变化时建立候选，以便按既定流程替换状态。
  */
 #pragma once
 #include <Backend/Case/Temporal.cuh>
@@ -14,8 +15,9 @@ namespace emberfield::problem::detail {
     /**
      * @class emberfield::problem::detail::ThermalStepSystemCache
      * @brief 同源不可变S/M、精确dt与固定约束集决定缓存身份；旧读者不受覆盖。
-     * @code
-     * ThermalStepSystemCache cache; auto system=cache.build(n,old,state,step);
+     * @code{.cpp}
+     * ThermalStepSystemCache cache;
+     * auto system = cache.build(n, old, state, step);
      * @endcode
      */
     class ThermalStepSystemCache {
@@ -28,8 +30,8 @@ namespace emberfield::problem::detail {
          * @param[in] step 实际时间段。
          * @pre 同运行实例串行，来源固定。
          * @return 独立系统，失败不更新缓存。
-         * @code
-         * auto s=cache.build(n,t,old,step);
+         * @code{.cpp}
+         * auto s = cache.build(n, t, old, step);
          * @endcode
          */
         systems::LinearSystem build(const ThermalNumericState& numeric, const Vector<double>& previous,

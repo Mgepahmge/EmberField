@@ -12,260 +12,40 @@
  */
 
 #include <Backend/Thermal/PostprocessOperations.cuh>
+#include <Core/Algorithms/Thermal/Postprocess.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
-#include <Core/Operators/Reduction/ThermalFields.cuh>
 #include <algorithm>
 #include <cmath>
 #include <limits>
 namespace emberfield::thermal {
-    namespace {
-        /*!
-         * @brief 内核输入设备检查。
-         * @param[in] t 温度。
-         * @pre 无。
-         * @note 无返回值，非法invalid_argument。
-         * @code
-         * device(t);
-         * @endcode
-         */
-        void device(const Vector<double>& t) {
-            int current;
-            auto code = cudaGetDevice(&current);
-            if (code != cudaSuccess) {
-                throw CudaError(code, "postprocess device");
-            }
-            if (t.memoryType() != MemoryType::Global || t.deviceId() != current) {
-                throw std::invalid_argument("后处理要求当前设备global温度");
-            }
-        }
+    using algorithms::thermal::postprocess_detail::device;
+    using algorithms::thermal::postprocess_detail::finite;
 
-        /**
-         * @brief 同步检查内核；无参数无前提，无返回值。
-
-         * @code
-         * sync();
-         * @endcode
-         */
-        void sync() {
-            auto c = cudaGetLastError();
-            if (c != cudaSuccess) {
-                throw CudaError(c, "postprocess launch");
-            }
-            c = cudaDeviceSynchronize();
-            if (c != cudaSuccess) {
-                throw CudaError(c, "postprocess sync");
-            }
-        }
-
-
-        /*!
-         * @brief 有限性检查。
-
-
-         * @param[in] v 值。
-
-
-         * @pre 无。
-
-
-         * @return 原值；非法overflow_error。
-
-
-         * @code
-         * finite(x);
-         * @endcode
-         */
-        double finite(double v) {
-            if (!std::isfinite(v)) {
-                throw std::overflow_error("后处理结果非有限");
-            }
-            return v;
-        }
-
-
-    } // namespace
     std::vector<P1CellValue> evaluateP1Gradient(std::span<const P1CellSample> cells, const Vector<double>& t) {
-        EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::thermal::evaluateP1Gradient", emberfield::NvtxColor::Yellow);
-        device(t);
-        if (cells.empty()) {
-            return {};
-        }
-        for (const auto& c : cells) {
-            if ((c.dimension_ != 2 && c.dimension_ != 3) || !(c.volume_ > 0) || !std::isfinite(c.volume_)) {
-                throw std::invalid_argument("非法P1单元");
-            }
-            for (unsigned a = 0; a <= c.dimension_; ++a) {
-                if (c.dofs_[a] >= t.size()) {
-                    throw std::invalid_argument("P1 DOF越界");
-                }
-            }
-            for (double x : c.gradients_) {
-                finite(x);
-            }
-        }
-        CudaBuffer<P1CellSample> input(cells);
-        CudaBuffer<P1CellValue> output(cells.size());
-        operators::fields::gradientKernel(input.deviceData(), cells.size(), t.deviceData(), output.deviceData());
-        sync();
-        std::vector<P1CellValue> result(cells.size());
-        output.copyToHost(result);
-        for (const auto& v : result) {
-            finite(v.minimum_);
-            finite(v.maximum_);
-            finite(v.integral_);
-            finite(v.energy_);
-            for (double x : v.gradient_) {
-                finite(x);
-            }
-        }
-        return result;
+        return algorithms::thermal::evaluateP1Gradient(cells, t);
     }
+
     std::vector<std::array<double, 3>> applyFourierLaw(std::span<const std::array<double, 3>> g,
                                                        std::span<const double> k) {
-        EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::thermal::applyFourierLaw", emberfield::NvtxColor::Yellow);
-        if (g.size() != k.size()) {
-            throw std::invalid_argument("Fourier数组不等长");
-        }
-        if (g.empty()) {
-            return {};
-        }
-        for (auto x : k) {
-            if (!(finite(x) > 0)) {
-                throw std::invalid_argument("导热率必须为正");
-            }
-        }
-        for (const auto& v : g) {
-            for (double x : v) {
-                finite(x);
-            }
-        }
-        CudaBuffer<std::array<double, 3>> dg(g), dq(g.size());
-        CudaBuffer<double> dk(k);
-        operators::fields::fluxKernel(reinterpret_cast<const double*>(dg.deviceData()), dk.deviceData(), g.size(),
-                                      reinterpret_cast<double*>(dq.deviceData()));
-        sync();
-        std::vector<std::array<double, 3>> result(g.size());
-        dq.copyToHost(result);
-        for (auto v : result) {
-            for (double x : v) {
-                finite(x);
-            }
-        }
-        return result;
-    }
-    std::vector<double> integrateBoundaryPowerBatch(std::span<const BoundaryPowerSample> s, const Vector<double>& t) {
-        EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::thermal::integrateBoundaryPowerBatch", emberfield::NvtxColor::Yellow);
-        device(t);
-        if (s.empty()) {
-            return {};
-        }
-        for (const auto& v : s) {
-            if (v.count_ > 3) {
-                throw std::invalid_argument("非法侧DOF数");
-            }
-            finite(v.constant_);
-            for (unsigned a = 0; a < v.count_; ++a) {
-                if (v.dofs_[a] >= t.size()) {
-                    throw std::invalid_argument("侧DOF越界");
-                }
-                finite(v.weights_[a]);
-            }
-        }
-        CudaBuffer<BoundaryPowerSample> ds(s);
-        CudaBuffer<double> out(s.size());
-        operators::fields::boundaryKernel(ds.deviceData(), s.size(), t.deviceData(), out.deviceData());
-        sync();
-        std::vector<double> result(s.size());
-        out.copyToHost(result);
-        for (double x : result) {
-            finite(x);
-        }
-        return result;
-    }
-    double sumValues(const Vector<double>& x, std::span<const std::uint64_t> selected) {
-        EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::thermal::sumValues", emberfield::NvtxColor::Yellow);
-        device(x);
-        const auto n = selected.empty() ? x.size() : selected.size();
-        if (!n) {
-            return 0;
-        }
-        for (auto i : selected) {
-            if (i >= x.size()) {
-                throw std::invalid_argument("归约索引越界");
-            }
-        }
-        CudaBuffer<std::uint64_t> ids(selected);
-        const auto blocks = std::min<std::size_t>(256, (n + 255) / 256);
-        CudaBuffer<double> partial(blocks), total(1);
-        operators::fields::sumKernel(x.deviceData(), selected.empty() ? nullptr : ids.deviceData(), n,
-                                     partial.deviceData(), blocks);
-        operators::fields::sumKernel(partial.deviceData(), nullptr, blocks, total.deviceData(), 1);
-        sync();
-        double value;
-        total.copyToHost(std::span<double>(&value, 1));
-        return finite(value);
-    }
-    RegionStatistics reduceRegion(std::span<const P1CellValue> values, std::span<const double> volumes) {
-        EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::thermal::reduceRegion", emberfield::NvtxColor::Yellow);
-        if (values.empty() || values.size() != volumes.size()) {
-            throw std::invalid_argument("非法区域批");
-        }
-        for (std::size_t i = 0; i < values.size(); ++i) {
-            if (!(finite(volumes[i]) > 0)) {
-                throw std::invalid_argument("区域体积非正");
-            }
-            finite(values[i].minimum_);
-            finite(values[i].maximum_);
-            finite(values[i].integral_);
-            finite(values[i].energy_);
-        }
-        CudaBuffer<P1CellValue> input(values);
-        CudaBuffer<double> v(volumes);
-        CudaBuffer<RegionStatistics> out(1);
-        operators::fields::regionKernel(input.deviceData(), v.deviceData(), values.size(), out.deviceData());
-        sync();
-        RegionStatistics result;
-        out.copyToHost(std::span<RegionStatistics>(&result, 1));
-        finite(result.integral_);
-        finite(result.energy_);
-        finite(result.volume_);
-        return result;
-    }
-    std::vector<double> interpolateTemperature(std::span<const TemperatureSample> samples,
-                                               const Vector<double>& temperature) {
-        EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::thermal::interpolateTemperature", emberfield::NvtxColor::Yellow);
-        device(temperature);
-        if (samples.empty()) {
-            return {};
-        }
-        for (const auto& s : samples) {
-            if (!s.count_ || s.count_ > 4) {
-                throw std::invalid_argument("非法插值DOF数");
-            }
-            double sum = 0;
-            for (unsigned a = 0; a < s.count_; ++a) {
-                if (s.dofs_[a] >= temperature.size() || !std::isfinite(s.weights_[a]) || s.weights_[a] < 0) {
-                    throw std::invalid_argument("非法插值索引或权重");
-                }
-                sum += s.weights_[a];
-            }
-            if (std::abs(sum - 1) > 128 * std::numeric_limits<double>::epsilon()) {
-                throw std::invalid_argument("插值权重和不为1");
-            }
-        }
-        CudaBuffer<TemperatureSample> ds(samples);
-        CudaBuffer<double> out(samples.size());
-        operators::fields::interpolateKernel(ds.deviceData(), samples.size(), temperature.deviceData(),
-                                             out.deviceData());
-        sync();
-        std::vector<double> result(samples.size());
-        out.copyToHost(result);
-        for (auto x : result) {
-            finite(x);
-        }
-        return result;
+        return algorithms::thermal::applyFourierLaw(g, k);
     }
 
+    std::vector<double> integrateBoundaryPowerBatch(std::span<const BoundaryPowerSample> s, const Vector<double>& t) {
+        return algorithms::thermal::integrateBoundaryPowerBatch(s, t);
+    }
+
+    double sumValues(const Vector<double>& x, std::span<const std::uint64_t> selected) {
+        return algorithms::thermal::sumValues(x, selected);
+    }
+
+    RegionStatistics reduceRegion(std::span<const P1CellValue> values, std::span<const double> volumes) {
+        return algorithms::thermal::reduceRegion(values, volumes);
+    }
+
+    std::vector<double> interpolateTemperature(std::span<const TemperatureSample> samples,
+                                               const Vector<double>& temperature) {
+        return algorithms::thermal::interpolateTemperature(samples, temperature);
+    }
     namespace detail {
         /**
          * @brief 固定样本和批工作区；设备缓存受构造预算限制。
@@ -352,22 +132,8 @@ namespace emberfield::thermal {
                     }
                     input = input_.deviceData();
                 }
-                auto code = cudaMemset(status_.deviceData(), 0, sizeof(int));
-                if (code != cudaSuccess) {
-                    throw CudaError(code, "postprocess reset");
-                }
-                const auto grid = static_cast<unsigned>((count + 255) / 256);
-                operators::fields::gradientKernel(input, count, t.deviceData(), values_.deviceData());
-                operators::fields::checkCellValues(input, values_.deviceData(), count, flux, status_.deviceData());
-                sync();
-                int bad{};
-                code = cudaMemcpy(&bad, status_.deviceData(), sizeof(int), cudaMemcpyDeviceToHost);
-                if (code != cudaSuccess) {
-                    throw CudaError(code, "postprocess status");
-                }
-                if (bad) {
-                    throw std::overflow_error("后处理结果非有限");
-                }
+                algorithms::thermal::evaluateP1Device(input, count, t.deviceData(), flux, values_.deviceData(),
+                                                      status_.deviceData());
                 return input;
             }
         };
@@ -394,20 +160,8 @@ namespace emberfield::thermal {
         RegionStatistics P1PostprocessWorkspace::region(std::size_t first, std::size_t count, const Vector<double>& t) {
             EMBERFIELD_NVTX_SCOPE("emberfield::thermal::P1PostprocessWorkspace::region");
             const auto* input = impl_->run(first, count, t, false);
-            operators::fields::regionDeviceKernel(impl_->values_.deviceData(), input, count,
-                                                  impl_->statistics_.deviceData());
-            sync();
-            RegionStatistics result;
-            auto code = cudaMemcpy(&result, impl_->statistics_.deviceData(), sizeof(result), cudaMemcpyDeviceToHost);
-            if (code != cudaSuccess) {
-                throw CudaError(code, "postprocess statistics");
-            }
-            finite(result.minimum_);
-            finite(result.maximum_);
-            finite(result.integral_);
-            finite(result.energy_);
-            finite(result.volume_);
-            return result;
+            return algorithms::thermal::reduceP1Device(impl_->values_.deviceData(), input, count,
+                                                       impl_->statistics_.deviceData());
         }
     } // namespace detail
 } // namespace emberfield::thermal

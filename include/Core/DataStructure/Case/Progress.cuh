@@ -1,9 +1,9 @@
 /**
  * @file include/Core/DataStructure/Case/Progress.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 数值组装批边界进度，不改变CUDA执行顺序。
+ * @brief 定义内存算例进度事件的阶段与计数。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details 工作类型区分准备、组装及输出等进度来源。事件及总量约定用于观察者与上层 UI 之间传递已完成量和可知的范围。
  */
 #pragma once
 #include <cstddef>

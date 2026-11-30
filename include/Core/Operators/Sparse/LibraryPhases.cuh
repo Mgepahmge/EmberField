@@ -1,11 +1,11 @@
 /**
  * @file include/Core/Operators/Sparse/LibraryPhases.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 借用cuSPARSE资源的查询及执行阶段，不建立计划或分配内存。
+ * @brief 将 cuSPARSE 的多阶段运算分拆为可重用调用。
  *
- * @details 将计算请求转成设备操作，借用调用方提供的执行资源。
+ * @details
+ * 提供工作区查询、结构计算、数值写入等底层调用包装。借入句柄、描述符及临时空间由调用方保持有效，状态按底层约定返回。
  */
-
 /**
  * @namespace emberfield::operators::sparse
  * @brief 执行稀疏矩阵与向量运算。

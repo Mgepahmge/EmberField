@@ -1,13 +1,20 @@
 /**
  * @file include/Backend/Solver/Preconditioner/Amg.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 组合 GPU 原生聚合、独立平滑器、粗层求解和 V/F/W 调度的 AMG。
+ * @brief 提供 GPU 聚合型代数多重网格预条件子。
  *
- * @details 为线性求解准备或复用数据与执行资源。
+ * @details setup 在规范化矩阵上依次建立强图、聚合、Galerkin 粗层和粗求解状态。每层保存数值上下文和可选前后平滑器，apply
+ * 用 Core 执行 V、W 或 F 循环。
+ *
+ * 配置和层统计可用于区分尺寸目标、层数上限与无法继续粗化。新候选整体成功后才替换活跃层次，移动对象转移整套资源。
  */
 #pragma once
+#include <Backend/Solver/LinearAlgebra/IterationValidation.cuh>
 #include <Backend/Solver/Preconditioner/Preconditioner.cuh>
+#include <Backend/Solver/Smoother/Jacobi.cuh>
 #include <Backend/Solver/Smoother/Smoother.cuh>
+#include <Core/Algorithms/Solver/AmgHierarchy.cuh>
+#include <Core/Algorithms/Solver/MultigridCycle.cuh>
 #include <Core/DataStructure/Solver/AmgCycle.cuh>
 #include <array>
 #include <functional>
@@ -18,8 +25,9 @@ namespace emberfield {
     /**
      * @struct emberfield::AmgOptions
      * @brief 配置 YHAMG-GPU 原生聚合层次和循环。
-     * @code
-     * AmgOptions<double> o; o.cycle_=AmgCycle::W;
+     * @code{.cpp}
+     * AmgOptions<double> o;
+     * o.cycle_ = AmgCycle::W;
      * @endcode
      */
     template <linalg::Scalar T>
@@ -39,8 +47,8 @@ namespace emberfield {
     /**
      * @struct emberfield::AmgLevelStatistics
      * @brief 每层规模和聚合统计。
-     * @code
-     * auto n=amg.levelStatistics()[0].rows_;
+     * @code{.cpp}
+     * auto n = amg.levelStatistics()[0].rows_;
      * @endcode
      */
     struct AmgLevelStatistics {
@@ -72,8 +80,17 @@ namespace emberfield {
      * 原生 setup 使用 double/int；float/宽索引在 GPU 边界转换，结构受 int32 容量限制。
      * 迭代计算使用 T/I。融合内核与 CUDA Graph 未绑定到组件，因此不承诺参考原版性能；
      * 此处保留完整数值阶段，并用解耦运算支持三种调度。
-     * @code
-     * AmgOptions<double> o; o.cycle_=AmgCycle::F; Amg<double> amg(o); amg.setup(a); amg.apply(b,z);
+     * @par 使用示例
+     * @code{.cpp}
+     * // matrix 使用与 rhs、correction 相同的设备。correction 已按行数分配。
+     * AmgOptions<double> options;
+     * options.cycle_ = AmgCycle::F;
+     * Amg<double> preconditioner(options);
+     *
+     * preconditioner.setup(matrix);
+     * preconditioner.apply(rhs, correction);
+     * const auto& levels = preconditioner.levelStatistics();
+     * // 可在重新 setup 前读取层规模，correction 可用于外层迭代。
      * @endcode
      */
     template <linalg::Scalar T, CsrIndex I = int>
@@ -88,19 +105,32 @@ namespace emberfield {
          * @note 无返回值。
          * @details 默认使用独立 Jacobi，扫描数取 pre/postSweeps；注入工厂时扫描数由
          * 返回组件定义。对应 sweeps 为零仍跳过阶段。粗层 fallback 不使用工厂。
-         * @code
+         * @code{.cpp}
          * Amg<double> amg(options);
          * @endcode
          */
-        explicit Amg(AmgOptions<T> options = {}, SmootherFactory factory = {});
+        explicit Amg(AmgOptions<T> options = {}, SmootherFactory factory = {}) :
+            options_(options), factory_(std::move(factory)) {
+            if (options.maxLevels_ < 1 || options.maxLevels_ > 20 || options.coarseRows_ < 1 ||
+                options.coarseRows_ > 64 || options.matchingRounds_ < 1 || options.matchingRounds_ > 8 ||
+                options.preSweeps_ < 0 || options.postSweeps_ < 0 || options.coarseSweeps_ < 1 ||
+                !std::isfinite(options.strengthThreshold_) || options.strengthThreshold_ < 0 ||
+                options.strengthThreshold_ > 1 || !std::isfinite(options.jacobiWeight_) || options.jacobiWeight_ <= 0 ||
+                options.jacobiWeight_ >= 2 ||
+                (options.cycle_ != AmgCycle::V && options.cycle_ != AmgCycle::W && options.cycle_ != AmgCycle::F)) {
+                throw std::invalid_argument("Invalid AMG options");
+            }
+        }
         /*!
          * @brief 释放层次及 GPU 缓存，无参数、无返回值。
          * @pre 无并发访问。
-         * @code
-         * { Amg<double> amg; }
+         * @code{.cpp}
+         * {
+         *     Amg<double> amg;
+         * }
          * @endcode
          */
-        ~Amg() override;
+        ~Amg() override = default;
         Amg(const Amg&) = delete; //!< 独占层次不可复制。
         Amg& operator=(const Amg&) = delete; //!< 独占层次不可复制。
         /*!
@@ -108,115 +138,408 @@ namespace emberfield {
          * @param[in] other 来源。
          * @pre 无并发访问。
          * @note 无返回值。
-         * @code
+         * @code{.cpp}
          * Amg<double> moved(std::move(amg));
          * @endcode
          */
-        Amg(Amg&& other) noexcept;
+        Amg(Amg&& other) noexcept = default;
         /*!
          * @brief 转移层次所有权。
          * @param[in] other 来源。
          * @pre 无并发访问。
          * @return 当前对象。
-         * @code
+         * @code{.cpp}
          * moved = std::move(amg);
          * @endcode
          */
-        Amg& operator=(Amg&& other) noexcept;
+        Amg& operator=(Amg&& other) noexcept = default;
         /*!
-         * @brief 构建层次、因子、组件和缓存，失败保留旧状态。
+         * @brief 建立并以成功候选替换整套 GPU 聚合层次。
+         *
+         * @details
+         * 先在矩阵所属设备复制并转换 CSR，建立规范的 double
+         * 粗化输入。每层重用聚合工作区，核对当前层对角和强度数据，在必要时准备独立前后平滑器；
+         * 达到粗阶数、层数预算或无有效收缩时停止。
+         *
+         * 可直接 LU 时在设备建立粗因子，其余情形使用固定
+         * Jacobi。整个候选包含层次、统计和循环时需要的缓存，全部成功后才替换原状态。因此 setup
+         * 抛出异常后仍可按旧矩阵契约使用之前成功的状态。
          * @param[in] matrix 输入方阵。
          * @pre 非空有限，各层对角有效，原生图容量可表示。
-         * @note 无返回值。
+         * @note 本函数无返回值。
          * @throws std::invalid_argument 非法数值、对角或空工厂。
          * @throws std::length_error 原生图容量不足。
-         * @code
-         * amg.setup(a);
+         *
+         * @code{.cpp}
+         * amg.setup(matrix);
+         * const auto levels = amg.levelCount();
          * @endcode
          */
-        void setup(const CsrMatrix<T, I>& matrix) override;
+        void setup(const CsrMatrix<T, I>& matrix) override {
+            EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Amg<T, I>::setup", emberfield::NvtxColor::Magenta);
+            iteration::validateMatrix(matrix);
+            linalg::detail::OperationScope scope(matrix.rowOffsets().deviceId());
+            auto next = std::make_unique<State>();
+            algorithms::multigrid::AggregationWorkspace workspace(options_.compactSortKeys_);
+            auto global = matrix;
+            global.changeMemoryType(GlobalMemory{});
+            auto native = algorithms::multigrid::canonicalize(algorithms::multigrid::toNativeMatrix(global), workspace);
+            for (int depth = 0;; ++depth) {
+                EMBERFIELD_NVTX_SCOPE("emberfield::Amg::setup/level");
+                algorithms::multigrid::validateLevel(native, workspace);
+                auto typed = algorithms::multigrid::fromNativeMatrix<T, I>(native);
+                // 迭代精度下也须存在有限倒数，防止 double 转 float 产生非法对角。
+                (void)linalg::inverseDiagonal(typed);
+                auto level = std::make_unique<Level>(typed);
+                next->statistics_.push_back({native.rowCount(), native.nonZeroCount(), {}});
+                auto step = algorithms::multigrid::coarsenLevel(
+                    native, depth, options_.maxLevels_, options_.coarseRows_, double(options_.strengthThreshold_),
+                    options_.matchingRounds_, options_.absorbSingletons_, workspace);
+                if (step.stop_ != algorithms::multigrid::CoarseningStop::None) {
+                    next->stopReason_ = algorithms::multigrid::stopReason(step.stop_);
+                    next->levels_.push_back(std::move(level));
+                    break;
+                }
+                next->statistics_.back().aggregateSizes_ = step.transfer_.histogram_;
+                level->transfer_ =
+                    std::make_unique<algorithms::multigrid::AggregateTransfer>(std::move(step.transfer_));
+                if (options_.preSweeps_) {
+                    level->pre_ = makeSmoother(typed, options_.preSweeps_);
+                }
+                if (options_.postSweeps_) {
+                    level->post_ = makeSmoother(typed, options_.postSweeps_);
+                }
+                next->levels_.push_back(std::move(level));
+                native = std::move(step.coarse_);
+            }
+            if (native.rowCount() <= 64) {
+                next->factor_ = algorithms::multigrid::factorCoarse(native);
+            }
+            if (next->factor_.factored_) {
+                next->coarseSolver_ = "pivoted GPU LU";
+            }
+            else {
+                next->coarseSolver_ = next->factor_.singular_ ? "Jacobi (singular LU)" : "Jacobi (coarsening stopped)";
+                next->fallback_ = std::make_unique<Jacobi<T, I>>(options_.coarseSweeps_, options_.jacobiWeight_);
+                next->fallback_->setup(next->levels_.back()->context_.matrix());
+            }
+            next->visits_.resize(next->levels_.size());
+            state_ = std::move(next);
+        }
         /*!
-         * @brief 从零执行配置的 V/W/F 循环，覆盖输出。
+         * @brief 从零初值应用一次固定 V、W 或 F 多重网格循环。
+         *
+         * @details
+         * 验证向量与首层状态相容，保存输入右端并将循环访问计数清零。算法通过独立层运算执行平滑、限制、粗求解和延拓，循环类型决定粗层重复访问次序。
+         *
+         * 返回前把首层解复制到调用者的向量，保留目标存储，输入与输出可别名。统计记录本次实际访问数；发生异常时统计与工作区可能已修改。
          * @param[in] rhs 右端。
          * @param[out] x 输出，可与 rhs 别名。
          * @pre setup 成功，尺寸设备匹配，支持全部内存策略。
-         * @note 无返回值。
-         * @details 先保存 rhs；调度逐层调用独立平滑、残差、限制、延拓及粗层求解接口。
-         * 不判断收敛容差，调用方求解器负责真实残差验证。
-         * @code
-         * amg.apply(b,z);
+         * @note 本函数无返回值。
+         *
+         * @code{.cpp}
+         * amg.apply(b, z);
          * @endcode
          */
-        void apply(const Vector<T>& rhs, Vector<T>& x) override;
+        void apply(const Vector<T>& rhs, Vector<T>& x) override {
+            EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Amg<T, I>::apply", emberfield::NvtxColor::Magenta);
+            if (!state_) {
+                throw std::logic_error("AMG requires setup");
+            }
+            auto& first = *state_->levels_.front();
+            iteration::validateVectors(first.x_.size(), first.x_.deviceId(), rhs, x);
+            linalg::detail::OperationScope scope(first.x_.deviceId());
+            first.rhs_.copyDataFrom(rhs);
+            std::fill(state_->visits_.begin(), state_->visits_.end(), 0);
+            CycleAdapter adapter{*state_};
+            algorithms::multigrid::executeCycle(options_.cycle_, 0, adapter, true);
+            x.copyDataFrom(first.x_);
+        }
         /*!
          * @brief 查询层数，无参数、无约束。
          * @return 层数。
-         * @code
+         * @code{.cpp}
          * amg.levelCount();
          * @endcode
          */
-        std::size_t levelCount() const noexcept;
+        std::size_t levelCount() const noexcept { return state_ ? state_->levels_.size() : 0; }
         /*!
          * @brief 查询层统计，无参数。
          * @pre setup 成功。
          * @return 只读统计。
-         * @code
+         * @code{.cpp}
          * amg.levelStatistics();
          * @endcode
          */
-        const std::vector<AmgLevelStatistics>& levelStatistics() const;
+        const std::vector<AmgLevelStatistics>& levelStatistics() const { return state().statistics_; }
         /*!
          * @brief 查询停止原因，无参数。
          * @pre setup 成功。
          * @return 描述。
-         * @code
+         * @code{.cpp}
          * amg.stopReason();
          * @endcode
          */
-        const std::string& stopReason() const;
+        const std::string& stopReason() const { return state().stopReason_; }
         /*!
          * @brief 查询粗层路径，无参数。
          * @pre setup 成功。
          * @return 描述。
-         * @code
+         * @code{.cpp}
          * amg.coarseSolver();
          * @endcode
          */
-        const std::string& coarseSolver() const;
+        const std::string& coarseSolver() const { return state().coarseSolver_; }
         /*!
          * @brief 查询最近 apply 的每层访问数，无参数。
          * @pre setup 成功。
          * @return 计数。
-         * @code
+         * @code{.cpp}
          * amg.lastCycleVisits();
          * @endcode
          */
-        const std::vector<std::size_t>& lastCycleVisits() const;
+        const std::vector<std::size_t>& lastCycleVisits() const { return state().visits_; }
 
     private:
-        struct Level; //!< 源文件内定义的单层状态。
-        struct State; //!< 源文件内定义的事务性层次状态。
-        struct CycleAdapter; //!< 源文件内定义的循环适配器。
+        /**
+         * @struct emberfield::Amg::Level
+         * @brief 保存单层矩阵、平滑器和细粗传输资源。
+         *
+         * @details
+         * 层拥有已绑定系数的迭代上下文以及 rhs、x 和 residual
+         * 所需的工作向量。对于可继续粗化的层，独立前后平滑器与到下层的传输表随层持有。
+         *
+         * 多个循环顺序复用同一层数据。循环适配器按当前访问顺序更新向量，层本身不决定 V、W 或 F 的调度。
+         */
+        struct Level {
+            linalg::IterationContext<T, I> context_; //!< 本层矩阵运算。
+            Vector<T> rhs_, //!< 本层右端项。
+                x_, //!< 本层近似解。
+                residual_; //!< 本层残差工作向量。
+            std::unique_ptr<Smoother<T, I>> pre_, //!< 前平滑器。
+                post_; //!< 后平滑器。
+            std::unique_ptr<algorithms::multigrid::AggregateTransfer> transfer_; //!< 到下一层的传输。
+            /*!
+             * @brief 分配层缓存。
+             * @param[in] a 矩阵。
+             * @pre 当前设备正确。
+             * @note 无返回值。
+             * @code{.cpp}
+             * Level l(a);
+             * @endcode
+             */
+            explicit Level(const CsrMatrix<T, I>& a) :
+                context_(a), rhs_(a.rowCount()), x_(a.rowCount()), residual_(a.rowCount()) {}
+        };
+        /**
+         * @struct emberfield::Amg::State
+         * @brief 保存整套可应用的多重网格层次。
+         *
+         * @details
+         * 候选在 setup 中积累从细到粗的层对象、层统计、终止原因和粗求解资源。粗层可拥有已分解的 LU，或在需要时使用固定
+         * Jacobi 备选平滑器。
+         *
+         * 只有候选全部成功才替换对象内的活跃状态，保证失败后的旧层仍能按原矩阵处理。apply
+         * 复用各层工作数组并重新填写访问次数。
+         */
+        struct State {
+            std::vector<std::unique_ptr<Level>> levels_; //!< 从细到粗层次。
+            std::vector<AmgLevelStatistics> statistics_; //!< 层规模与聚合统计。
+            std::vector<std::size_t> visits_; //!< 最近循环访问数。
+            algorithms::multigrid::CoarseFactor factor_; //!< GPU 粗层因子。
+            std::unique_ptr<Smoother<T, I>> fallback_; //!< 粗层固定 Jacobi。
+            std::string stopReason_, //!< 停止构造层次的原因。
+                coarseSolver_; //!< 最粗层所用求解路径。
+        };
+        /**
+         * @struct emberfield::Amg::CycleAdapter
+         * @brief 把 Core 多重网格调度连接到具体层资源。
+         *
+         * @details
+         * 适配器借用活跃层次，按调度的层号执行清零、前后平滑、粗解、残差限制及延拓。适配器还记录各层的实际访问数。
+         *
+         * 适配器不会夺取矩阵或多重网格状态所有权，其生命周期覆盖单次
+         * apply。外部由预条件接口选择循环并把最后首层解写回。
+         *
+         * @par 使用示例
+         *
+         * @code{.cpp}
+         * CycleAdapter adapter{*state_};
+         * executeCycle(options_.cycle_, 0, adapter, true);
+         * @endcode
+         */
+        struct CycleAdapter {
+            State& state_; //!< apply 期间的有效状态。
+            /*!
+             * @brief 判定粗层。
+             * @param[in] d 层号。
+             * @pre 层号有效。
+             * @return 是否最粗层。
+             * @code{.cpp}
+             * adapter.isCoarsest(0);
+             * @endcode
+             */
+            bool isCoarsest(std::size_t d) const { return d + 1 == state_.levels_.size(); }
+            /*!
+             * @brief 记录访问。
+             * @param[in] d 层号。
+             * @pre 层号有效。
+             * @note 无返回值。
+             * @code{.cpp}
+             * adapter.begin(0);
+             * @endcode
+             */
+            void begin(std::size_t d) { ++state_.visits_[d]; }
+            /*!
+             * @brief 清零初值。
+             * @param[in] d 层号。
+             * @pre 层号有效。
+             * @note 无返回值。
+             * @code{.cpp}
+             * adapter.clear(0);
+             * @endcode
+             */
+            void clear(std::size_t d) {
+                EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Amg<T, I>::CycleAdapter::clear",
+                                            emberfield::NvtxColor::Magenta);
+                auto& l = *state_.levels_[d];
+                l.context_.clear(l.x_);
+            }
+            /*!
+             * @brief 调用独立粗层 LU 或保留初值的固定 Jacobi。
+             * @param[in] d 最粗层。
+             * @pre 状态完整。
+             * @note 无返回值。
+             * @code{.cpp}
+             * adapter.coarseSolve(d);
+             * @endcode
+             */
+            void coarseSolve(std::size_t d) {
+                EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Amg<T, I>::CycleAdapter::coarseSolve",
+                                            emberfield::NvtxColor::Magenta);
+                auto& l = *state_.levels_[d];
+                if (state_.factor_.factored_) {
+                    algorithms::multigrid::solveCoarse(state_.factor_, l.rhs_, l.x_);
+                }
+                else {
+                    state_.fallback_->apply(l.rhs_, l.x_);
+                }
+            }
+            /*!
+             * @brief 前平滑。
+             * @param[in] d 非粗层。
+             * @pre 状态完整。
+             * @note 无返回值。
+             * @code{.cpp}
+             * adapter.preSmooth(0);
+             * @endcode
+             */
+            void preSmooth(std::size_t d) {
+                EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Amg<T, I>::CycleAdapter::preSmooth",
+                                            emberfield::NvtxColor::Magenta);
+                auto& l = *state_.levels_[d];
+                if (l.pre_) {
+                    l.pre_->apply(l.rhs_, l.x_);
+                }
+            }
+            /*!
+             * @brief 后平滑。
+             * @param[in] d 非粗层。
+             * @pre 状态完整。
+             * @note 无返回值。
+             * @code{.cpp}
+             * adapter.postSmooth(0);
+             * @endcode
+             */
+            void postSmooth(std::size_t d) {
+                EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Amg<T, I>::CycleAdapter::postSmooth",
+                                            emberfield::NvtxColor::Magenta);
+                auto& l = *state_.levels_[d];
+                if (l.post_) {
+                    l.post_->apply(l.rhs_, l.x_);
+                }
+            }
+            /*!
+             * @brief F 嵌套初值所需的原右端限制。
+             * @param[in] d 非粗层。
+             * @pre 状态完整。
+             * @note 无返回值。
+             * @code{.cpp}
+             * adapter.restrictRhs(0);
+             * @endcode
+             */
+            void restrictRhs(std::size_t d) {
+                EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Amg<T, I>::CycleAdapter::restrictRhs",
+                                            emberfield::NvtxColor::Magenta);
+                auto& l = *state_.levels_[d];
+                algorithms::multigrid::restrictAggregates(*l.transfer_, l.rhs_, state_.levels_[d + 1]->rhs_);
+            }
+            /*!
+             * @brief 分别调用残差和限制，构造粗层误差右端。
+             * @param[in] d 非粗层。
+             * @pre 状态完整。
+             * @note 无返回值。
+             * @code{.cpp}
+             * adapter.restrictResidual(0);
+             * @endcode
+             */
+            void restrictResidual(std::size_t d) {
+                EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Amg<T, I>::CycleAdapter::restrictResidual",
+                                            emberfield::NvtxColor::Magenta);
+                auto& l = *state_.levels_[d];
+                l.context_.residual(l.rhs_, l.x_, l.residual_);
+                algorithms::multigrid::restrictAggregates(*l.transfer_, l.residual_, state_.levels_[d + 1]->rhs_);
+            }
+            /*!
+             * @brief 延拓累加粗解，F 覆盖初值前由调度器先清零。
+             * @param[in] d 非粗层。
+             * @pre 状态完整。
+             * @note 无返回值。
+             * @code{.cpp}
+             * adapter.prolong(0);
+             * @endcode
+             */
+            void prolong(std::size_t d) {
+                EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Amg<T, I>::CycleAdapter::prolong",
+                                            emberfield::NvtxColor::Magenta);
+                auto& l = *state_.levels_[d];
+                algorithms::multigrid::prolongAggregates(*l.transfer_, state_.levels_[d + 1]->x_, l.x_);
+            }
+        };
         /*!
          * @brief 创建并建立平滑器。
          * @param[in] a 矩阵。
          * @param[in] sweeps 默认次数。
          * @pre 当前设备正确。
          * @return 独立组件。
-         * @code
-         * auto s=makeSmoother(a,1);
+         * @code{.cpp}
+         * auto s = makeSmoother(a, 1);
          * @endcode
          */
-        std::unique_ptr<Smoother<T, I>> makeSmoother(const CsrMatrix<T, I>& a, int sweeps);
+        std::unique_ptr<Smoother<T, I>> makeSmoother(const CsrMatrix<T, I>& a, int sweeps) {
+            EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Amg<T, I>::makeSmoother", emberfield::NvtxColor::Magenta);
+            auto smoother = factory_ ? factory_() : std::make_unique<Jacobi<T, I>>(sweeps, options_.jacobiWeight_);
+            if (!smoother) {
+                throw std::invalid_argument("AMG smoother factory returned null");
+            }
+            smoother->setup(a);
+            return smoother;
+        }
         /*!
          * @brief 获取已建立状态，无参数。
          * @pre setup 成功。
          * @return 状态。
-         * @code
+         * @code{.cpp}
          * state();
          * @endcode
          */
-        const State& state() const;
+        const State& state() const {
+            if (!state_) {
+                throw std::logic_error("AMG requires setup");
+            }
+            return *state_;
+        }
         AmgOptions<T> options_; //!< 固定配置。
         SmootherFactory factory_; //!< 可注入平滑器工厂。
         std::unique_ptr<State> state_; //!< 最近成功状态。

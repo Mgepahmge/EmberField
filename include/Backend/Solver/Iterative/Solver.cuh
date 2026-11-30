@@ -1,9 +1,12 @@
 /**
  * @file include/Backend/Solver/Iterative/Solver.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 定义Solver的独立接口与契约。
+ * @brief 定义迭代求解器及观察者订阅的统一接口。
  *
- * @details 为线性求解准备或复用数据与执行资源。
+ * @details 共同接口将系数准备、借用的向量输入输出和终止报告交给调用方。Cg 与 BiCgStab
+ * 根据矩阵性质选用，具体实现负责数学契约和工作区。
+ *
+ * 观察者借用关系由调用方控制。作用域订阅允许为一次或多次求解临时安装回调并在退出后恢复旧观察者。
  */
 #pragma once
 #include <Core/DataStructure/Solver/IterationObserver.cuh>
@@ -72,18 +75,16 @@ namespace emberfield {
      * #include <iostream>
      * #include <memory>
      *
-     * emberfield::SolveResult<double> solveSystem(
-     *     const emberfield::CsrMatrix<double>& matrix,
-     *     const emberfield::Vector<double>& rhs,
-     *     emberfield::Vector<double>& x,
-     *     bool isSymmetricPositiveDefinite) {
+     * emberfield::SolveResult<double> solveSystem(const emberfield::CsrMatrix<double>& matrix,
+     *                                             const emberfield::Vector<double>& rhs, emberfield::Vector<double>& x,
+     *                                             bool isSymmetricPositiveDefinite) {
      *     std::unique_ptr<emberfield::Solver<double>> solver;
      *     if (isSymmetricPositiveDefinite) {
      *         solver = std::make_unique<emberfield::Cg<double>>();
-     *     } else {
-     *         solver = std::make_unique<emberfield::BiCgStab<double>>(
-     *             emberfield::BiCgStabOptions<double>{},
-     *             std::make_unique<emberfield::Identity<double>>());
+     *     }
+     *     else {
+     *         solver = std::make_unique<emberfield::BiCgStab<double>>(emberfield::BiCgStabOptions<double>{},
+     *                                                                 std::make_unique<emberfield::Identity<double>>());
      *     }
      *
      *     solver->setup(matrix);
@@ -116,8 +117,8 @@ namespace emberfield {
          * @param[in] observer 可空，存活覆盖订阅期间。
          * @pre 串行调用且不在apply中替换。
          * @return 原观察者。
-         * @code
-         * auto* old=solver.setObserver(&observer);
+         * @code{.cpp}
+         * auto* old = solver.setObserver(&observer);
          * @endcode
          */
         IterationObserver<T>* setObserver(IterationObserver<T>* observer) noexcept {
@@ -128,28 +129,42 @@ namespace emberfield {
         /*!
          * @brief 多态释放资源，无参数、无额外约束。
          * @note 无返回值。
-         * @code
+         * @code{.cpp}
          * solver.reset();
          * @endcode
          */
         virtual ~Solver() = default;
         /*!
          * @brief 建立矩阵及预条件状态。
+         *
+         * @details
+         * 准备由具体求解器及预条件动作依赖的矩阵状态。调用时需要同时满足选定算法与预条件子的数学契约，通用方阵检查无法覆盖全部假设。
+         *
+         * 成功后可以针对同一矩阵重复调用 apply。更换系数时重新准备；准备失败后须按具体实现的状态契约处理。
+         *
+         * @note 具体实现说明支持的矩阵类别、设备资源和准备失败语义。
+         *
          * @param[in] matrix 系数矩阵。
          * @pre 非空有限值方阵。
-         * @note 无返回值。
-         * @code
+         * @code{.cpp}
          * solver.setup(matrix);
          * @endcode
          */
         virtual void setup(const CsrMatrix<T, I>& matrix) = 0;
         /*!
          * @brief 从初值求解 A*x=rhs。
+         *
+         * @details
+         * 借用右端与含初始近似解的向量，求解最近一次成功准备的系统。具体实现使用已绑定的资源执行迭代，并通过状态、迭代计数、残差和容限返回本次终止信息。
+         *
+         * 调用者按报告状态判断更新后的解能否使用。输入输出存储及同步契约见具体实现，同一实例上的资源准备、观察器替换与迭代执行须串行。
+         *
+         * @return 含求解终止状态、迭代计数和残差度量的报告。
+         *
          * @param[in] rhs 右端项。
          * @param[in,out] x 输入输出解。
          * @pre setup 成功，尺寸设备匹配。
-         * @return 终止报告。
-         * @code
+         * @code{.cpp}
          * auto report = solver.apply(rhs, x);
          * @endcode
          */
@@ -161,7 +176,7 @@ namespace emberfield {
          * @param[in] info 当前快照。
          * @pre 串行、观察者有效。
          * @note 无返回，无额外计算。
-         * @code
+         * @code{.cpp}
          * notifyIteration(info);
          * @endcode
          */
@@ -177,8 +192,8 @@ namespace emberfield {
     /**
      * @class emberfield::IterationSubscription
      * @brief 成对替换及恢复观察者，求解器必须比订阅存活更久。
-     * @code
-     * IterationSubscription<double> subscription(solver,&observer);
+     * @code{.cpp}
+     * IterationSubscription<double> subscription(solver, &observer);
      * @endcode
      */
     template <linalg::Scalar T, CsrIndex I = int>
@@ -190,8 +205,8 @@ namespace emberfield {
          * @param[in,out] observer 可空观察者。
          * @pre 串行且双方生命周期覆盖本对象。
          * @note 无返回。
-         * @code
-         * IterationSubscription<double> s(solver,&observer);
+         * @code{.cpp}
+         * IterationSubscription<double> s(solver, &observer);
          * @endcode
          */
         IterationSubscription(Solver<T, I>& solver, IterationObserver<T>* observer) noexcept :

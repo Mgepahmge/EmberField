@@ -1,9 +1,9 @@
 /**
  * @file include/Frontend/IO/Result/Vtu.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 声明不依赖CUDA执行或VTK库的主机VTU编码。
+ * @brief 把可视化网格和字段写为 VTK 非结构网格。
  *
- * @details 在文件协议和内存数据表示之间转换。
+ * @details 输出器按网格连接顺序写入坐标、单元、静态数组和动态字段。编码选项区分文本与二进制，并与结果归档的预算协作。
  */
 #pragma once
 #include <Core/DataStructure/Field/Snapshot.cuh>

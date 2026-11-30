@@ -1,9 +1,10 @@
 /**
  * @file include/Core/DataStructure/FEM/Assembly.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 符号组装的索引、输入模板与规模预算。
+ * @brief 定义符号组装的模板、索引和规模限制。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details 局部模板由有序全局自由度组成，展开后的 CSR
+ * 使用带符号行偏移和列索引。预算分别限制未知量、模板、局部条目和规范非零数。
  */
 #pragma once
 #include <cstdint>

@@ -1,9 +1,9 @@
 /**
  * @file include/Core/Operators/Memory.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 借用设备区域的同步填零和复制原语。
+ * @brief 提供受控的内存复制操作。
  *
- * @details 将计算请求转成设备操作，借用调用方提供的执行资源。
+ * @details 操作接收已知策略和设备位置的存储参数，根据来源及目标路由复制路径，调用层可据返回状态或异常处理设备问题。
  */
 #pragma once
 #include <Core/DataStructure/Storage/Memory.cuh>

@@ -1,11 +1,13 @@
 #include <Backend/Solver/LinearAlgebra/CoarseLu.cuh>
 #include <Backend/Solver/LinearAlgebra/Diagonal.cuh>
 #include <Backend/Solver/LinearAlgebra/IterationContext.cuh>
+#include <Core/Algorithms/Solver/AmgHierarchy.cuh>
 #include <gtest/gtest.h>
 
 
 namespace {
     using namespace emberfield;
+    namespace multigrid = algorithms::multigrid;
 
     template <linalg::Scalar T>
     class MultigridOperationTest : public ::testing::Test {
@@ -29,11 +31,11 @@ namespace {
         for (auto value : inverse) {
             EXPECT_EQ(value, T(0.5));
         }
-        multigrid::GpuAggregation setup;
+        multigrid::AggregationWorkspace setup(false);
         const auto native = multigrid::toNativeMatrix(a);
-        const auto graph = setup.strength(native, .25);
-        const auto transfer = setup.aggregate(graph, 8, true);
-        const auto coarse = setup.galerkin(native, transfer);
+        const auto graph = multigrid::buildStrengthGraph(native, .25, setup);
+        const auto transfer = multigrid::buildAggregates(graph, 8, true, setup);
+        const auto coarse = multigrid::galerkin(native, transfer, setup);
         // 两阶段匹配把四点聚合为一组，P^T*A*P=2，不使用平滑延拓。
         ASSERT_EQ(coarse.rowCount(), 1u);
         EXPECT_EQ(linalg::detail::hostCopy(coarse.values()), (std::vector<double>{2}));
@@ -53,7 +55,7 @@ namespace {
             EXPECT_EQ(value, T(0.5));
         }
         EXPECT_THROW(context.residual(rhs, x, rhs), std::invalid_argument);
-        EXPECT_THROW(setup.strength(native, -1), std::invalid_argument);
+        EXPECT_THROW(multigrid::buildStrengthGraph(native, -1, setup), std::invalid_argument);
     }
     TYPED_TEST(MultigridOperationTest, coarseLuPivotAndDuplicateDiagonal) {
         using T = TypeParam;
@@ -89,9 +91,9 @@ namespace {
         const CsrMatrix<T> a(2, 2, offsets, columns, values);
         Vector<T> rhs{std::span<const T>(ones)};
         const auto native = multigrid::toNativeMatrix(a);
-        multigrid::GpuAggregation setup;
+        multigrid::AggregationWorkspace setup(false);
         ASSERT_EQ(cudaSetDevice(0), cudaSuccess);
-        const auto p = setup.strength(native, .25);
+        const auto p = multigrid::buildStrengthGraph(native, .25, setup);
         EXPECT_EQ(p.rowOffsets().deviceId(), 1);
         int current{};
         ASSERT_EQ(cudaGetDevice(&current), cudaSuccess);

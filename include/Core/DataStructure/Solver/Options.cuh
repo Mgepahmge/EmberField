@@ -1,9 +1,9 @@
 /**
  * @file include/Core/DataStructure/Solver/Options.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 迭代算法配置值，无执行资源。
+ * @brief 定义 CG 与 BiCGStab 迭代选项。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details 选项包含迭代预算、相对和绝对容差及真实残差刷新配置。具体求解器准备时检查选项，再由 Core 算法采用相应阈值。
  */
 #pragma once
 #include <Core/DataStructure/Scalar.cuh>

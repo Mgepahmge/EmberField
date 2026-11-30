@@ -1,9 +1,9 @@
 /**
  * @file src/Frontend/TUI/Tui.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief CLI私有的终端探测及交互入口，库不依赖FTXUI。
+ * @brief 声明交互式终端运行入口。
  *
- * @details 负责在终端界面显示运行状态，并将交互请求传给运行流程。
+ * @details 终端界面借助共享算例运行流程取得工作阶段与迭代进度。平台支持及普通控制台回退由前端启动路径决定。
  */
 #pragma once
 #include <Frontend/Run.cuh>

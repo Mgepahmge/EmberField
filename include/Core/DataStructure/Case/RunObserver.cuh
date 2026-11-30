@@ -1,9 +1,10 @@
 /**
  * @file include/Core/DataStructure/Case/RunObserver.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 解耦运行编排与终端呈现的同步事件协议。
+ * @brief 定义内存运行观察接口和进度事件传递边界。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details
+ * 观察者由运行会话借用，可在阶段推进时同步接收数值和状态。实现者应在回调有效期内复制需保存的信息，并按接口约束处理取消或回调异常。
  */
 #pragma once
 #include <Core/DataStructure/Case/Progress.cuh>

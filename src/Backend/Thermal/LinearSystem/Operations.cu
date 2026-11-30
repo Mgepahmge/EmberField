@@ -6,6 +6,7 @@
  * @details 形成稳态或后向欧拉候选系统，组合离散分量，并保留规定温度消元前后的矩阵关系。
  */
 #include <Core/Algorithms/Thermal/BackwardEuler.cuh>
+#include <Core/Algorithms/Thermal/SystemAssembly.cuh>
 /**
  * @namespace emberfield::systems
  * @brief 构建带约束的稳态或瞬态线性系统。
@@ -14,11 +15,10 @@
 #include <Backend/Solver/LinearAlgebra/IterationContext.cuh>
 #include <Backend/Thermal/LinearSystem/Operations.cuh>
 #include <Backend/Thermal/LinearSystem/StepPlan.cuh>
+#include <Core/DataStructure/Execution/DeviceChecks.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
-#include <Core/Operators/Sparse/System.cuh>
 #include <algorithm>
 #include <cmath>
-#include "../../../Core/DataStructure/Execution/DeviceChecks.cuh"
 namespace emberfield::systems {
     namespace detail {
         /**
@@ -43,125 +43,27 @@ namespace emberfield::systems {
             static LinearSystem make(Matrix a, Vector<double> b) { return LinearSystem(std::move(a), std::move(b)); }
         };
     } // namespace detail
-    namespace {
+    using algorithms::thermal::validateSystemInput;
 
-
-        /*!
-         * @brief 校验规范矩阵。
-
-
-         * @param[in] a 输入。
-
-
-         * @pre 无。
-
-
-         * @note 无返回；非法输入invalid_argument。
-         * @code
-         * validate(a);
-         * @endcode
-         */
-        void validate(const Matrix& a) {
-            EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::systems::validate", emberfield::NvtxColor::Cyan);
-            if (!a.rowCount() || a.rowCount() != a.columnCount()) {
-                throw std::invalid_argument("系统需要非空方阵");
-            }
-            const int dev = a.rowOffsets().deviceId();
-            device::require(a.rowOffsets(), dev);
-            device::require(a.columnIndices(), dev);
-            device::require(a.values(), dev);
-            device::ErrorFlag flag;
-            operators::system::canonical(a.rowCount(), a.rowOffsets().deviceData(), a.columnIndices().deviceData(),
-                                         a.deviceValues(), flag.data());
-            try {
-                flag.verify();
-            }
-            catch (const std::overflow_error&) {
-                throw std::invalid_argument("系统CSR必须规范、含全对角且数值有限");
-            }
-        }
-        /*!
-         * @brief 校验向量形状、设备与有限性。
-         * @param[in] x 向量。
-         * @param[in] n 维度。
-         * @param[in] dev 设备。
-         * @pre 无。
-         * @note 无返回；非法输入invalid_argument。
-         * @code
-         * validate(x,n,dev);
-         * @endcode
-         */
-        void validate(const Vector<double>& x, std::size_t n, int dev) {
-            EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::systems::validate", emberfield::NvtxColor::Cyan);
-            if (x.size() != n) {
-                throw std::invalid_argument("系统向量维度不匹配");
-            }
-            device::require(x.values(), dev);
-            device::ErrorFlag flag;
-            operators::system::finiteVector(n, x.deviceData(), flag.data());
-            try {
-                flag.verify();
-            }
-            catch (const std::overflow_error&) {
-                throw std::invalid_argument("系统向量非有限");
-            }
-        }
-    } // namespace
     void validateSystemValues(const Matrix& spatial, const Vector<double>& load) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::systems::validateSystemValues", emberfield::NvtxColor::Cyan);
-        validate(spatial);
-        validate(load, spatial.rowCount(), spatial.rowOffsets().deviceId());
+        validateSystemInput(spatial);
+        validateSystemInput(load, spatial.rowCount(), spatial.rowOffsets().deviceId());
     }
     void validateTemperatureState(const Vector<double>& x, std::span<const std::uint64_t> dofs,
                                   std::span<const double> values) {
-        EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::systems::validateTemperatureState", emberfield::NvtxColor::Cyan);
-        if (!x.size() || dofs.size() != values.size()) {
-            throw std::invalid_argument("温度场或约束数组错误");
-        }
-        device::require(x.values(), x.deviceId());
-        for (std::size_t i = 0; i < dofs.size(); ++i) {
-            if (dofs[i] >= x.size() || (i && dofs[i] <= dofs[i - 1]) || !std::isfinite(values[i]) || values[i] < 0) {
-                throw std::invalid_argument("温度约束无效");
-            }
-        }
-        CudaBuffer<std::uint64_t> ids(dofs);
-        CudaBuffer<double> g(values);
-        device::ErrorFlag flag;
-        operators::system::temperature(x.size(), x.deviceData(), dofs.size(), ids.deviceData(), g.deviceData(),
-                                       flag.data());
-        try {
-            flag.verify();
-        }
-        catch (const std::overflow_error&) {
-            throw std::invalid_argument("历史温度必须有限非负并满足规定值");
-        }
+        algorithms::thermal::validateTemperatureState(x, dofs, values);
     }
+
     Vector<double> projectTemperatureState(const Vector<double>& x, std::span<const std::uint64_t> dofs,
                                            std::span<const double> values) {
-        EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::systems::projectTemperatureState", emberfield::NvtxColor::Cyan);
-        validateTemperatureState(x, {}, {});
-        if (dofs.size() != values.size()) {
-            throw std::invalid_argument("温度约束数组错误");
-        }
-        for (std::size_t i = 0; i < dofs.size(); ++i) {
-            if (dofs[i] >= x.size() || (i && dofs[i] <= dofs[i - 1]) || !std::isfinite(values[i]) || values[i] < 0) {
-                throw std::invalid_argument("温度约束无效");
-            }
-        }
-        Vector<double> result = x;
-        if (!dofs.empty()) {
-            CudaBuffer<std::uint64_t> ids(dofs);
-            CudaBuffer<double> g(values);
-            operators::system::project(dofs.size(), ids.deviceData(), g.deviceData(), result.deviceData());
-            device::check(cudaGetLastError());
-            device::check(cudaStreamSynchronize(nullptr));
-        }
-        return result;
+        return algorithms::thermal::projectTemperatureState(x, dofs, values);
     }
+
     LinearSystem buildSteadySystem(const Matrix& spatial, const Vector<double>& load) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::systems::buildSteadySystem", emberfield::NvtxColor::Cyan);
-        validate(spatial);
-        validate(load, spatial.rowCount(), spatial.rowOffsets().deviceId());
+        validateSystemInput(spatial);
+        validateSystemInput(load, spatial.rowCount(), spatial.rowOffsets().deviceId());
         return detail::SystemAccess::make(spatial, load);
     }
     LinearSystem buildBackwardEulerSystem(const Matrix& spatial, const Matrix& capacity, const Vector<double>& load,
@@ -170,37 +72,25 @@ namespace emberfield::systems {
         if (!std::isfinite(dt) || dt <= 0) {
             throw std::invalid_argument("实际时间步长必须正有限");
         }
-        validate(spatial);
-        validate(capacity);
-        const auto n = spatial.rowCount(), nz = spatial.nonZeroCount();
+        validateSystemInput(spatial);
+        validateSystemInput(capacity);
+        const auto n = spatial.rowCount();
         const int dev = spatial.rowOffsets().deviceId();
         device::require(capacity.values(), dev);
-        if (capacity.rowCount() != n || capacity.nonZeroCount() != nz) {
+        if (capacity.rowCount() != n || capacity.nonZeroCount() != spatial.nonZeroCount()) {
             throw std::invalid_argument("空间和容量CSR模式不同");
         }
-        validate(load, n, dev);
-        validate(previous, n, dev);
-        device::ErrorFlag pattern;
-        operators::system::equalPattern(n + 1, spatial.rowOffsets().deviceData(), capacity.rowOffsets().deviceData(),
-                                        pattern.data());
-        operators::system::equalPattern(nz, spatial.columnIndices().deviceData(), capacity.columnIndices().deviceData(),
-                                        pattern.data());
-        try {
-            pattern.verify();
-        }
-        catch (const std::overflow_error&) {
-            throw std::invalid_argument("空间和容量CSR模式不同");
-        }
+        validateSystemInput(load, n, dev);
+        validateSystemInput(previous, n, dev);
+        algorithms::thermal::requireMatchingPatterns(spatial, capacity);
         Matrix a = spatial, scaledMass = capacity;
-        device::ErrorFlag status;
-        operators::system::combine(nz, spatial.deviceValues(), scaledMass.deviceValues(), dt, a.deviceValues(),
-                                   status.data());
-        status.verify();
+        algorithms::thermal::assembleBackwardEulerMatrix(spatial, dt, scaledMass, a);
         linalg::IterationContext<double, assembly::Index> massOperation(scaledMass);
         Vector<double> rhs(n);
-        massOperation.multiply(previous, rhs);
-        operators::system::addLoad(n, load.deviceData(), rhs.deviceData(), status.data());
-        status.verify();
+        auto operations = massOperation.operations();
+        device::ErrorFlag status;
+        auto verify = [&] { status.verify(); };
+        algorithms::thermal::assembleBackwardEulerRhs(operations, load, previous, rhs, status.data(), verify);
         return detail::SystemAccess::make(std::move(a), std::move(rhs));
     }
     LinearSystem applyDirichlet(const LinearSystem& system, std::span<const std::uint64_t> dofs,
@@ -225,11 +115,8 @@ namespace emberfield::systems {
         CudaBuffer<double> prescribed{std::span<const double>(g)};
         Matrix a = old;
         Vector<double> rhs(n);
-        device::ErrorFlag flag;
-        operators::system::eliminate(n, old.rowOffsets().deviceData(), old.columnIndices().deviceData(),
-                                     old.deviceValues(), system.rhs().deviceData(), maskDevice.deviceData(),
-                                     prescribed.deviceData(), a.deviceValues(), rhs.deviceData(), flag.data());
-        flag.verify();
+        algorithms::thermal::eliminateDirichlet(old, system.rhs(), maskDevice.deviceData(), prescribed.deviceData(), a,
+                                                rhs);
         return detail::SystemAccess::make(std::move(a), std::move(rhs));
     }
 
@@ -264,30 +151,17 @@ namespace emberfield::systems {
                 if (!std::isfinite(dt) || dt <= 0) {
                     throw std::invalid_argument("后向Euler步长必须为正有限值");
                 }
-                validate(spatial);
-                validate(capacity);
-                const auto n = spatial.rowCount(), nz = spatial.nonZeroCount();
+                validateSystemInput(spatial);
+                validateSystemInput(capacity);
+                const auto n = spatial.rowCount();
                 const int dev = spatial.rowOffsets().deviceId();
                 device::require(capacity.values(), dev);
-                if (capacity.rowCount() != n || capacity.nonZeroCount() != nz) {
+                if (capacity.rowCount() != n || capacity.nonZeroCount() != spatial.nonZeroCount()) {
                     throw std::invalid_argument("空间和容量CSR模式不同");
                 }
-                device::ErrorFlag pattern;
-                operators::system::equalPattern(n + 1, spatial.rowOffsets().deviceData(),
-                                                capacity.rowOffsets().deviceData(), pattern.data());
-                operators::system::equalPattern(nz, spatial.columnIndices().deviceData(),
-                                                capacity.columnIndices().deviceData(), pattern.data());
-                try {
-                    pattern.verify();
-                }
-                catch (const std::overflow_error&) {
-                    throw std::invalid_argument("空间和容量CSR模式不同");
-                }
+                algorithms::thermal::requireMatchingPatterns(spatial, capacity);
                 Matrix a = spatial, scaledMass = capacity;
-                device::ErrorFlag status;
-                operators::system::combine(nz, spatial.deviceValues(), scaledMass.deviceValues(), dt, a.deviceValues(),
-                                           status.data());
-                status.verify();
+                algorithms::thermal::assembleBackwardEulerMatrix(spatial, dt, scaledMass, a);
 
                 mass_ = std::make_unique<linalg::IterationContext<double, assembly::Index>>(scaledMass);
                 original_ = std::move(a);
@@ -314,8 +188,8 @@ namespace emberfield::systems {
             auto& s = *impl_;
             const auto n = s.original_.rowCount();
             const auto dev = s.original_.rowOffsets().deviceId();
-            validate(load, n, dev);
-            validate(previous, n, dev);
+            validateSystemInput(load, n, dev);
+            validateSystemInput(previous, n, dev);
             if (prescribed.size() != s.dofs_.size()) {
                 throw std::invalid_argument("规定值数组长度不匹配");
             }

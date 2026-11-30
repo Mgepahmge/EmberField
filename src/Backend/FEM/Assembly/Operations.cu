@@ -12,15 +12,15 @@
  */
 
 #include <Backend/FEM/Assembly/Operations.cuh>
+#include <Core/Algorithms/FEM/Scatter.cuh>
+#include <Core/DataStructure/Execution/DeviceChecks.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
-#include <Core/Operators/Assembly/Scatter.cuh>
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <list>
 #include <numeric>
 #include <optional>
-#include "../../../Core/DataStructure/Execution/DeviceChecks.cuh"
 namespace emberfield::assembly {
     namespace {} // namespace
     AssemblyAccumulator::AssemblyAccumulator(std::shared_ptr<const AssemblyPlan> plan) :
@@ -146,22 +146,10 @@ namespace emberfield::assembly {
                         }
                     }
                 }
-                std::vector<std::size_t> order(length);
-                std::iota(order.begin(), order.end(), 0);
-                {
-                    EMBERFIELD_NVTX_SCOPE("emberfield::assembly::AssemblyAccumulator::add/sortSlots");
-                    std::stable_sort(order.begin(), order.end(),
-                                     [&](std::size_t a, std::size_t b) { return slots[a] < slots[b]; });
-                }
-                std::vector<Index> targets;
-                std::vector<std::size_t> boundaries;
-                for (std::size_t i = 0; i < length; ++i) {
-                    if (!i || slots[order[i]] != targets.back()) {
-                        targets.push_back(slots[order[i]]);
-                        boundaries.push_back(i);
-                    }
-                }
-                boundaries.push_back(length);
+                auto mapping = algorithms::fem::groupScatterSlots(slots);
+                const auto& order = mapping.order_;
+                const auto& targets = mapping.targets_;
+                const auto& boundaries = mapping.boundaries_;
 
                 Entry result;
                 result.first_ = first;
@@ -233,19 +221,9 @@ namespace emberfield::assembly {
                 large = CudaBuffer<double>(n);
                 next = large.deviceData();
             } // 公开大切片沿用旧有界符号预算。
-            device::check(cudaMemset(s.status_.deviceData(), 0, sizeof(int)));
-            operators::assembly::reduce(n, map->targets_.deviceData(), map->boundaries_.deviceData(),
-                                        map->order_.deviceData(), entries.deviceData(), output, next,
-                                        s.status_.deviceData());
-            device::check(cudaGetLastError());
-            int bad{};
-            device::check(cudaMemcpy(&bad, s.status_.deviceData(), sizeof(int), cudaMemcpyDeviceToHost));
-            if (bad) {
-                throw std::overflow_error("组装或线性系统出现不可表示的浮点结果");
-            }
-            operators::assembly::commit(n, map->targets_.deviceData(), next, output);
-            device::check(cudaGetLastError());
-            device::check(cudaStreamSynchronize(nullptr));
+            algorithms::fem::scatter(n, map->targets_.deviceData(), map->boundaries_.deviceData(),
+                                     map->order_.deviceData(), entries.deviceData(), output, next,
+                                     s.status_.deviceData());
         }
     } // namespace detail
 } // namespace emberfield::assembly

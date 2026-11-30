@@ -1,9 +1,9 @@
 /**
  * @file src/Frontend/IO/Result/Encoding.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 文件编码模块内部的XML转义与流格式守卫。
+ * @brief 提供结果文件写入校验和文本编码工具。
  *
- * @details 在文件协议和内存数据表示之间转换。
+ * @details 工具封装输出流检查及格式相关的转义，供 VTU、时间索引和归档写入器使用，保证错误按流契约传播。
  */
 #pragma once
 #include <Core/DataStructure/Field/Grid.cuh>

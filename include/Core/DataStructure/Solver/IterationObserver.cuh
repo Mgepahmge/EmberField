@@ -1,9 +1,9 @@
 /**
  * @file include/Core/DataStructure/Solver/IterationObserver.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 借用式迭代遥测，不额外执行数值运算。
+ * @brief 表示迭代残差事件并定义观察者接口。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details 回调接收步数、数值残差及其来源，便于上层呈现进度。快照按调用有效，观察者所有权与求解状态独立。
  */
 #pragma once
 #include <Core/DataStructure/Solver/SolveResult.cuh>

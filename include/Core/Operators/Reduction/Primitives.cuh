@@ -1,11 +1,11 @@
 /**
  * @file include/Core/Operators/Reduction/Primitives.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 借用临时空间执行CUB扫描、排序及按键归并。
+ * @brief 封装设备扫描、排序和规约的执行入口。
  *
- * @details 将计算请求转成设备操作，借用调用方提供的执行资源。
+ * @details
+ * 原语支持先查询临时字节数再在已分配工作区内运行。输入输出的对齐、有效项数、设备和完成同步由相应上层调用路径协调。
  */
-
 /**
  * @namespace emberfield::operators::reduction
  * @brief 提供设备规约所需的函数或执行接口。

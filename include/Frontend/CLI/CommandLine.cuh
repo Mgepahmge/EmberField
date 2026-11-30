@@ -1,9 +1,10 @@
 /**
  * @file include/Frontend/CLI/CommandLine.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 与参数解析器无关的CLI路径规则。
+ * @brief 解释 EmberField 命令行参数。
  *
- * @details 处理命令行流程及用户可见状态。
+ * @details 命令行入口把用户给出的算例路径、模式和限额转换为可执行选项。解析结果与运行时数值错误分别处理，Frontend
+ * 可以据选项选择普通 CLI 或可用的 TUI。
  */
 #pragma once
 #include <filesystem>

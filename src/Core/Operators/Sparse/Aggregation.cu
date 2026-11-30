@@ -14,6 +14,7 @@
 #include <Core/Kernel/Sparse/Aggregation.cuh>
 #include <Core/Operators/Sparse/Aggregation.cuh>
 #include <algorithm>
+#include "ConvertLaunch.cuh"
 namespace emberfield::operators::aggregation {
     namespace {
         unsigned grid(std::size_t n) { return static_cast<unsigned>((n + 255) / 256); }
@@ -158,24 +159,39 @@ namespace emberfield::operators::aggregation {
         kernels::aggregation::factor<<<1, 64>>>(n, rowOffsets, columnIndices, a, lu, pivots, bad);
     }
 
-    template <linalg::Scalar T>
-    void triangular(int n, const double* lu, const int* pivots, const T* b, T* x) {
+    void triangular(int n, const double* lu, const int* pivots, const float* b, float* x) {
+        if (n == 0) {
+            return;
+        }
+        kernels::aggregation::triangular<<<1, 64>>>(n, lu, pivots, b, x);
+    }
+    void triangular(int n, const double* lu, const int* pivots, const double* b, double* x) {
         if (n == 0) {
             return;
         }
         kernels::aggregation::triangular<<<1, 64>>>(n, lu, pivots, b, x);
     }
 
-    template <linalg::Scalar T>
-    void restrictKernel(int n, const int* rowOffsets, const int* members, const T* fine, T* coarse) {
+    void restrictKernel(int n, const int* rowOffsets, const int* members, const float* fine, float* coarse) {
+        if (n == 0) {
+            return;
+        }
+        kernels::aggregation::restrictKernel<<<grid(n), 256>>>(n, rowOffsets, members, fine, coarse);
+    }
+    void restrictKernel(int n, const int* rowOffsets, const int* members, const double* fine, double* coarse) {
         if (n == 0) {
             return;
         }
         kernels::aggregation::restrictKernel<<<grid(n), 256>>>(n, rowOffsets, members, fine, coarse);
     }
 
-    template <linalg::Scalar T>
-    void prolongKernel(int n, const int* map, const T* coarse, T* fine) {
+    void prolongKernel(int n, const int* map, const float* coarse, float* fine) {
+        if (n == 0) {
+            return;
+        }
+        kernels::aggregation::prolongKernel<<<grid(n), 256>>>(n, map, coarse, fine);
+    }
+    void prolongKernel(int n, const int* map, const double* coarse, double* fine) {
         if (n == 0) {
             return;
         }
@@ -192,41 +208,30 @@ namespace emberfield::operators::aggregation {
      * @pre 输入值须可安全转换为目标类型，输入输出不得部分重叠。
      * @note 无返回值。通过默认流提交，调用方同步后读取输出。
      */
-    template <BufferElement A, BufferElement B>
-        requires std::convertible_to<A, B>
-    void convert(size_t n, const A* in, B* out) {
-        if (n == 0) {
-            return;
-        }
-        kernels::aggregation::convert<<<grid(n), 256>>>(n, in, out);
+    void detail::convertNumeric(size_t n, const float* in, float* out) { launchConvert(n, in, out, grid(n)); }
+    void detail::convertNumeric(size_t n, const float* in, double* out) { launchConvert(n, in, out, grid(n)); }
+    void detail::convertNumeric(size_t n, const float* in, std::int32_t* out) { launchConvert(n, in, out, grid(n)); }
+    void detail::convertNumeric(size_t n, const float* in, std::int64_t* out) { launchConvert(n, in, out, grid(n)); }
+    void detail::convertNumeric(size_t n, const double* in, float* out) { launchConvert(n, in, out, grid(n)); }
+    void detail::convertNumeric(size_t n, const double* in, double* out) { launchConvert(n, in, out, grid(n)); }
+    void detail::convertNumeric(size_t n, const double* in, std::int32_t* out) { launchConvert(n, in, out, grid(n)); }
+    void detail::convertNumeric(size_t n, const double* in, std::int64_t* out) { launchConvert(n, in, out, grid(n)); }
+    void detail::convertNumeric(size_t n, const std::int32_t* in, float* out) { launchConvert(n, in, out, grid(n)); }
+    void detail::convertNumeric(size_t n, const std::int32_t* in, double* out) { launchConvert(n, in, out, grid(n)); }
+    void detail::convertNumeric(size_t n, const std::int32_t* in, std::int32_t* out) {
+        launchConvert(n, in, out, grid(n));
+    }
+    void detail::convertNumeric(size_t n, const std::int32_t* in, std::int64_t* out) {
+        launchConvert(n, in, out, grid(n));
+    }
+    void detail::convertNumeric(size_t n, const std::int64_t* in, float* out) { launchConvert(n, in, out, grid(n)); }
+    void detail::convertNumeric(size_t n, const std::int64_t* in, double* out) { launchConvert(n, in, out, grid(n)); }
+    void detail::convertNumeric(size_t n, const std::int64_t* in, std::int32_t* out) {
+        launchConvert(n, in, out, grid(n));
+    }
+    void detail::convertNumeric(size_t n, const std::int64_t* in, std::int64_t* out) {
+        launchConvert(n, in, out, grid(n));
     }
 
-    template void triangular(int n, const double* lu, const int* pivots, const float* b, float* x);
 
-    template void triangular(int n, const double* lu, const int* pivots, const double* b, double* x);
-
-    template void restrictKernel(int n, const int* rowOffsets, const int* members, const float* fine, float* coarse);
-
-    template void restrictKernel(int n, const int* rowOffsets, const int* members, const double* fine, double* coarse);
-
-    template void prolongKernel(int n, const int* map, const float* coarse, float* fine);
-
-    template void prolongKernel(int n, const int* map, const double* coarse, double* fine);
-
-    template void convert(size_t n, const float* in, float* out);
-    template void convert(size_t n, const float* in, double* out);
-    template void convert(size_t n, const float* in, std::int32_t* out);
-    template void convert(size_t n, const float* in, std::int64_t* out);
-    template void convert(size_t n, const double* in, float* out);
-    template void convert(size_t n, const double* in, double* out);
-    template void convert(size_t n, const double* in, std::int32_t* out);
-    template void convert(size_t n, const double* in, std::int64_t* out);
-    template void convert(size_t n, const std::int32_t* in, float* out);
-    template void convert(size_t n, const std::int32_t* in, double* out);
-    template void convert(size_t n, const std::int32_t* in, std::int32_t* out);
-    template void convert(size_t n, const std::int32_t* in, std::int64_t* out);
-    template void convert(size_t n, const std::int64_t* in, float* out);
-    template void convert(size_t n, const std::int64_t* in, double* out);
-    template void convert(size_t n, const std::int64_t* in, std::int32_t* out);
-    template void convert(size_t n, const std::int64_t* in, std::int64_t* out);
 } // namespace emberfield::operators::aggregation

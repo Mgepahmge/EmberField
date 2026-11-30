@@ -35,19 +35,6 @@ namespace emberfield::fem {
             throw EvaluationError(code, EvaluationStage::Geometry, message, cell, side);
         }
 
-        /*!
-         * @brief 稳定长度。
-
-         * @param[in] p 向量。
-
-         * @pre 无。
-
-         * @return 欧氏范数。
-         * @code
-         * auto n=norm(p);
-         * @endcode
-         */
-        double norm(const Point& p) { return std::hypot(p[0], p[1], p[2]); }
 
     } // namespace
     AffineCellGeometry buildCellGeometry(const FiniteElementSpace& s, std::size_t row, const GeometryOptions& o) {
@@ -160,13 +147,9 @@ namespace emberfield::fem {
                 continue;
             }
             const auto second = make(uses[1]);
-            Point sum{};
-            for (unsigned k = 0; k < 3; ++k) {
-                sum[k] = first.normal()[k] + second.normal()[k];
-            }
-            const double relative =
-                std::abs(first.measure() - second.measure()) / std::max(first.measure(), second.measure());
-            if (norm(sum) > o.normalTolerance_ || relative > o.normalTolerance_ || uses[0].cell_ == uses[1].cell_) {
+            if (uses[0].cell_ == uses[1].cell_ ||
+                !algorithms::fem::compatibleFacetGeometry(first.normal(), first.measure(), second.normal(),
+                                                          second.measure(), o.normalTolerance_)) {
                 fail(EvaluationCode::InconsistentNeighbors, "共享侧两母单元不在相反半空间或测度不相容", uses[0].cell_,
                      uses[0].localSide_);
             }

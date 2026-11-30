@@ -1,9 +1,10 @@
 /**
  * @file include/Core/DataStructure/Storage/Vector.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 定义组合持有 CUDA 缓冲区的一维向量。
+ * @brief 拥有线性代数向量及其 CUDA 存储。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details
+ * 向量封装一维元素数和缓冲区，复制、移动和内存策略转换按资源类型管理。计算接口可在保证设备和长度匹配后借用底层存储。
  */
 #pragma once
 

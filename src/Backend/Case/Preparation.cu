@@ -7,6 +7,7 @@
  */
 #include <Backend/Case/Preparation.cuh>
 #include <Backend/Case/Temporal.cuh>
+#include <Core/Algorithms/Thermal/ElementIntegration.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <cmath>
 #include "../FEM/Element/GeometryAccess.cuh"
@@ -99,13 +100,7 @@ namespace emberfield::problem {
             const auto& source = def.sources_.at(c.sourceIndices().at(j));
             samples.assign(q, state ? state->sources().at(c.sourceIndices().at(j)) : evaluate(source.value_));
             const auto term = thermal::integrateVolumeSource(t, samples, scale);
-            for (std::size_t a = 0; a < load.size(); ++a) {
-                load[a] += term[a];
-                if (!std::isfinite(load[a])) {
-                    throw fem::EvaluationError(fem::EvaluationCode::NumericalOverflow, fem::EvaluationStage::Element,
-                                               "体源叠加溢出：" + source.id_, p.space()->cells()[row], {}, {}, a);
-                }
-            }
+            algorithms::thermal::accumulateVolumeSource(term.entries(), load, source.id_, p.space()->cells()[row]);
         }
         return ThermalCellTerms(row, std::move(k), std::move(m),
                                 thermal::detail::LocalResultAccess::vector(t.dofCount(), std::move(load)));

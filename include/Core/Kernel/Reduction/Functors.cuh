@@ -1,11 +1,10 @@
 /**
  * @file include/Core/Kernel/Reduction/Functors.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 归并设备动作。
+ * @brief 提供设备规约、归并使用的运算对象。
  *
- * @details 设备函数由对应 Operator 配置并启动，调用方按接口准备设备存储。
+ * @details 小型可调用对象定义规约组合行为和相关数值表示，用于稀疏去重、排序或归约阶段并在设备代码内实例化。
  */
-
 /**
  * @namespace emberfield::kernels::reduction
  * @brief 提供设备规约所需的函数或执行接口。

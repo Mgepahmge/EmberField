@@ -1,9 +1,9 @@
 /**
  * @file include/Core/DataStructure/FEM/EvaluationError.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 定义几何与积分的稳定数值错误，不依赖物理算例。
+ * @brief 定义有限元准备和计算错误的定位信息。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details 错误携带阶段与分类，并可附网格单元、局部侧、求积点和条目位置。调用方可据此将数值失败归到相应模型输入。
  */
 #pragma once
 #include <Core/DataStructure/Mesh/FacetTopology.cuh>

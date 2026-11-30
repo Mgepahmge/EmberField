@@ -1,9 +1,11 @@
 /**
  * @file include/Core/DataStructure/Mesh/Mesh.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 定义与文件编码和物理算例无关的宿主网格、分类实体和拓扑关联。
+ * @brief 定义中立网格拓扑、元素分类及只读访问。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details
+ * 中立结构保存节点、元素块、物理组、实体、周期及分区信息，并保留输入标签。网格对象管理有效数据与查询，文件格式转换由
+ * Frontend 承担。
  */
 #pragma once
 #include <array>

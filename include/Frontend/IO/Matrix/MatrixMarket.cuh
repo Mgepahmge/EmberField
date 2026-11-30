@@ -1,9 +1,9 @@
 /**
  * @file include/Frontend/IO/Matrix/MatrixMarket.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 提供独立的 Matrix Market 实数坐标矩阵读取接口。
+ * @brief 读取 Matrix Market 稀疏矩阵。
  *
- * @details 在文件协议和内存数据表示之间转换。
+ * @details 读取器将外部矩阵格式转换为主机 CSR，并按格式约定处理索引、对称项及数据边界。随后可单独创建设备矩阵和求解器。
  */
 #pragma once
 #include <istream>

@@ -1,9 +1,10 @@
 /**
  * @file include/Core/Algorithms/Solver/Jacobi.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 借用存储执行固定次数加权Jacobi扫描。
+ * @brief 执行固定次数的加权 Jacobi 扫描。
  *
- * @details 按计算步骤组织操作，并显式接收输入与可写工作区。
+ * @details 调用方借出矩阵乘法计划、逆对角和乘积工作区，每次扫描先求
+ * A*x，再统一应用校正。迭代次数固定，收敛判断由上层处理。
  */
 #pragma once
 #include <Core/Algorithms/Solver/KrylovContracts.cuh>
@@ -19,11 +20,18 @@ namespace emberfield::algorithms {
     };
     /*!
      * @brief 保留初值并执行固定次数扫描。
+     *
+     * @details 每轮通过既有 SpMV 计划求当前 A*x，然后在每个自由度上按 x
+     * 加权更新，校正量为逆对角乘以尚未满足的右端。使用先前完整计算的乘积，因此同一轮各分量都基于该轮开始前的解。
+     *
+     * 零次扫描保留初值。每轮消耗一次稀疏矩阵向量乘和一次逐点更新，乘积空间由调用者预先分配。任何下层失败都可能留下部分更新的解或工作区。
+     *
+     * @param[in,out] operations 借用的矩阵乘法与逐点松弛执行对象。
+     *
      * @tparam T 实数。
      * @tparam O 满足JacobiOperations的接口。
      * @param[in] sweeps 扫描次数。
      * @param[in] weight 松弛权重。
-     * @param[in] operations 借用执行资源。
      * @param[in] inverse 逆对角线。
      * @param[in] rhs 右端项。
      * @param[in,out] x 原地解。

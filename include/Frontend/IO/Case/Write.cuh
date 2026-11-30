@@ -1,9 +1,9 @@
 /**
  * @file include/Frontend/IO/Case/Write.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 已验证算例的规范JSON回显。
+ * @brief 将内存算例文档写为项目约定的 JSON。
  *
- * @details 在文件协议和内存数据表示之间转换。
+ * @details 写出操作把类型化算例、网格来源及发布设置转换为可读的格式，配合输入解析支持存档复用和显式错误处理。
  */
 #pragma once
 #include <Core/DataStructure/Case/Definition.cuh>

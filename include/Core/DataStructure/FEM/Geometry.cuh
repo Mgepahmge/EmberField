@@ -1,9 +1,10 @@
 /**
  * @file include/Core/DataStructure/FEM/Geometry.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 固定容量仿射几何计算结果及策略。
+ * @brief 定义仿射几何的共享结果和接受门槛。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details
+ * 几何值保存顶点、映射导数、渐进条件与测度信息，供准备和物理积分共享。容差与数值范围限制由调用方按活动维数配置。
  */
 #pragma once
 #include <Core/DataStructure/Mesh/FacetTopology.cuh>

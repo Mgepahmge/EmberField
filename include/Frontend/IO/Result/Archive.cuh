@@ -1,9 +1,10 @@
 /**
  * @file include/Frontend/IO/Result/Archive.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 多文件结果会话、发布游标和运行记录。
+ * @brief 管理结果目录、帧发布和归档状态。
  *
- * @details 在文件协议和内存数据表示之间转换。
+ * @details
+ * 归档器组织静态网格、结果时间序列、诊断和临时文件，执行大小限制与提交顺序。只有已成功发布的数据被加入索引，失败路径保留可定位的状态。
  */
 #pragma once
 #include <Core/DataStructure/Solver/SolveResult.cuh>
@@ -32,6 +33,14 @@ namespace emberfield::io {
     public:
         /*!
          * @brief 获取独占会话并发布running摘要。
+         *
+         * @details
+         * 初始化输出目录会话，检查输入与输出布局和已有目录状态，再建立归档的日志及元数据。目录覆盖受配置控制，已有目录需要通过本项目归档身份检查。
+         *
+         * 归档会话独占写入状态，后续调用该实例登记接受步、发布结果及提交最终状态。调用者需保持目录可写，避免其他进程并发更改本会话管理的文件。
+         *
+         * @throws std::filesystem::filesystem_error 访问或准备输出文件失败。
+         *
          * @param[in] directory 最终目录。
          * @param[in] input 配置来源。
          * @param[in] metadata 同源的独立发布元数据。
@@ -60,6 +69,17 @@ namespace emberfield::io {
         void accepted(std::uint64_t step, std::optional<double> time);
         /*!
          * @brief 发布完整一状态。
+         *
+         * @details
+         * 校验步号单调、采样时刻及快照身份。物理字段来自已接受状态，需与之前登记的接受步一致。失败尝试可单独发布记录。需要保存一帧时先写
+         * VTU 临时文件，再发布帧并更新瞬态 PVD。
+         *
+         * 发布阶段同步更新步记录、监测、热量分项及摘要。发生异常时会话尝试回退相关状态；若无法恢复，后续发布会被拒绝。调用者可通过
+         * finish 记录输出异常。
+         *
+         * @throws std::invalid_argument 步记录、接受状态或场快照不相容。
+         * @throws std::logic_error 归档已结束、已失效或目标帧已经存在。
+         *
          * @param[in] record 求解记录。
          * @param[in] fields 后处理，失败尝试为空。
          * @param[in] saveFrame 调度结果。
@@ -105,6 +125,14 @@ namespace emberfield::io {
         void addDiagnostic(const problem::Diagnostic& diagnostic, const std::string& stage);
         /*!
          * @brief 显式终结。
+         *
+         * @details
+         * 记录运行最终状态、求解状态和输出状态，并将结束时间写入摘要。归档已发生不可恢复的输出失败时，即使求解成功也记录相应输出错误。
+         *
+         * 完成日志写入和摘要提交后，会话标记为结束，禁止再次终结或发布。调用者可以选择记录取消、求解失败或输出失败。
+         *
+         * @throws std::logic_error 会话已经成功结束。
+         *
          * @param[in] success 求解是否成功。
          * @param[in] code 失败代码。
          * @param[in] message 中文解释。
@@ -125,6 +153,14 @@ namespace emberfield::io {
     };
     /*!
      * @brief 无状态输出调度。
+     *
+     * @details
+     * 稳态总是保存结果帧。瞬态初态由初态输出选项决定，普通接受态在步号符合输出间隔时保存，末帧还可由终点选项独立要求输出。
+     *
+     * 判断不决定是否接受步，也不控制监测或热平衡。调用者用返回值请求相应步的场快照及发布。
+     *
+     * @throws std::invalid_argument 显式输出步间隔为零。
+     *
      * @param[in] options 已验证选项。
      * @param[in] transient 分析类型。
      * @param[in] step 步。

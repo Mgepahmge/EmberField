@@ -1,13 +1,13 @@
 /**
- * @file src/Backend/Solver/LinearAlgebra/CsrFactory.cu
+ * @file src/Core/Operators/Sparse/CsrFactory.cu
  * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 验证 GPU 生成的 CSR 缓冲区，避免全量主机往返。
  *
  * @details 为线性求解准备或复用数据与执行资源。
  */
-#include <Backend/Solver/LinearAlgebra/CsrFactory.cuh>
 #include <Core/DataStructure/Execution/DeviceScope.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
+#include <Core/Operators/Sparse/CsrFactory.cuh>
 #include <Core/Operators/Sparse/StorageValidation.cuh>
 namespace emberfield::detail {
     void validateDeviceCsr(std::size_t rows, std::size_t columns, std::size_t count, const void* offsets,

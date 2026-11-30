@@ -1,9 +1,12 @@
 /**
  * @file include/Backend/Solver/Preconditioner/BlockRelaxation.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 块间并行、每线程块内串行的GS/SOR/SGS/SSOR及Cholesky预条件子。
+ * @brief 提供 GPU 分块近似逆及其局部求解选项。
  *
- * @details 为线性求解准备或复用数据与执行资源。
+ * @details 组件把矩阵按有序连续区间分块，准备局部 CSR、逆对角及可选 Cholesky
+ * 因子。每次应用从零得到局部预条件结果，支持配置的扫描方向和松弛参数。
+ *
+ * 块外耦合由外层迭代处理，局部动作沿用相应数学条件和预算。相同矩阵的多个输入可顺序复用工作区。
  */
 #pragma once
 #include <Backend/Solver/LinearAlgebra/IterationValidation.cuh>
@@ -29,8 +32,9 @@ namespace emberfield {
      * @struct emberfield::BlockRelaxationOptions
      * @brief 保存分块、固定扫描及资源预算，默认使用一次完整SGS动作。
      * @tparam T 标量。
-     * @code
-     * BlockRelaxationOptions<double> o; o.blockSize_=16;
+     * @code{.cpp}
+     * BlockRelaxationOptions<double> o;
+     * o.blockSize_ = 16;
      * @endcode
      */
     template <linalg::Scalar T>
@@ -51,8 +55,10 @@ namespace emberfield {
      * 正对角且0<omega<2；其块动作SPD不代表完整A正定。Cholesky要求每块对称正定。
      * 单向SOR通常非对称，不适用于标准CG。setup成功后来源可修改/销毁；失败保留旧状态。
      * 支持rhs/x别名和全部内存策略；同实例不并发。apply复用设备资源，仅下载小状态。
-     * @code
-     * BlockRelaxation<double> p; p.setup(a); p.apply(r,z);
+     * @code{.cpp}
+     * BlockRelaxation<double> p;
+     * p.setup(a);
+     * p.apply(r, z);
      * @endcode
      */
     template <linalg::Scalar T, CsrIndex I = int>
@@ -63,7 +69,7 @@ namespace emberfield {
          * @param[in] options 配置。
          * @pre 合法枚举、正扫描数与预算、块行数1..128。
          * @note 无返回值。
-         * @code
+         * @code{.cpp}
          * BlockRelaxation<double> p(options);
          * @endcode
          */
@@ -73,8 +79,10 @@ namespace emberfield {
         /*!
          * @brief RAII释放，无参数无额外约束。
          * @note 无返回值。
-         * @code
-         * { BlockRelaxation<double> p; }
+         * @code{.cpp}
+         * {
+         *     BlockRelaxation<double> p;
+         * }
          * @endcode
          */
         ~BlockRelaxation() override = default;
@@ -85,8 +93,8 @@ namespace emberfield {
          * @param[in] other 来源，随后未就绪。
          * @pre 无并发。
          * @note 无返回值。
-         * @code
-         * auto p2=std::move(p);
+         * @code{.cpp}
+         * auto p2 = std::move(p);
          * @endcode
          */
         BlockRelaxation(BlockRelaxation&& other) noexcept = default;
@@ -95,19 +103,27 @@ namespace emberfield {
          * @param[in] other 来源。
          * @pre 无并发。
          * @return 当前对象。
-         * @code
-         * p2=std::move(p);
+         * @code{.cpp}
+         * p2 = std::move(p);
          * @endcode
          */
         BlockRelaxation& operator=(BlockRelaxation&& other) noexcept = default;
         /*!
-         * @brief 事务性导入独立快照并建立设备局部计划。
+         * @brief 把系数矩阵准备成固定局部块近似逆。
+         *
+         * @details
+         * 验证非空方阵并冻结规范快照。将默认连续分块或用户提供的边界传给局部执行器，提取块内 CSR
+         * 和有效逆对角；对称动作还要检查输入对称性， 分解动作需通过因子检查。
+         *
+         * 工作区和局部矩阵属于新候选，资源预算覆盖构建与应用。候选成功后才整体提交，调用者修改原矩阵需重新 setup
+         * 才参与计算。
          * @param[in] matrix 有限非空方阵。
          * @pre 对角有效，SSOR/Cholesky还满足相应对称约束。
-         * @note 无返回值。
+         * @note 本函数无返回值。
          * @throws std::invalid_argument 输入、分块或数值条件非法。
          * @throws std::length_error 索引/字节溢出或超预算。
-         * @code
+         *
+         * @code{.cpp}
          * p.setup(a);
          * @endcode
          */
@@ -125,11 +141,18 @@ namespace emberfield {
     private:
         friend class BlockRelaxationSmoother<T, I>;
         /*!
-         * @brief 从内部只读共享快照建立候选状态。
+         * @brief 借用已有只读快照重新准备局部块状态。
+         *
+         * @details
+         * 根据快照阶数产生默认块边界或验证自定义划分，检查其完整覆盖所有行且每块大小可由设备动作处理。随后传递固定扫描和预算，建立包含局部矩阵与执行器的候选。
+         *
+         * 此入口适合分块平滑器和完整残差上下文共享同一规范
+         * CSR。共享矩阵与单独的局部工作区各有生命周期，应用此块动作与其他共享消费者不应并发写同一状态。
          * @param[in] snapshot 独立规范快照。
          * @pre 已发布快照，非空方阵且有限。
-         * @note 无返回值。
-         * @code
+         * @note 本函数无返回值。
+         *
+         * @code{.cpp}
          * setupSnapshot(frozen);
          * @endcode
          */
@@ -166,15 +189,22 @@ namespace emberfield {
 
     public:
         /*!
-         * @brief 从零执行固定动作并覆盖输出。
+         * @brief 用固定的局部块动作从右端生成预条件向量。
+         *
+         * @details
+         * 从当前准备状态取得块内数据和设备资源。各块从零开始执行所配置的正扫、反扫、对称松弛或因子求解；块外项由调用者的全局迭代处理。
+         *
+         * 内部输入及解使用独立缓存，所以外部 rhs 和 x 可引用同一对象。设备结果通过有限性检查后才复制回
+         * x，输出策略和逻辑长度由调用方保持。
          * @param[in] rhs 输入残差。
          * @param[out] x 输出，可别名。
          * @pre setup成功，尺寸设备匹配，输入有限。
-         * @note 无返回值。
+         * @note 本函数无返回值。
          * @throws std::logic_error 尚未setup。
          * @throws std::runtime_error 数值非有限。
-         * @code
-         * p.apply(r,z);
+         *
+         * @code{.cpp}
+         * p.apply(r, z);
          * @endcode
          */
         void apply(const Vector<T>& rhs, Vector<T>& x) override {
@@ -189,8 +219,8 @@ namespace emberfield {
         /**
          * @struct emberfield::BlockRelaxation::State
          * @brief 组合不可变来源与独占执行器。
-         * @code
-         * State state(frozen,blocks,options);
+         * @code{.cpp}
+         * State state(frozen, blocks, options);
          * @endcode
          */
         struct State {
@@ -203,8 +233,8 @@ namespace emberfield {
              * @param[in] o 配置。
              * @pre 当前设备正确。
              * @note 无返回值。
-             * @code
-             * State state(frozen,b,o);
+             * @code{.cpp}
+             * State state(frozen, b, o);
              * @endcode
              */
             State(linalg::detail::CanonicalCsrSnapshot<T, I> matrix, std::span<const std::size_t> blocks,
@@ -220,7 +250,7 @@ namespace emberfield {
          * @brief 校验不依赖矩阵的配置，无参数。
          * @pre 无。
          * @note 无返回值。
-         * @code
+         * @code{.cpp}
          * validateOptions();
          * @endcode
          */

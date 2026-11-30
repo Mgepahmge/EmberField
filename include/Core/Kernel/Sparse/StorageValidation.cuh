@@ -1,11 +1,10 @@
 /**
  * @file include/Core/Kernel/Sparse/StorageValidation.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 设备CSR索引不变量的计算核。
+ * @brief 实现设备 CSR 存储合法性检查。
  *
- * @details 设备函数由对应 Operator 配置并启动，调用方按接口准备设备存储。
+ * @details 检查行偏移的长度边界与单调关系，以及列索引是否落在允许范围内，供接管设备缓冲前验证结构。
  */
-
 /**
  * @namespace emberfield::kernels::storage
  * @brief 检查设备侧索引和存储边界。

@@ -6,6 +6,8 @@
  * @details 用于内存算例流程，与文件解析及结果发布解耦。
  */
 #include <Backend/Case/System.cuh>
+#include <Core/Algorithms/Thermal/Balances.cuh>
+#include <Core/Algorithms/Thermal/TimeAdvance.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <algorithm>
 #include <cmath>
@@ -26,40 +28,22 @@ namespace emberfield::problem {
         }
         const auto& plan = *m.plan()->plan();
         const auto& p = *m.plan()->prepared();
-        SolvabilityReport r;
-        r.components_.resize(plan.componentCount());
         const auto& labels = plan.components();
-        for (std::size_t i = 0; i < r.components_.size(); ++i) {
-            r.components_[i].component_ = i;
-        }
-        for (auto c : labels) {
-            ++r.components_[c].dofCount_;
-        }
-        for (auto d : p.conditions()->constraints().dofs()) {
-            r.components_[labels[d]].hasDirichlet_ = true;
-        }
+        std::vector<unsigned char> convectionComponents(plan.componentCount());
         for (const auto& t : p.conditions()->naturalTerms()) {
             const auto& v = p.bound()->data().definition_.boundaries_[t.definitionIndex()].value_;
             if (const auto* c = std::get_if<ConvectionBoundary>(&v); c && evaluate(c->coefficient_) > 0) {
                 for (auto d : t.globalDofs()) {
-                    r.components_[labels[d]].hasPositiveConvection_ = true;
+                    convectionComponents[labels[d]] = 1;
                 }
             }
         }
         std::vector<double> load(labels.size());
         m.load().copyToHost(load);
-        for (std::size_t i = 0; i < labels.size(); ++i) {
-            auto& c = r.components_[labels[i]];
-            c.netLoad_ += static_cast<long double>(load[i]);
-            c.absoluteLoad_ += std::abs(static_cast<long double>(load[i]));
-        }
-        for (auto& c : r.components_) {
-            c.hasCapacity_ = m.capacity().has_value();
-            if (!std::isfinite(c.netLoad_) || !std::isfinite(c.absoluteLoad_)) {
-                throw std::overflow_error("分量功率求和溢出");
-            }
-            c.loadCompatible_ = std::abs(c.netLoad_) <= static_cast<long double>(absolute) + relative * c.absoluteLoad_;
-        }
+        SolvabilityReport r;
+        r.components_.resize(plan.componentCount());
+        algorithms::thermal::checkComponents(labels, p.conditions()->constraints().dofs(), convectionComponents, load,
+                                             m.capacity().has_value(), relative, absolute, r.components_);
         return r;
     }
     namespace {
@@ -109,30 +93,6 @@ namespace emberfield::problem {
             c.temperatures());
     }
     std::optional<TimeStep> nextTimeStep(const TimeOptions& t, double current, std::size_t completed) {
-        if (!std::isfinite(t.start_) || !std::isfinite(t.end_) || !std::isfinite(t.step_) || t.end_ <= t.start_ ||
-            t.step_ <= 0 || !t.maxSteps_ || !std::isfinite(current) || current < t.start_ || current > t.end_ ||
-            completed > t.maxSteps_) {
-            throw std::invalid_argument("时间推进参数错误");
-        }
-        if (current == t.end_) {
-            return std::nullopt;
-        }
-        if (completed == t.maxSteps_) {
-            throw std::length_error("时间推进超过maxSteps");
-        }
-        // 从起点与整数步号计算名义终点，避免反复加step积累时间漂移。
-        const long double nominal = static_cast<long double>(t.start_) +
-            static_cast<long double>(completed + 1) * static_cast<long double>(t.step_);
-        double end = static_cast<double>(std::min(nominal, static_cast<long double>(t.end_)));
-        // 合并名义终点舍入造成的微小余步，无法前进仍然报错。
-        const double snap = 8 * std::numeric_limits<double>::epsilon() * std::max(std::abs(t.end_), std::abs(current));
-        if (end > current && end < t.end_ && t.end_ - end <= snap) {
-            end = t.end_;
-        }
-        const double duration = end - current;
-        if (!std::isfinite(end) || !std::isfinite(duration) || end <= current || end > t.end_) {
-            throw std::overflow_error("时间步无法有限且严格地推进");
-        }
-        return TimeStep{completed + 1, current, end, duration};
+        return algorithms::thermal::nextFixedTimeStep(t, current, completed);
     }
 } // namespace emberfield::problem

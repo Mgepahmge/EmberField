@@ -1,9 +1,9 @@
 /**
  * @file include/Core/DataStructure/Solver/AmgCycle.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 多重网格循环选择。
+ * @brief 定义 AMG 循环的类型选项。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details 循环枚举供上层配置传递，用来选择 V、W 或 F 对粗层的访问方案，实际递归由 Core 算法执行。
  */
 #pragma once
 namespace emberfield {

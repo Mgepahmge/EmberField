@@ -1,9 +1,11 @@
 /**
  * @file include/Backend/Solver/LinearAlgebra/Operators.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 为向量、稠密矩阵和 CSR 矩阵提供复用线性代数封装的运算符。
+ * @brief 提供线性代数的表达式运算符。
  *
- * @details 为线性求解准备或复用数据与执行资源。
+ * @details 运算符将形状兼容的向量或矩阵表达式转发给具名操作，参数顺序和稀疏或稠密返回类型与对应操作一致。
+ *
+ * 用户可在需要显式指定系数、区分就地更新或判断存储策略时直接调用具名 API。
  */
 #pragma once
 #include <Backend/Solver/LinearAlgebra/Operations.cuh>
@@ -19,16 +21,16 @@ namespace emberfield {
 
     /*!
      * @brief 计算同类型对象之和。
-
+     *
      * @tparam Object 数据结构类型。
-
+     *
      * @param[in] left 左值。
-
+     *
      * @param[in] right 右值。
      * @pre 形状和设备匹配，满足 linalg::add 的限制。
-
+     *
      * @return 沿用左策略的新对象。
-     * @code
+     * @code{.cpp}
      * auto result = a + b;
      * @endcode
      */
@@ -43,7 +45,7 @@ namespace emberfield {
      * @param[in] right 右值。
      * @pre 同 linalg::subtract。
      * @return 沿用左策略的新对象。
-     * @code
+     * @code{.cpp}
      * auto result = a - b;
      * @endcode
      */
@@ -57,7 +59,7 @@ namespace emberfield {
      * @param[in] value 输入。
      * @pre 外部访问已同步。
      * @return 深拷贝。
-     * @code
+     * @code{.cpp}
      * auto copy = +a;
      * @endcode
      */
@@ -71,7 +73,7 @@ namespace emberfield {
      * @param[in] value 输入。
      * @pre 同 linalg::scale。
      * @return 沿用输入策略的新对象。
-     * @code
+     * @code{.cpp}
      * auto result = -a;
      * @endcode
      */
@@ -86,7 +88,7 @@ namespace emberfield {
      * @param[in] factor 系数。
      * @pre 同 linalg::scale。
      * @return 缩放结果。
-     * @code
+     * @code{.cpp}
      * auto result = a * 2;
      * @endcode
      */
@@ -101,7 +103,7 @@ namespace emberfield {
      * @param[in] value 输入。
      * @pre 同 linalg::scale。
      * @return 缩放结果。
-     * @code
+     * @code{.cpp}
      * auto result = 2 * a;
      * @endcode
      */
@@ -116,7 +118,7 @@ namespace emberfield {
      * @param[in] divisor 除数。
      * @pre 除数非零，否则抛 domain_error，其余同 linalg::scale。
      * @return 缩放结果。
-     * @code
+     * @code{.cpp}
      * auto result = a / 2;
      * @endcode
      */
@@ -135,7 +137,7 @@ namespace emberfield {
      * @param[in] right 右对象。
      * @pre 存在 linalg::multiply 重载且满足其维度和设备限制。
      * @return 标量、向量或矩阵。
-     * @code
+     * @code{.cpp}
      * auto product = matrix * vector;
      * @endcode
      */
@@ -151,7 +153,7 @@ namespace emberfield {
      * @param[in] right 右对象。
      * @pre 同二元加法。
      * @return 左对象引用，保留左策略，底层地址可能改变。
-     * @code
+     * @code{.cpp}
      * a += b;
      * @endcode
      */
@@ -167,7 +169,7 @@ namespace emberfield {
      * @param[in] right 右对象。
      * @pre 同二元减法。
      * @return 左对象引用。
-     * @code
+     * @code{.cpp}
      * a -= b;
      * @endcode
      */
@@ -183,7 +185,7 @@ namespace emberfield {
      * @param[in] factor 系数。
      * @pre 同标量乘法。
      * @return 对象引用。
-     * @code
+     * @code{.cpp}
      * a *= 2;
      * @endcode
      */
@@ -199,7 +201,7 @@ namespace emberfield {
      * @param[in] divisor 除数。
      * @pre 除数非零，其余同标量除法。
      * @return 对象引用。
-     * @code
+     * @code{.cpp}
      * a /= 2;
      * @endcode
      */
@@ -215,7 +217,7 @@ namespace emberfield {
      * @param[in] right 右矩阵。
      * @pre 乘积类型与左对象一致，内维度匹配。
      * @return 左对象引用，结果可改变形状。
-     * @code
+     * @code{.cpp}
      * a *= b;
      * @endcode
      */

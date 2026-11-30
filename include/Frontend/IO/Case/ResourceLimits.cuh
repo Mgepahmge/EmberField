@@ -1,9 +1,9 @@
 /**
  * @file include/Frontend/IO/Case/ResourceLimits.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 严格读取独立于算例物理配置的资源预算JSON。
+ * @brief 提供算例 JSON 读取所用资源限制。
  *
- * @details 在文件协议和内存数据表示之间转换。
+ * @details 定义解析文档的可接受大小和结构边界，调用者可以指定限额以约束前端加载工作。与数值求解器的运行预算独立。
  */
 #pragma once
 #include <Frontend/ResourceLimits.cuh>

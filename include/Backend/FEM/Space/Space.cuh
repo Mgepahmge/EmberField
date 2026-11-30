@@ -1,9 +1,12 @@
 /**
  * @file include/Backend/FEM/Space/Space.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 定义只读连续P1有限元空间、限长诊断和独立编号接口。
+ * @brief 构造不可变的有限元活动单元空间和全局自由度编号。
  *
- * @details 向上层提供有限元计算入口，管理准备阶段产生的数据。
+ * @details
+ * 工厂核对活动单元引用、局部键和连接布局，再从唯一网格顶点形成连续全局编号。空间保存按活动行排列的局部自由度及母元引用，供侧访问和后续符号组装查询。
+ *
+ * 空间共享原网格；全局编号以拓扑节点身份确定，即使不同节点具有相同几何坐标也保留其独立身份。
  */
 #pragma once
 #include <Core/DataStructure/FEM/ReferenceElement.cuh>
@@ -22,8 +25,8 @@ namespace emberfield::fem {
     /**
      * @struct emberfield::fem::DofInfo
      * @brief 全局自由度的来源，不强迫未来所有自由度都关联一个节点。
-     * @code
-     * auto node=space.dofInfo(0).node_;
+     * @code{.cpp}
+     * auto node = space.dofInfo(0).node_;
      * @endcode
      */
     struct DofInfo {
@@ -52,8 +55,9 @@ namespace emberfield::fem {
     /**
      * @struct emberfield::fem::SpaceIssue
      * @brief 单条空间诊断，可携带单元与局部自由度位置。
-     * @code
-     * SpaceIssue issue; issue.code_=SpaceIssueCode::EmptyActive;
+     * @code{.cpp}
+     * SpaceIssue issue;
+     * issue.code_ = SpaceIssueCode::EmptyActive;
      * @endcode
      */
     struct SpaceIssue {
@@ -66,8 +70,9 @@ namespace emberfield::fem {
     /**
      * @struct emberfield::fem::SpaceLimits
      * @brief 限制空间构建的工作量；所有上限必须为正。
-     * @code
-     * SpaceLimits limits; limits.maxCells_=100;
+     * @code{.cpp}
+     * SpaceLimits limits;
+     * limits.maxCells_ = 100;
      * @endcode
      */
     struct SpaceLimits {
@@ -80,8 +85,10 @@ namespace emberfield::fem {
     /**
      * @struct emberfield::fem::SpaceBuildResult
      * @brief 事务构建结果；错误时不发布空间，截断后仍保留错误标志。
-     * @code
-     * if(result.space_) use(*result.space_);
+     * @code{.cpp}
+     * if (result.space_) {
+     *     use(*result.space_);
+     * }
      * @endcode
      */
     struct SpaceBuildResult {
@@ -105,8 +112,8 @@ namespace emberfield::fem {
      * 构建阶段验证拓扑、活动单元、范围和可支持的单元类型。空间映射只在相应网格和编号契约下使用。规定温度在最终线性系统中处理。
      *
      * @par 使用示例
-     * @code
-     * auto dofs=result.space_->cellDofs(0);
+     * @code{.cpp}
+     * auto dofs = result.space_->cellDofs(0);
      * @endcode
      */
     class FiniteElementSpace {
@@ -114,40 +121,40 @@ namespace emberfield::fem {
         /*!
          * @brief 获取维数；无参数无额外前提。
          * @return 2或3。
-         * @code
-         * auto d=s.dimension();
+         * @code{.cpp}
+         * auto d = s.dimension();
          * @endcode
          */
         [[nodiscard]] unsigned dimension() const noexcept { return dimension_; }
         /*!
          * @brief 获取单元数；无参数无额外前提。
          * @return 活动单元数。
-         * @code
-         * auto n=s.cellCount();
+         * @code{.cpp}
+         * auto n = s.cellCount();
          * @endcode
          */
         [[nodiscard]] std::size_t cellCount() const noexcept { return cells_.size(); }
         /*!
          * @brief 获取DOF数；无参数无额外前提。
          * @return 全局DOF数。
-         * @code
-         * auto n=s.dofCount();
+         * @code{.cpp}
+         * auto n = s.dofCount();
          * @endcode
          */
         [[nodiscard]] std::size_t dofCount() const noexcept { return dofInfo_.size(); }
         /*!
          * @brief 借用Mesh；无参数无额外前提。
          * @return 对象寿命内的只读引用。
-         * @code
-         * auto& m=s.mesh();
+         * @code{.cpp}
+         * auto& m = s.mesh();
          * @endcode
          */
         [[nodiscard]] const mesh::Mesh& mesh() const noexcept { return *mesh_; }
         /*!
          * @brief 借用活动顺序；无参数无额外前提。
          * @return 对象寿命内的只读span。
-         * @code
-         * auto c=s.cells();
+         * @code{.cpp}
+         * auto c = s.cells();
          * @endcode
          */
         [[nodiscard]] std::span<const mesh::CellRef> cells() const noexcept { return cells_; }
@@ -156,8 +163,8 @@ namespace emberfield::fem {
          * @param[in] cell 空间内行号，非单元tag。
          * @pre cell小于cellCount。
          * @return 只读span；越界抛out_of_range。
-         * @code
-         * auto row=s.cellDofs(0);
+         * @code{.cpp}
+         * auto row = s.cellDofs(0);
          * @endcode
          */
         [[nodiscard]] std::span<const DofIndex> cellDofs(std::size_t cell) const;
@@ -166,8 +173,8 @@ namespace emberfield::fem {
          * @param[in] cell Mesh中的单元位置。
          * @pre 无。
          * @return 可选空间行号；非活动单元为空，不抛输入异常。
-         * @code
-         * auto e=s.cellPosition({0,0});
+         * @code{.cpp}
+         * auto e = s.cellPosition({0, 0});
          * @endcode
          */
         [[nodiscard]] std::optional<std::size_t> cellPosition(mesh::CellRef cell) const noexcept;
@@ -176,8 +183,8 @@ namespace emberfield::fem {
          * @param[in] cell 空间内行号。
          * @pre cell有效。
          * @return 键值；越界抛out_of_range。
-         * @code
-         * auto k=s.elementKey(0);
+         * @code{.cpp}
+         * auto k = s.elementKey(0);
          * @endcode
          */
         [[nodiscard]] ElementKey elementKey(std::size_t cell) const { return elementKeys_.at(cell); }
@@ -186,8 +193,8 @@ namespace emberfield::fem {
          * @param[in] dof 全局编号。
          * @pre dof有效。
          * @return 只读引用；越界抛out_of_range。
-         * @code
-         * auto& info=s.dofInfo(0);
+         * @code{.cpp}
+         * auto& info = s.dofInfo(0);
          * @endcode
          */
         [[nodiscard]] const DofInfo& dofInfo(DofIndex dof) const;
@@ -196,8 +203,8 @@ namespace emberfield::fem {
          * @param[in] node Mesh节点位置。
          * @pre node在Mesh内。
          * @return 可选编号；未参与节点为空，节点越界抛out_of_range。
-         * @code
-         * auto i=s.nodeDof(0);
+         * @code{.cpp}
+         * auto i = s.nodeDof(0);
          * @endcode
          */
         [[nodiscard]] std::optional<DofIndex> nodeDof(mesh::Index node) const;
@@ -206,7 +213,7 @@ namespace emberfield::fem {
         /*!
          * @brief 仅构建器可创建候选。无参数；前提是发布前完成所有字段。
          * @note 无返回值，无分配。
-         * @code
+         * @code{.cpp}
          * FiniteElementSpace candidate;
          * @endcode
          */
@@ -228,13 +235,18 @@ namespace emberfield::fem {
      * @param[in] code 诊断代码。
      * @pre 无。
      * @return 静态字符串，未知枚举返回SPACE_UNKNOWN。
-     * @code
-     * auto text=spaceIssueName(issue.code_);
+     * @code{.cpp}
+     * auto text = spaceIssueName(issue.code_);
      * @endcode
      */
     [[nodiscard]] const char* spaceIssueName(SpaceIssueCode code) noexcept;
     /*!
-     * @brief 构建连续P1空间；不依赖Case/JSON/CUDA。
+     * @brief 构造共享网格上的连续一阶有限元编号。
+     *
+     * @details
+     * 验证输入长度、活动单元范围和参考元素布局，拒绝单元重复、局部节点重复以及等价全连接的重复单元。根据局部顶点身份排序去重，确定全局自由度顺序并整理查找表。
+     *
+     * 仅在全部检查通过后发布不可变空间。局部编号仍沿母元原顺序，物理坐标相同的不同拓扑节点各自独立。周期、分区等关系的处理边界通过诊断说明。
      * @param[in] mesh 共享只读网格。
      * @param[in] active 唯一有效、同维的活动单元。
      * @param[in] elements 每活动单元的有限元键。
@@ -242,8 +254,12 @@ namespace emberfield::fem {
      * @pre 调用者保证几何共形无悬挂，且不通过别名修改底层Mesh；输入span只在调用期借用。
      * @return 完整空间或限长诊断；非法输入和超限不发布部分空间。
      * @throws std::invalid_argument 非法限额；标准资源异常传播。无设备操作。
-     * @code
-     * auto r=buildFiniteElementSpace(mesh,active,keys);
+     *
+     * @code{.cpp}
+     * const auto result = buildFiniteElementSpace(mesh, active, keys, limits);
+     * if (result.space_) {
+     *     const auto first = result.space_->cellDofs(0);
+     * }
      * @endcode
      */
     [[nodiscard]] SpaceBuildResult buildFiniteElementSpace(std::shared_ptr<const mesh::Mesh> mesh,
@@ -252,12 +268,20 @@ namespace emberfield::fem {
                                                            SpaceLimits limits = {});
     /*!
      * @brief 按母单元侧参数顺序提取全局DOF，不排序、不判断外边界。
+     *
+     * @details
+     * 先将母单元身份定位到活动空间行。由参考元查询局部侧的迹自由度次序，再使用母单元的局部到全局映射取得每个迹基函数的自由度。
+     *
+     * 返回次序与参考元侧定义一致，可用于侧积分的局部矩阵和载荷散布。共享侧的另一局部侧选择可能对应不同的次序。
+     *
+     * @throws std::out_of_range 母单元不属于活动空间或局部侧索引越界。
+     *
      * @param[in] space 有效空间。
      * @param[in] use 活动母单元及其局部侧号。
      * @pre 母单元属于空间，侧号有效。
      * @return 独立拥有的侧DOF数组；非法引用抛out_of_range，分配异常传播。
-     * @code
-     * auto ids=facetDofs(space,{{0,0},2});
+     * @code{.cpp}
+     * auto ids = facetDofs(space, {{0, 0}, 2});
      * @endcode
      */
     [[nodiscard]] std::vector<DofIndex> facetDofs(const FiniteElementSpace& space, mesh::FacetUse use);

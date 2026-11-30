@@ -1,11 +1,11 @@
 /**
  * @file include/Core/Operators/Utilities.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 数学库尺寸检查和同步清零，不持有执行资源。
+ * @brief 提供数学库尺寸检查、设备选择和向量清零原语。
  *
- * @details 将计算请求转成设备操作，借用调用方提供的执行资源。
+ * @details 辅助函数把元素规模转换为库要求的 32
+ * 位计数，并提供带设备或流约束的同步清零。计算接口可在调用前集中检查这些前置条件。
  */
-
 /**
  * @namespace emberfield::operators::detail
  * @brief 封装库调用所需的内部辅助操作。
@@ -60,3 +60,32 @@ namespace emberfield::operators::detail {
     }
     using linalg::detail::OperationScope;
 } // namespace emberfield::operators::detail
+
+namespace emberfield::linalg::detail {
+    /*!
+     * @brief 将设备输出清零。
+     * @tparam T 精度。
+     * @param[in] pointer 设备地址。
+     * @param[in] count 元素数。
+     * @pre 地址有效且属于当前设备。
+     * @note 无返回值。
+     * @code
+     * zero(pointer, 3);
+     * @endcode
+     */
+    template <Scalar T>
+    void zero(T* pointer, std::size_t count) {
+        EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::linalg::detail::zero", emberfield::NvtxColor::Cyan);
+        if (count == 0) {
+            return;
+        }
+        auto status = cudaMemset(pointer, 0, emberfield::detail::checkedProduct(count, sizeof(T)));
+        if (status != cudaSuccess) {
+            throw CudaError(status, "cudaMemset");
+        }
+        status = cudaStreamSynchronize(nullptr);
+        if (status != cudaSuccess) {
+            throw CudaError(status, "cudaStreamSynchronize");
+        }
+    }
+} // namespace emberfield::linalg::detail

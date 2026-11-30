@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cmath>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <picojson.h>
 #include <random>
@@ -402,9 +403,7 @@ namespace emberfield::io {
          * file("x.tmp",[](auto& s){s<<"x";});
          * @endcode
          */
-        template <class F>
-            requires std::invocable<F, std::ostream&>
-        void file(const std::string& path, F&& writer) {
+        void file(const std::string& path, const std::function<void(std::ostream&)>& writer) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::ResultArchive::Impl::file", emberfield::NvtxColor::Orange);
             const auto allowance = remaining() + sizes_[path];
             std::ofstream f(directory_ / path, std::ios::binary | std::ios::trunc);

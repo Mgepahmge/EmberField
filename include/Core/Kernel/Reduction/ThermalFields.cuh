@@ -1,11 +1,11 @@
 /**
  * @file include/Core/Kernel/Reduction/ThermalFields.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 设备计算实现。
+ * @brief 实现 P1 温度后处理和热量统计 kernel。
  *
- * @details 设备函数由对应 Operator 配置并启动，调用方按接口准备设备存储。
+ * @details 设备路径按样本插值或计算单元梯度和热流，再用规约汇总区域积分、能量及极值。写入的缓冲区及同步由 Operators
+ * 以上负责。
  */
-
 /**
  * @namespace emberfield::kernels::fields
  * @brief 计算温度场及热量诊断所需的设备数据。
@@ -118,6 +118,11 @@ namespace emberfield::kernels::fields {
     /*!
      * @brief 用共享内存在每个线程块内归约部分和。
      *
+     * @details 各线程按网格步长累加分派到自己的位置。索引模式按 ids
+     * 访问源元素，重复的索引仍贡献一次独立加数。线程将局部和写到共享内存，随后使用固定的二叉树规约得到每块部分和。
+     *
+     * 线程零把本块结果写到 partial 的对应槽。若需要总和，调用者再归约这些部分和，并在设备工作完成后检查结果有限性。
+     *
      * @param[in] x 源设备数值数组。
      * @param[in] ids 可空的设备索引数组。为空时顺序访问 x，否则读取 ids 中的 n 个索引。
      * @param[in] n 待累加的条目数。
@@ -147,6 +152,11 @@ namespace emberfield::kernels::fields {
 
     /*!
      * @brief 把一批单元统计归约为区域极值、积分、储热量和体积。
+     *
+     * @details
+     * 每个线程顺序处理分配到的单元。以正负无穷初始化最值，以零初始化体积、温度积分和储热量的累加值。共享内存做逐级二分归约，块首线程写出唯一的区域统计。
+     *
+     * 调用方提供非空有效区域和同序的体积数组。结果可直接用于区域温度最值，并可将温度积分除以总物理体积得到体积加权温度。由上层负责同步和数值校验。
      *
      * @param[in] values 长度为 n 的设备单元统计。
      * @param[in] volumes 长度为 n 的设备体积或面积权重。

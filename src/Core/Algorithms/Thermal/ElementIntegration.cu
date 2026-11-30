@@ -235,4 +235,15 @@ namespace emberfield::algorithms::thermal {
         mirror(matrix, n);
     }
 
+    void accumulateVolumeSource(std::span<const double> term, std::span<double> load, const std::string& source,
+                                emberfield::mesh::CellRef cell) {
+        for (std::size_t a = 0; a < load.size(); ++a) {
+            load[a] += term[a];
+            if (!std::isfinite(load[a])) {
+                throw emberfield::fem::EvaluationError(emberfield::fem::EvaluationCode::NumericalOverflow,
+                                                       emberfield::fem::EvaluationStage::Element,
+                                                       "体源叠加溢出：" + source, cell, {}, {}, a);
+            }
+        }
+    }
 } // namespace emberfield::algorithms::thermal

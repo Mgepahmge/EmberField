@@ -1,9 +1,10 @@
 /**
  * @file include/Core/Algorithms/Solver/Cg.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 借用输入、执行接口与工作区的Cg递推。
+ * @brief 对借用的线性代数资源执行预条件 CG。
  *
- * @details 按计算步骤组织操作，并显式接收输入与可写工作区。
+ * @details
+ * 算法显式更新残差、预条件残差、方向及矩阵乘积，并在候选收敛及配置周期校核真实残差。退出时填写一致的最终报告，迭代向量由调用者持有。
  */
 #pragma once
 #include <Core/Algorithms/Solver/KrylovContracts.cuh>
@@ -61,6 +62,22 @@ namespace emberfield::algorithms {
     };
     /*!
      * @brief 在调用方提供的存储上执行Cg，最终重新验证真实残差。
+     *
+     * @details 从 x
+     * 的初值直接计算真实残差，并以绝对容限和相对容限乘右端二范数的较大者为阈值。初值达标时报告零次迭代。迭代预算为零时仍给出初始及最终真实残差。
+     *
+     * 每步对残差应用预条件，计算 rho = r·z。首步及重启后以 z 初始化方向，其余步按新旧 rho
+     * 的比值更新方向。随后计算矩阵与方向的乘积，以 rho 除以方向曲率得到步长，原地更新解和递推残差。rho
+     * 或曲率非正时进入终止复核，非有限标量报告数值失败。
+     *
+     * 递推残差触发候选收敛或达到刷新周期时，直接重算
+     * b−Ax。尚未收敛时从新残差重启方向。所有退出路径最后复算真实残差，并向观察器区分初始、递推、刷新和最终事件。普通一步包含一次矩阵向量乘和一次预条件动作，其余工作随向量长度线性增长。
+     *
+     * 工作区视图的所有向量由调用方持有。算法原地写解与缓存；算子异常直接传播，此时调用者应丢弃本次部分更新的候选。
+     *
+     * @param[in,out] s 借用只读右端、包含初值并接收近似解的向量，以及互不重叠的工作向量。
+     * @return 终止状态、迭代计数和最终真实残差。右端范数为零时，相对残差字段取绝对残差。
+     *
      * @tparam T 实数。
      * @tparam Operations 满足KrylovOperations的借用执行接口。
      * @tparam Precondition 固定线性预条件动作；CG另要求对称正定。
@@ -68,10 +85,8 @@ namespace emberfield::algorithms {
      * @param[in] options 有效容差/迭代/刷新配置。
      * @param[in] operations 已绑定矩阵的执行接口。
      * @param[in,out] precondition 已准备的预条件动作。
-     * @param[in] s 输入rhs、原地解x及可写工作区。
      * @param[in] observe 同步观察回调，不保留引用、不重入。
      * @pre 同设备global、形状匹配，无交叠，资源覆盖调用；数学前提由调用方保证。
-     * @return 数值终止及真实残差；异常时工作区允许部分改变，不分配工作向量。
      * @code
      * auto report = cg(options,operations,precondition,work,observe);
      * @endcode

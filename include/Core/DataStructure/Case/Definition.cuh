@@ -1,9 +1,10 @@
 /**
  * @file include/Core/DataStructure/Case/Definition.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 定义与网格、JSON及CUDA无关的热传导物理算例值对象。
+ * @brief 定义内存热传导算例与物理输入值。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details 类型表达材料、区域、场、边界、初态、时间推进及输出选项。数值使用 SI 和绝对温度
+ * K，各字段的联合约束由算例验证及绑定阶段建立。
  */
 #pragma once
 #include <Core/DataStructure/Case/Diagnostics.cuh>

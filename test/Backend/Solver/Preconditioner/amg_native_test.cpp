@@ -1,4 +1,5 @@
 #include <Backend/Solver/LinearAlgebra/CsrFactory.cuh>
+#include <Core/Algorithms/Solver/AmgHierarchy.cuh>
 
 
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
@@ -10,6 +11,7 @@
 
 namespace {
     using namespace emberfield;
+    namespace multigrid = algorithms::multigrid;
 
     class NativeAmgTest : public ::testing::Test {
     protected:
@@ -66,17 +68,17 @@ namespace {
             for (bool compact : {false, true}) {
                 const auto host = sample(n);
                 CsrMatrix<double> input(n, n, host.offsets_, host.indices_, host.values_);
-                multigrid::GpuAggregation operations(compact);
-                auto a = operations.canonical(input);
+                multigrid::AggregationWorkspace operations(compact);
+                auto a = multigrid::canonicalize(input, operations);
                 compare(a, testoracle::canonicalMatrix(host));
                 for (double threshold : {0.0, 0.25, 1.0}) {
-                    auto graph = operations.strength(a, threshold);
+                    auto graph = multigrid::buildStrengthGraph(a, threshold, operations);
                     auto hostGraph = testoracle::strengthGraph(host, threshold);
                     compare(graph, hostGraph.edges_);
                     for (int rounds : {1, 8}) {
                         for (bool absorb : {false, true}) {
                             const auto expected = testoracle::aggregate(hostGraph, rounds, absorb);
-                            const auto t = operations.aggregate(graph, rounds, absorb);
+                            const auto t = multigrid::buildAggregates(graph, rounds, absorb, operations);
                             EXPECT_EQ(linalg::detail::hostCopy(t.aggregate_), expected.fineToCoarse_);
                             EXPECT_EQ(linalg::detail::hostCopy(t.offsets_), expected.offsets_);
                             EXPECT_EQ(linalg::detail::hostCopy(t.members_), expected.members_);
@@ -87,7 +89,7 @@ namespace {
                                 const auto initial = testoracle::aggregate(hostGraph, rounds, false);
                                 absorptionExercised |= initial.coarseRows() != expected.coarseRows();
                             }
-                            const auto coarse = operations.galerkin(a, t);
+                            const auto coarse = multigrid::galerkin(a, t, operations);
                             compare(coarse, testoracle::aggregateGalerkin(host, expected));
                             EXPECT_LE(coarse.nonZeroCount(), a.nonZeroCount());
                             const std::vector<double> values(n, 1);
@@ -113,8 +115,8 @@ namespace {
         const std::vector<int> rp{0, 3, 6}, ci{1, 0, 0, 1, 0, 1};
         const std::vector<double> values{-1, 1, 1, 1, -1, 1};
         CsrMatrix<double> a(2, 2, rp, ci, values);
-        multigrid::GpuAggregation operations;
-        const auto canonical = operations.canonical(a);
+        multigrid::AggregationWorkspace operations(false);
+        const auto canonical = multigrid::canonicalize(a, operations);
         EXPECT_EQ(linalg::detail::hostCopy(canonical.values()), (std::vector<double>{2, -1, -1, 2}));
         const std::vector<int> badOffsets{0, 7, 6};
         CudaBuffer<int> offsets{std::span<const int>(badOffsets)}, indices{std::span<const int>(ci)};
@@ -123,9 +125,9 @@ namespace {
                      std::invalid_argument);
         EXPECT_EQ(offsets.size(), 3u);
         EXPECT_EQ(entries.size(), 6u);
-        EXPECT_THROW(operations.strength(a, -.1), std::invalid_argument);
-        const auto graph = operations.strength(canonical, .25);
-        EXPECT_THROW(operations.aggregate(graph, 0, true), std::invalid_argument);
+        EXPECT_THROW(multigrid::buildStrengthGraph(a, -.1, operations), std::invalid_argument);
+        const auto graph = multigrid::buildStrengthGraph(canonical, .25, operations);
+        EXPECT_THROW(multigrid::buildAggregates(graph, 0, true, operations), std::invalid_argument);
     }
     TEST_F(NativeAmgTest, gpuCoarsePivotScaleAndSingularDetection) {
         const std::vector<int> rp{0, 2, 4}, ci{0, 1, 0, 1};

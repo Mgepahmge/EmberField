@@ -1,9 +1,10 @@
 /**
  * @file src/Backend/Case/ConditionSupport.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 提供条件与联合准备共用的身份、预算及诊断工具，不包含物理积分。
+ * @brief 提供算例条件准备的同源检查与诊断工具。
  *
- * @details 用于内存算例流程，与文件解析及结果发布解耦。
+ * @details
+ * 辅助接口核对绑定、空间和自由度的关系，按预算计数并定位条件失败。语义检查由条件工厂组织，报告器维持算例层的错误定位。
  */
 #pragma once
 #include <Backend/Case/Conditions.cuh>
@@ -21,8 +22,8 @@ namespace emberfield::problem::detail {
      * @param[in] tag 可选网格tag。
      * @pre 无。
      * @note 追加无返回，系统异常传播。
-     * @code
-     * issue(d,"CONTEXT","空间错配");
+     * @code{.cpp}
+     * issue(d, "CONTEXT", "空间错配");
      * @endcode
      */
     inline void issue(Diagnostics& d, std::string code, std::string message, std::string id = {},
@@ -36,8 +37,10 @@ namespace emberfield::problem::detail {
      * @param[in] d 追加诊断。
      * @pre 输入引用有效。
      * @return 是否通过本次核对。
-     * @code
-     * if(!context(b,s,d)) return;
+     * @code{.cpp}
+     * if (!context(b, s, d)) {
+     *     return;
+     * }
      * @endcode
      */
     inline bool context(const BoundCase& b, const fem::FiniteElementSpace& s, Diagnostics& d) {
@@ -79,8 +82,10 @@ namespace emberfield::problem::detail {
      * @param[in] d 诊断。
      * @pre used<=limit。
      * @return 是否可增加；失败不改used。
-     * @code
-     * if(!consume(n,count,limit,d)) return;
+     * @code{.cpp}
+     * if (!consume(n, count, limit, d)) {
+     *     return;
+     * }
      * @endcode
      */
     inline bool consume(std::size_t& used, std::size_t count, std::size_t limit, Diagnostics& d) {
@@ -97,8 +102,8 @@ namespace emberfield::problem::detail {
      * @param[in] dof 全局DOF。
      * @pre dof有效。
      * @return 节点tag或空。
-     * @code
-     * auto tag=dofTag(s,i);
+     * @code{.cpp}
+     * auto tag = dofTag(s, i);
      * @endcode
      */
     inline std::optional<std::uint64_t> dofTag(const fem::FiniteElementSpace& s, fem::DofIndex dof) {
@@ -110,8 +115,8 @@ namespace emberfield::problem::detail {
      * @param[in] field 场。
      * @pre 已经静态校验。
      * @return 温度；若内部不变量被破坏则logic_error。
-     * @code
-     * auto t=temperature(field);
+     * @code{.cpp}
+     * auto t = temperature(field);
      * @endcode
      */
     inline double temperature(const ScalarField& field) {

@@ -1,12 +1,14 @@
 /**
  * @file include/Core/Operators/Sparse/Aggregation.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 借用数组和临时空间的计算接口。
+ * @brief 提供 AMG 稀疏图和层传输的 GPU 操作。
  *
- * @details 将计算请求转成设备操作，借用调用方提供的执行资源。
+ * @details Operator 选择 kernel 启动配置，支持按阶段借用匹配缓冲区、粗细向量和转换数组。索引转换按 32 位或 64
+ * 位设备表示派发。
  */
 #pragma once
 #include <Core/DataStructure/Scalar.cuh>
+#include <Core/DataStructure/Storage/CsrMatrix.cuh>
 #include <Core/DataStructure/Storage/CudaBuffer.cuh>
 #include <Core/DataStructure/Thermal/Samples.cuh>
 #include <cmath>
@@ -15,14 +17,20 @@ namespace emberfield::operators::aggregation {
     using Key = unsigned long long;
     /*!
      * @brief 逐条映射矩阵坐标，为规范化或直接 Galerkin 生成键值数组。
-     * @param[in] n 本阶段维度或条目数。
-     * @param[in] rowOffsets 当前设备上的rowOffsets数组或参数。
-     * @param[in] columnIndices 当前设备上的columnIndices数组或参数。
-     * @param[in] entries 当前设备上的entries数组或参数。
-     * @param[in] map 当前设备上的map数组或参数。
-     * @param[in] keys 当前设备上的keys数组或参数。
-     * @param[in] values 当前设备上的values数组或参数。
-     * @param[in] bits 当前设备上的bits数组或参数。
+     *
+     * @details 按行提交设备任务。指定的工作量为零时直接返回。其余情况在默认流以 256
+     * 个线程每块启动，设备地址的有效期须覆盖内核执行。
+     *
+     * 各阶段由调用方安排，需在读取结果前检查并同步设备操作。
+     *
+     * @param[in] n 输入矩阵的行数。
+     * @param[in] rowOffsets 长度为 n 加一的设备 CSR 行偏移。
+     * @param[in] columnIndices 按 CSR 条目排列的细列号。
+     * @param[in] entries 与列号同序的矩阵系数。
+     * @param[in] map 可选的设备细点到粗点映射，空指针表示保留输入坐标。
+     * @param[out] keys 每个输入 CSR 条目对应的排序键。
+     * @param[out] values 每个输入 CSR 条目对应的矩阵系数。
+     * @param[in] bits 列字段位宽，应覆盖所编码的列坐标。
      * @pre 上一阶段的结构与维度有效，当前设备正确，各数组容量满足对应阶段要求。
      * @note 无返回值。
      * @code
@@ -87,16 +95,22 @@ namespace emberfield::operators::aggregation {
 
     /*!
      * @brief 计数或填充双向强边；空键指针表示计数，否则使用扫描后的行写入偏移。
-     * @param[in] n 本阶段维度或条目数。
-     * @param[in] rowOffsets 当前设备上的rowOffsets数组或参数。
-     * @param[in] columnIndices 当前设备上的columnIndices数组或参数。
-     * @param[in] entries 当前设备上的entries数组或参数。
-     * @param[in] maximum 当前设备上的maximum数组或参数。
-     * @param[in] threshold 当前设备上的threshold数组或参数。
-     * @param[in] keys 当前设备上的keys数组或参数。
-     * @param[in] weights 当前设备上的weights数组或参数。
-     * @param[in] count 当前设备上的count数组或参数。
-     * @param[in] bits 当前设备上的bits数组或参数。
+     *
+     * @details 按行提交设备任务。指定的工作量为零时直接返回。其余情况在默认流以 256
+     * 个线程每块启动，设备地址的有效期须覆盖内核执行。
+     *
+     * 各阶段由调用方安排，需在读取结果前检查并同步设备操作。
+     *
+     * @param[in] n 细层矩阵及强连接图的行数。
+     * @param[in] rowOffsets 长度为 n 加一的设备 CSR 行偏移。
+     * @param[in] columnIndices 每个 CSR 条目的细列号。
+     * @param[in] entries 与列号同序的矩阵系数。
+     * @param[in] maximum 每行的最大非对角绝对值，长度为 n。
+     * @param[in] threshold 行归一化权重的保留阈值。
+     * @param[out] keys 可空的压缩候选键数组，空时进入计数阶段。
+     * @param[out] weights 输出候选的正权重，与键同序，计数阶段不访问。
+     * @param[in,out] count 计数阶段写入各行槽数，写出阶段读取各行排他偏移。
+     * @param[in] bits 排序键的列字段位宽。
      * @pre 上一阶段的结构与维度有效，当前设备正确，各数组容量满足对应阶段要求。
      * @note 无返回值。
      * @code
@@ -183,15 +197,21 @@ namespace emberfield::operators::aggregation {
 
     /*!
      * @brief 按第一阶段映射收缩图，过滤内部边，生成待最大权归并的跨聚合边。
-     * @param[in] n 本阶段维度或条目数。
-     * @param[in] rowOffsets 当前设备上的rowOffsets数组或参数。
-     * @param[in] columnIndices 当前设备上的columnIndices数组或参数。
-     * @param[in] entries 当前设备上的entries数组或参数。
-     * @param[in] map 当前设备上的map数组或参数。
-     * @param[in] offsets 当前设备上的offsets数组或参数。
-     * @param[in] keys 当前设备上的keys数组或参数。
-     * @param[in] values 当前设备上的values数组或参数。
-     * @param[in] bits 当前设备上的bits数组或参数。
+     *
+     * @details 按行提交设备任务。指定的工作量为零时直接返回。其余情况在默认流以 256
+     * 个线程每块启动，设备地址的有效期须覆盖内核执行。
+     *
+     * 各阶段由调用方安排，需在读取结果前检查并同步设备操作。
+     *
+     * @param[in] n 细连接图行数。
+     * @param[in] rowOffsets 长度为 n 加一的设备图行偏移。
+     * @param[in] columnIndices 每个图条目的细列号。
+     * @param[in] entries 与细列号同序的边权。
+     * @param[in] map 每个细点的聚合编号。
+     * @param[in,out] offsets 计数阶段写入各行有效边数，写出阶段读取各行排他偏移。
+     * @param[out] keys 可空的粗图坐标键，空时仅计数。
+     * @param[out] values 与粗图键同序的细边权重，计数阶段不访问。
+     * @param[in] bits 粗图排序键中列字段的位宽。
      * @pre 上一阶段的结构与维度有效，当前设备正确，各数组容量满足对应阶段要求。
      * @note 无返回值。
      * @code
@@ -232,14 +252,20 @@ namespace emberfield::operators::aggregation {
 
     /*!
      * @brief 单点基于轮前快照向大小为二或三的聚合提议，强度相同取较小目标编号。
-     * @param[in] n 本阶段维度或条目数。
-     * @param[in] rowOffsets 当前设备上的rowOffsets数组或参数。
-     * @param[in] columnIndices 当前设备上的columnIndices数组或参数。
-     * @param[in] weights 当前设备上的weights数组或参数。
-     * @param[in] map 当前设备上的map数组或参数。
-     * @param[in] sizes 当前设备上的sizes数组或参数。
-     * @param[in] proposal 当前设备上的proposal数组或参数。
-     * @param[in] scores 当前设备上的scores数组或参数。
+     *
+     * @details 按行提交设备任务。指定的工作量为零时直接返回。其余情况在默认流以 256
+     * 个线程每块启动，设备地址的有效期须覆盖内核执行。
+     *
+     * 各阶段由调用方安排，需在读取结果前检查并同步设备操作。
+     *
+     * @param[in] n 细连接图的行数。
+     * @param[in] rowOffsets 细连接图的设备 CSR 偏移。
+     * @param[in] columnIndices 细连接图的邻接点编号。
+     * @param[in] weights 与邻接条目同序的正连接权重。
+     * @param[in] map 轮前细点到聚合的快照。
+     * @param[in] sizes 轮前各聚合的成员数。
+     * @param[out] proposal 每个细点选中的聚合编号或负一。
+     * @param[out] scores 对应提议的边权，没有提议时为零。
      * @pre 上一阶段的结构与维度有效，当前设备正确，各数组容量满足对应阶段要求。
      * @note 无返回值。
      * @code
@@ -251,17 +277,22 @@ namespace emberfield::operators::aggregation {
 
     /*!
      * @brief 目标按剩余容量接收单点来源，按强度降序及细点编号升序排序，并写入新映射。
-     * @param[in] coarse 本阶段维度或条目数。
-     * @param[in] rowOffsets 当前设备上的rowOffsets数组或参数。
-     * @param[in] columnIndices 当前设备上的columnIndices数组或参数。
-     * @param[in] sizes 当前设备上的sizes数组或参数。
-     * @param[in] members 当前设备上的members数组或参数。
-     * @param[in] proposal 当前设备上的proposal数组或参数。
-     * @param[in] scores 当前设备上的scores数组或参数。
-     * @param[in] nextMap 当前设备上的nextMap数组或参数。
+     *
+     * @details 按聚合提交设备任务。指定的工作量为零时直接返回。其余情况在默认流以 256
+     * 个线程每块启动，设备地址的有效期须覆盖内核执行。
+     *
+     * 各阶段由调用方安排，需在读取结果前检查并同步设备操作。
+     *
+     * @param[in] coarse 当前粗聚合总数。
+     * @param[in] rowOffsets 细连接图的设备 CSR 偏移。
+     * @param[in] columnIndices 与细图偏移对应的邻接点数组。
+     * @param[in] sizes 轮前各聚合成员数。
+     * @param[in] members 每个聚合四个槽位的轮前成员表。
+     * @param[in] proposal 提议阶段为各细点选定的目标编号。
+     * @param[in] scores 与 proposal 同序的提议权重。
+     * @param[in,out] nextMap 初始化为轮前映射，接受后更新相应的细点条目。
      * @pre 上一阶段的结构与维度有效，当前设备正确，各数组容量满足对应阶段要求。
      * @note 无返回值。
-     * @details 通过去重避免同一来源被多个成员的邻接重复接收，最多接收两点，禁止轮内级联。
      * @code
      * acceptAbsorption(coarse,rowOffsets,columnIndices,sizes,members,proposal,scores,nextMap);
      * @endcode
@@ -285,12 +316,18 @@ namespace emberfield::operators::aggregation {
 
     /*!
      * @brief 把固定四槽成员表按扫描偏移压缩为有序成员 CSR，并累计规模直方图。
-     * @param[in] coarse 本阶段维度或条目数。
-     * @param[in] sizes 当前设备上的sizes数组或参数。
-     * @param[in] slots 当前设备上的slots数组或参数。
-     * @param[in] offsets 当前设备上的offsets数组或参数。
-     * @param[out] out 当前设备上的out数组或参数。
-     * @param[in] histogram 当前设备上的histogram数组或参数。
+     *
+     * @details 按聚合提交设备任务。指定的工作量为零时直接返回。其余情况在默认流以 256
+     * 个线程每块启动，设备地址的有效期须覆盖内核执行。
+     *
+     * 各阶段由调用方安排，需在读取结果前检查并同步设备操作。
+     *
+     * @param[in] coarse 粗聚合总数。
+     * @param[in] sizes 每个粗聚合的有效成员数。
+     * @param[in] slots 每个聚合四槽的设备成员表。
+     * @param[in] offsets 按成员数排他扫描获得的各聚合输出起点。
+     * @param[out] out 将成员去掉空槽后的连续设备数组。
+     * @param[in,out] histogram 可空的四槽设备直方图，使用时应在启动前清零。
      * @pre 上一阶段的结构与维度有效，当前设备正确，各数组容量满足对应阶段要求。
      * @note 无返回值。
      * @code
@@ -302,19 +339,19 @@ namespace emberfield::operators::aggregation {
     /*!
      * @brief 在单线程块共享内存中执行最多 64 阶的部分主元 LU。
      * @param[in] n 阶数。
-
+     *
      * @param[in] rowOffsets CSR 偏移。
-
+     *
      * @param[in] columnIndices 列号。
-
+     *
      * @param[in] a 系数。
      * @param[out] lu 输出因子。
-
+     *
      * @param[in] pivots 逐步主元。
-
+     *
      * @param[in] bad 奇异或非有限标志。
      * @pre n 在 1..64，规范 CSR，以 64 线程启动单个块。
-
+     *
      * @note 无返回值。
      * @details 以矩阵最大绝对值缩放 64*epsilon 阈值。选主元、换行、消元间均块同步。
      * 失败状态由全部线程统一读取并退出，避免同步分歧。
@@ -339,8 +376,8 @@ namespace emberfield::operators::aggregation {
      * triangular(n,lu,pivots,b,x);
      * @endcode
      */
-    template <linalg::Scalar T>
-    void triangular(int n, const double* lu, const int* pivots, const T* b, T* x);
+    void triangular(int n, const double* lu, const int* pivots, const float* b, float* x);
+    void triangular(int n, const double* lu, const int* pivots, const double* b, double* x);
 
     /*!
      * @brief 按有序成员表逐聚合求和限制细向量。
@@ -356,8 +393,8 @@ namespace emberfield::operators::aggregation {
      * restrictKernel(n,rowOffsets,members,fine,coarse);
      * @endcode
      */
-    template <linalg::Scalar T>
-    void restrictKernel(int n, const int* rowOffsets, const int* members, const T* fine, T* coarse);
+    void restrictKernel(int n, const int* rowOffsets, const int* members, const float* fine, float* coarse);
+    void restrictKernel(int n, const int* rowOffsets, const int* members, const double* fine, double* coarse);
 
     /*!
      * @brief 按细到粗映射延拓并累加粗层修正。
@@ -372,11 +409,59 @@ namespace emberfield::operators::aggregation {
      * prolongKernel(n,map,coarse,fine);
      * @endcode
      */
-    template <linalg::Scalar T>
-    void prolongKernel(int n, const int* map, const T* coarse, T* fine);
+    void prolongKernel(int n, const int* map, const float* coarse, float* fine);
+    void prolongKernel(int n, const int* map, const double* coarse, double* fine);
 
-    template <BufferElement A, BufferElement B>
-        requires std::convertible_to<A, B>
-    void convert(size_t n, const A* in, B* out);
+    namespace detail {
+        void convertNumeric(size_t n, const float* in, float* out);
+        void convertNumeric(size_t n, const float* in, double* out);
+        void convertNumeric(size_t n, const float* in, std::int32_t* out);
+        void convertNumeric(size_t n, const float* in, std::int64_t* out);
+        void convertNumeric(size_t n, const double* in, float* out);
+        void convertNumeric(size_t n, const double* in, double* out);
+        void convertNumeric(size_t n, const double* in, std::int32_t* out);
+        void convertNumeric(size_t n, const double* in, std::int64_t* out);
+        void convertNumeric(size_t n, const std::int32_t* in, float* out);
+        void convertNumeric(size_t n, const std::int32_t* in, double* out);
+        void convertNumeric(size_t n, const std::int32_t* in, std::int32_t* out);
+        void convertNumeric(size_t n, const std::int32_t* in, std::int64_t* out);
+        void convertNumeric(size_t n, const std::int64_t* in, float* out);
+        void convertNumeric(size_t n, const std::int64_t* in, double* out);
+        void convertNumeric(size_t n, const std::int64_t* in, std::int32_t* out);
+        void convertNumeric(size_t n, const std::int64_t* in, std::int64_t* out);
+    } // namespace detail
+    template <class T>
+    concept ConversionElement = linalg::Scalar<T> || CsrIndex<T>;
+
+    template <ConversionElement T>
+    using ConversionStorage =
+        std::conditional_t<CsrIndex<T>, std::conditional_t<sizeof(T) == 4, std::int32_t, std::int64_t>, T>;
+
+    /*!
+     * @brief 按目标精度或索引宽度逐元素转换设备数组。
+     *
+     * @details
+     * 实数和结构索引可采用不同的内存元素表示，结构索引用 CUDA 支持的固定 32 位或 64 位表示派发转换。kernel
+     * 按对应输入逻辑类型逐项转换并写入目标。
+     *
+     * 调用仅提交对应启动，调用方在读取结果前检查设备状态和完成条件。转换前确认值域可用目标类型表达；此原语不承担索引容量或有限值检查。
+     *
+     * @tparam A 来源精度或索引类型。
+     * @tparam B 目标精度或索引类型。
+     * @param[in] n 元素个数。
+     * @param[in] in 只读设备数据。
+     * @param[out] out 与输入等长的输出设备缓冲。
+     * @pre 输入输出存储在当前设备，且在执行完成前有效。
+     * @note 本函数无返回值。
+     *
+     * @code{.cpp}
+     * convert(count, source, destination);
+     * @endcode
+     */
+    template <ConversionElement A, ConversionElement B>
+    void convert(std::size_t n, const A* in, B* out) {
+        detail::convertNumeric(n, reinterpret_cast<const ConversionStorage<A>*>(in),
+                               reinterpret_cast<ConversionStorage<B>*>(out));
+    }
 
 } // namespace emberfield::operators::aggregation

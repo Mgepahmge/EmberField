@@ -1,9 +1,11 @@
 /**
  * @file include/Core/Algorithms/FEM/Integration.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 将参考规则映射到显式可写的物理积分表。
+ * @brief 从参考求积规则生成物理积分表。
  *
- * @details 按计算步骤组织操作，并显式接收输入与可写工作区。
+ * @details
+ * 通过仿射映射将参考点转换到物理坐标，按测度缩放权重并按逆变换映射基函数梯度。体表和侧表借用显式布局和可写数组，由 FEM
+ * 封装保存来源。
  */
 #pragma once
 #include <Core/DataStructure/FEM/EvaluationError.cuh>
@@ -38,6 +40,15 @@ namespace emberfield::algorithms::fem {
     };
     /*!
      * @brief 原位变换单元点、权及梯度。
+     *
+     * @details 对每个参考点计算仿射坐标 x = x0 + Jξ。以 Jacobian 行列式绝对值缩放参考权，并以逆 Jacobian
+     * 的转置将各参考梯度变换为物理梯度。
+     *
+     * 点坐标只写入 dimension
+     * 个活动分量。体梯度输出按点、局部基函数和物理分量展平，便于下游逐点热积分。数值转换失败会携带母元和积分点，已写部分由调用者丢弃。
+     *
+     * @throws EvaluationError 变换结果非有限，或正物理权重在转换后成为零。
+     *
      * @param[in] dimension 2或3。
      * @param[in] dofs 局部基数。
      * @param[in] geometry 借用几何。
@@ -57,6 +68,15 @@ namespace emberfield::algorithms::fem {
                             PhysicalIntegrationOutput output);
     /*!
      * @brief 原位变换侧点、权及线性迹基。
+     *
+     * @details 使用参考点计算线段或三角形的重心权重，以有序侧顶点的加权组合得到物理积分坐标。物理权重由参考权乘侧
+     * Jacobian，迹值按同一顶点顺序保存。
+     *
+     * 输出的 gradients_
+     * 槽在此入口承载迹基函数值，长度等于积分点数乘侧顶点数。母元维度决定每个点写入的坐标分量，单元和侧号用于定位异常。
+     *
+     * @throws EvaluationError 侧坐标或物理权重不可表示。
+     *
      * @param[in] dimension 母元维度。
      * @param[in] use 母侧身份。
      * @param[in] vertices 有序侧顶点。

@@ -1,11 +1,10 @@
 /**
  * @file include/Core/Operators/Sparse/StorageValidation.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 验证借用CSR数组并写入状态，不分配资源。
+ * @brief 派发设备 CSR 结构检查。
  *
- * @details 将计算请求转成设备操作，借用调用方提供的执行资源。
+ * @details 入口按索引宽度选择检查 kernel，把不合法的偏移或列号写进状态标志。调用方须在读取状态前完成同步。
  */
-
 /**
  * @namespace emberfield::operators::storage
  * @brief 检查设备侧索引和存储边界。

@@ -1,9 +1,10 @@
 /**
  * @file include/Core/Algorithms/Solver/KrylovContracts.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 迭代算法借用接口的编译期契约。
+ * @brief 声明 Krylov 算法所需的编译期操作契约。
  *
- * @details 按计算步骤组织操作，并显式接收输入与可写工作区。
+ * @details
+ * 概念描述可借用运算、固定预条件动作及观察回调的调用方式。数学性质、同设备条件和缓冲区别名边界仍由调用方与具体执行接口保证。
  */
 #pragma once
 #include <Core/DataStructure/Solver/IterationObserver.cuh>

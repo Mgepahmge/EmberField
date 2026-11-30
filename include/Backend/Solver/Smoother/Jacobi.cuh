@@ -1,9 +1,11 @@
 /**
  * @file include/Backend/Solver/Smoother/Jacobi.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 定义带松弛系数和固定扫描次数的 GPU Jacobi 平滑器。
+ * @brief 提供带权 Jacobi 固定扫描平滑器。
  *
- * @details 为线性求解准备或复用数据与执行资源。
+ * @details setup 准备矩阵上下文及逆对角；apply 以传入的初始解为起点，借用乘积工作区执行固定次数的带权扫描。
+ *
+ * 平滑器返回更新后的近似解，外层多重网格或其他调用者负责选择扫描次数和判断收敛。
  */
 #pragma once
 #include <Backend/Solver/LinearAlgebra/Diagonal.cuh>
@@ -30,8 +32,10 @@ namespace emberfield {
      * @par 同步与失败
      * apply 同步返回，保留 x 的地址和策略；工作区使用矩阵设备上的 global 存储。
      * 缺失或无效对角线在 setup 抛异常。执行期间 CUDA 错误向上传播；实例不可并发使用。
-     * @code
-     * Jacobi<double> smoother(2, 2.0/3); smoother.setup(a); smoother.apply(b, x);
+     * @code{.cpp}
+     * Jacobi<double> smoother(2, 2.0 / 3);
+     * smoother.setup(a);
+     * smoother.apply(b, x);
      * @endcode
      */
     template <linalg::Scalar T, CsrIndex I = int>
@@ -43,7 +47,7 @@ namespace emberfield {
          * @param[in] weight 松弛系数。
          * @pre sweeps 正，weight 有限且在 (0,2) 内。
          * @note 无返回值。
-         * @code
+         * @code{.cpp}
          * Jacobi<double> smoother(2, 0.7);
          * @endcode
          */
@@ -53,16 +57,20 @@ namespace emberfield {
             }
         }
         /*!
-         * @brief 复制矩阵并缓存逆对角线。
+         * @brief 建立带权 Jacobi 的矩阵计划与逆对角。
+         *
+         * @details
+         * 构建与本层矩阵关联的迭代上下文，按规范化的同一系数提取逆对角并检查有限性。准备乘积、输入和当前解所需的工作向量供后续扫描。
+         *
+         * 矩阵内容变化时必须重新准备；固定权重和扫描次数随平滑配置保存。
          * @param[in] matrix 系数矩阵。
          * @pre 非空有限值方阵，合并重复项后各对角非零且倒数有限。
-         * @note 无返回值。
-         * @code
+         * @note 本函数无返回值。
+         * @throws std::invalid_argument 方阵或对角线条件不满足。
+         *
+         * @code{.cpp}
          * smoother.setup(a);
          * @endcode
-         * @details 先规范化 CSR，再通过 inverseDiagonal 提取逆对角线。重复列被合并，
-         * 因而抵消为零的重复对角项同样被拒绝。成功后不再引用输入矩阵。
-         * @throws std::invalid_argument 方阵或对角线条件不满足。
          */
         void setup(const CsrMatrix<T, I>& matrix) override {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Jacobi::setup", emberfield::NvtxColor::Magenta);
@@ -73,18 +81,23 @@ namespace emberfield {
             state_ = std::move(next);
         }
         /*!
-         * @brief 从传入初值执行指定扫描次数。
+         * @brief 从当前近似解执行固定次数带权 Jacobi。
+         *
+         * @details
+         * 保存右端和 x 初值，Core 每轮先在旧迭代值上计算
+         * A*x，再逐项使用逆对角对残差作加权校正。每轮的所有自由度使用同一旧乘积。
+         *
+         * 本操作按计划次数完成，不进行求解收敛判断。完成后将内部解写回调用者向量，以支持 AMG 继续沿其层次运行。
          * @param[in] rhs 右端项。
          * @param[in,out] x 输入输出解。
          * @pre setup 成功，尺寸设备匹配。
-         * @note 无返回值。
-         * @code
-         * smoother.apply(b, x);
-         * @endcode
-         * @details 不将初值重置为零。内部缓存承接各类内存策略，循环内复用已有库资源。
-         * 空间开销由 setup 决定，扫描过程不重新建立矩阵描述符。
+         * @note 本函数无返回值。
          * @throws std::logic_error 尚未成功 setup。
          * @throws std::invalid_argument 向量尺寸或设备不匹配。
+         *
+         * @code{.cpp}
+         * smoother.apply(b, x);
+         * @endcode
          */
         void apply(const Vector<T>& rhs, Vector<T>& x) override {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Jacobi::apply", emberfield::NvtxColor::Magenta);
@@ -105,7 +118,7 @@ namespace emberfield {
         /**
          * @struct emberfield::Jacobi::State
          * @brief 拥有一次 setup 对应的所有资源。
-         * @code
+         * @code{.cpp}
          * State state(matrix);
          * @endcode
          */
@@ -120,7 +133,7 @@ namespace emberfield {
              * @param[in] matrix 输入。
              * @pre 当前设备正确。
              * @note 无返回值。
-             * @code
+             * @code{.cpp}
              * State state(matrix);
              * @endcode
              */

@@ -1,9 +1,10 @@
 /**
  * @file include/Core/DataStructure/Field/Grid.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 提供文件无关的可视化几何、来源标识及类型化数值数组。
+ * @brief 保存用于结果发布的不可变网格及关联数组。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details
+ * 可视化网格保存点坐标、压缩单元连接与持久网格身份等元数据。数值数组记录分量数、条目数和单位，与点、单元或网格全局数据关联。
  */
 #pragma once
 #include <Core/DataStructure/Mesh/Mesh.cuh>
@@ -47,12 +48,12 @@ namespace emberfield::field {
 
     /*!
      * @brief 校验XML可表达的UTF-8字符串。
-
+     *
      * @param[in] value 文本。
-
+     *
      * @pre 无。
      * @note 无返回值；非法UTF-8或XML控制字符invalid_argument。
-
+     *
      * @code
      * validateText("steel");
      * @endcode

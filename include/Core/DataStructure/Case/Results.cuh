@@ -1,9 +1,10 @@
 /**
  * @file include/Core/DataStructure/Case/Results.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 数值报告、物理场和监测位置的数据协议，不含编码逻辑。
+ * @brief 定义后处理报告、功率和监测结果的数据布局。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details 热平衡使用可选值表达某项功率或误差是否适用，边界项目保持来源标识。监测结果及定位信息按对象类别保存，Frontend
+ * 可将这些值编码为结果文件。
  */
 #pragma once
 #include <Core/DataStructure/Field/Snapshot.cuh>

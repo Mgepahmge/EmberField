@@ -1,11 +1,13 @@
 /**
  * @file include/Backend/Solver/LinearAlgebra/IterationValidation.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 定义IterationValidation的独立接口与契约。
+ * @brief 集中检查迭代线性代数的矩阵和向量边界。
  *
- * @details 为线性求解准备或复用数据与执行资源。
+ * @details 此处检查非空方阵，以及右端项、解和准备状态之间的尺寸和设备对应关系。Backend
+ * 的求解器、平滑器和预条件器共用这些入口。
+ *
+ * 数值有限性、对称正定性及别名限制依具体操作检查或由调用方保证。
  */
-
 /**
  * @namespace emberfield::iteration
  * @brief 检查迭代求解所需的矩阵、尺寸和设备前置条件。
@@ -13,6 +15,7 @@
 
 #pragma once
 #include <Backend/Solver/LinearAlgebra/IterationContext.cuh>
+#include <Backend/Solver/LinearAlgebra/Operations.cuh>
 namespace emberfield {
     /**
      * @brief 提供求解组件共享的矩阵和向量前置条件检查。
@@ -25,7 +28,7 @@ namespace emberfield {
          * @param[in] matrix 输入。
          * @pre 无额外约束。
          * @note 无返回值。
-         * @code
+         * @code{.cpp}
          * validateMatrix(matrix);
          * @endcode
          */
@@ -44,7 +47,7 @@ namespace emberfield {
          * @param[in] x 解。
          * @pre 无额外约束。
          * @note 无返回值。
-         * @code
+         * @code{.cpp}
          * validateVectors(n, device, rhs, x);
          * @endcode
          */

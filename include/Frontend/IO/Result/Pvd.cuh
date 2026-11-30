@@ -1,9 +1,9 @@
 /**
  * @file include/Frontend/IO/Result/Pvd.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 声明ParaView时间集合的独立文本编码。
+ * @brief 写出 VTK 时间序列集合索引。
  *
- * @details 在文件协议和内存数据表示之间转换。
+ * @details 索引把各已发布帧的路径与时刻组成集合，供 ParaView 一次打开整个演化序列。帧数据由 VTU 写出器单独发布。
  */
 #pragma once
 #include <filesystem>

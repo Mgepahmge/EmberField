@@ -1,9 +1,10 @@
 /**
  * @file include/Core/Algorithms/Mesh/FacetTopology.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 在借用工作区中枚举、排序活动单元侧。
+ * @brief 计数、枚举并归并活动单元的局部侧。
  *
- * @details 按计算步骤组织操作，并显式接收输入与可写工作区。
+ * @details
+ * 以规范节点身份和节点数比较侧，保留原母元和局部侧编号。调用者先按规模分配记录及不支持项，随后归并得到带相邻使用列表的侧。
  */
 #pragma once
 #include <Core/DataStructure/Mesh/FacetTopology.cuh>
@@ -72,4 +73,22 @@ namespace emberfield::algorithms::mesh {
      * @endcode
      */
     bool sameFacet(const FacetRecord& a, const FacetRecord& b);
+
+    /*!
+     * @brief 按相同节点身份归并连续局部侧记录。
+     *
+     * @details
+     * 沿排序后的数组扫描每段相同的侧标识，将其中的母元及局部侧使用按原记录顺序写入同一拓扑侧。第一个记录提供该侧的节点身份。
+     *
+     * 一个使用对应外侧，两个使用可供后续比较邻接几何，其余情况保留给调用方诊断。已有 facets
+     * 元素保留，本次只追加分组结果。
+     * @param[in] records 由枚举阶段生成并按同一侧身份排列的局部侧记录。
+     * @param[in,out] facets 接收追加拓扑侧的数组。
+     * @note 本函数无返回值。
+     *
+     * @code{.cpp}
+     * groupFacets(records, facets);
+     * @endcode
+     */
+    void groupFacets(std::span<const FacetRecord> records, std::vector<emberfield::mesh::Facet>& facets);
 } // namespace emberfield::algorithms::mesh

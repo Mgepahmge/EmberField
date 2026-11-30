@@ -1,9 +1,10 @@
 /**
  * @file include/Core/DataStructure/Storage/DenseMatrix.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 定义行主序、连续存储的 CUDA 稠密矩阵。
+ * @brief 拥有行主序矩阵的形状和缓冲区。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details
+ * 矩阵在进行容量与边界检查后将二维位置映射到线性存储。多个内存策略共享同一表示，线性代数入口按需准备可直接计算的设备数组。
  */
 #pragma once
 

@@ -7,9 +7,9 @@ INPUT_ENCODING         = UTF-8
 INPUT                  = README.md README.en.md include src docs
 EXCLUDE                = example test
 USE_MDFILE_AS_MAINPAGE  = README.md
-FILE_PATTERNS          = *.cuh *.cu *.md
+FILE_PATTERNS          = *.cuh *.md
 RECURSIVE              = YES
-EXTENSION_MAPPING      = cu=C++ cuh=C++
+EXTENSION_MAPPING      = cuh=C++
 EXTRACT_ALL            = YES
 GENERATE_HTML          = YES
 GENERATE_LATEX         = NO

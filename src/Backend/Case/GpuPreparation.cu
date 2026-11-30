@@ -7,6 +7,7 @@
  */
 #include <Backend/Case/GpuPreparation.cuh>
 #include <Backend/Case/Temporal.cuh>
+#include <Core/Algorithms/Thermal/BatchIntegration.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <algorithm>
 #include <cmath>
@@ -54,9 +55,7 @@ namespace emberfield::problem {
         const auto count = batch.size();
         const auto& def = p.bound()->data().definition_;
         const auto& c = *p.conditions();
-        std::vector<double> k(count * q), capacitySamples(count * q), sources(count * q, 0),
-            scales(count, detail::thermalSectionScale(p));
-        std::size_t maxSources = 0;
+        std::vector<double> k(count * q), capacitySamples(count * q), scales(count, detail::thermalSectionScale(p));
         for (std::size_t e = 0; e < count; ++e) {
             const auto row = rows[e];
             const auto& material = def.materials_.at(c.materialIndices().at(row));
@@ -65,28 +64,22 @@ namespace emberfield::problem {
                 std::fill_n(capacitySamples.begin() + e * q, q,
                             detail::thermalCapacity(material, p.space()->cells()[row]));
             }
-            maxSources = std::max(maxSources, c.sourceOffsets().at(row + 1) - c.sourceOffsets().at(row));
         }
         auto conductivity = thermal::integrateConductivityBatch(batch, k, scales);
         std::optional<thermal::GpuLocalMatrixBatch> mass;
         if (def.analysis_.type_ == AnalysisType::Transient) {
             mass = thermal::integrateCapacityBatch(batch, capacitySamples, scales);
         }
-        // 源按每单元的定义序逐项积分后在GPU相加，不先把Q相加以改变数值范围。
-        auto load = thermal::integrateVolumeSourceBatch(batch, sources, scales);
-        for (std::size_t slot = 0; slot < maxSources; ++slot) {
-            std::fill(sources.begin(), sources.end(), 0);
-            for (std::size_t e = 0; e < count; ++e) {
-                const auto begin = c.sourceOffsets()[rows[e]], end = c.sourceOffsets()[rows[e] + 1];
-                if (slot < end - begin) {
-                    const auto& source = def.sources_.at(c.sourceIndices()[begin + slot]);
-                    std::fill_n(sources.begin() + e * q, q,
-                                state ? state->sources().at(c.sourceIndices()[begin + slot]) : evaluate(source.value_));
-                }
-            }
-            auto contribution = thermal::integrateVolumeSourceBatch(batch, sources, scales);
-            load = thermal::addLocalVectorBatches(batch, load, contribution);
-        }
+        auto load = algorithms::thermal::integrateVolumeLoads(
+            count, q, c.sourceOffsets(), c.sourceIndices(), [&](std::size_t cell) { return rows[cell]; },
+            [&](std::size_t index) {
+                const auto& source = def.sources_.at(index);
+                return state ? state->sources().at(index) : evaluate(source.value_);
+            },
+            [&](std::span<const double> samples) {
+                return thermal::integrateVolumeSourceBatch(batch, samples, scales);
+            },
+            [&](const auto& sum, const auto& term) { return thermal::addLocalVectorBatches(batch, sum, term); });
         return GpuThermalCellTerms({rows.begin(), rows.end()}, std::move(conductivity), std::move(mass),
                                    std::move(load));
     }

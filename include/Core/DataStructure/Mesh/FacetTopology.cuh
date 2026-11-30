@@ -1,9 +1,9 @@
 /**
  * @file include/Core/DataStructure/Mesh/FacetTopology.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 从活动单元构造独立的余维一拓扑，不依赖物理模型和文件IO。
+ * @brief 定义网格侧身份、母元使用和归并拓扑。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details 侧保存有序或规范的节点身份及从活动单元到局部侧的引用。使用方可根据关联数识别外侧、内侧和非流形情形。
  */
 #pragma once
 #include <Core/DataStructure/Mesh/Mesh.cuh>

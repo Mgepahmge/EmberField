@@ -1,9 +1,9 @@
 /**
  * @file src/Backend/Case/ThermalSampling.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 共享算例物性采样，不把配置解释重复嵌入主机和GPU适配器。
+ * @brief 提供局部热物性与截面因子的取值入口。
  *
- * @details 用于内存算例流程，与文件解析及结果发布解耦。
+ * @details 辅助函数从已准备模型读取截面尺度及材料容量并检查数值条件，供 CPU、GPU 准备接口使用统一的物理尺度。
  */
 #pragma once
 #include <Backend/Case/Preparation.cuh>
@@ -14,8 +14,8 @@ namespace emberfield::problem::detail {
      * @param[in] p 联合对象。
      * @pre 已准备。
      * @return 二维米制厚度或三维1。
-     * @code
-     * auto s=thermalSectionScale(p);
+     * @code{.cpp}
+     * auto s = thermalSectionScale(p);
      * @endcode
      */
     inline double thermalSectionScale(const PreparedThermalCase& p) {
@@ -28,8 +28,8 @@ namespace emberfield::problem::detail {
      * @param[in] cell 单元。
      * @pre 热容形式合法。
      * @return 正有限cV；乘积范围失败EvaluationError。
-     * @code
-     * auto c=thermalCapacity(material,cell);
+     * @code{.cpp}
+     * auto c = thermalCapacity(material, cell);
      * @endcode
      */
     inline double thermalCapacity(const Material& m, mesh::CellRef cell) {

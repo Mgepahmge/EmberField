@@ -1,9 +1,9 @@
 /**
  * @file include/Core/DataStructure/FEM/Quadrature.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 提供含参考域测度的正权单纯形求积规则。
+ * @brief 定义参考单纯形求积规则及其访问接口。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details 规则将有序求积点与权重保存在参考域中，供体积分、侧积分按所需精度选择。物理映射与测度因子在后续积分阶段应用。
  */
 #pragma once
 #include <Core/DataStructure/Mesh/Mesh.cuh>

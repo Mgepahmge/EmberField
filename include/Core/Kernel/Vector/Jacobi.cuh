@@ -1,11 +1,11 @@
 /**
  * @file include/Core/Kernel/Vector/Jacobi.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 逐元素松弛更新的设备实现，不包含host资源管理。
+ * @brief 实现设备端带权 Jacobi 的逐自由度更新。
  *
- * @details 设备函数由对应 Operator 配置并启动，调用方按接口准备设备存储。
+ * @details
+ * 线程读取约束匹配的右端、旧乘积和逆对角，更新当步近似解。调度者负责在修正之前完成矩阵向量乘，确保同一轮采用一致的乘积。
  */
-
 /**
  * @namespace emberfield::kernels::vector
  * @brief 执行迭代中使用的向量更新。

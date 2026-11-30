@@ -1,9 +1,10 @@
 /**
  * @file include/Core/DataStructure/Case/Diagnostics.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 定义独立于解析库的算例诊断与资源限额。
+ * @brief 保存结构化算例诊断和有限收集状态。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details
+ * 诊断描述严重级别、对象路径、可选网格身份和源位置。收集器分别维护错误判定及可保存的记录数，预算截断后仍保留失败结论。
  */
 #pragma once
 #include <cstddef>

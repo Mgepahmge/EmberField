@@ -1,11 +1,13 @@
 /**
  * @file include/Backend/Solver/Preconditioner/LocalBlockExecution.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 局部预条件子内部设备执行计划，不接受外部可写可信标志。
+ * @brief 持有 GPU 局部块动作的矩阵数据和可写工作区。
  *
- * @details 为线性求解准备或复用数据与执行资源。
+ * @details 构造阶段按给定块边界与预算建立局部数据，Core
+ * 完成提取、扫描和可选因子分解。调用阶段复制输入、执行局部动作、核查设备状态，再提交输出。
+ *
+ * 设备状态与工作向量可以顺序复用。对角动作也复用 Core 的有限性和设备运算契约。
  */
-
 /**
  * @namespace emberfield::preconditioner
  * @brief 提供可替换的预条件组件和局部块动作。
@@ -13,6 +15,8 @@
 
 #pragma once
 #include <Backend/Solver/LinearAlgebra/CanonicalCsrSnapshot.cuh>
+#include <Backend/Solver/LinearAlgebra/IterationValidation.cuh>
+#include <Core/Algorithms/Solver/LocalBlock.cuh>
 #include <Core/DataStructure/Solver/BlockAction.cuh>
 #include <memory>
 
@@ -23,11 +27,23 @@ namespace emberfield::preconditioner::detail {
 
     /**
      * @class emberfield::preconditioner::detail::LocalBlockExecution
-     * @brief 保存块内CSR、因子和常驻工作区，供多个算法角色组合。
+     * @brief 持有块内矩阵和固定局部动作的设备资源。
+     *
+     * @details
+     * 构造在所属设备检查预算和块划分，准备块内 CSR、逆对角及可选分解因子。Core
+     * 在借入工作区上执行局部提取和计算，状态由此对象管理。
+     *
+     * apply
+     * 允许同一外部向量用于输入和输出，因为先保存内部右端；有限性检查后再向调用方提交。更换矩阵或配置时构造新实例，同一实例的计算须串行。
+     *
      * @tparam T 实数精度。
-
-     * @code
-     * LocalBlockExecution<double> plan(n,nnz,rp,ci,av,false,offsets,action,1.,1,budget);
+     *
+     * @par 使用示例
+     *
+     * @code{.cpp}
+     * LocalBlockExecution<double> action(n, nnz, offsets, columns, values, false, blocks, BlockAction::Ssor, 1.0, 1,
+     *                                    budget);
+     * action.apply(rhs, x);
      * @endcode
      */
     template <linalg::Scalar T>
@@ -48,22 +64,37 @@ namespace emberfield::preconditioner::detail {
          * @param[in] budget 候选持久及显式临时设备字节预算，包含来源快照估计。
          * @pre 当前设备正确，输入规范且只读，块大小1..128。
          * @note 无返回值。
-         * @code
-         * LocalBlockExecution<double> plan(n,nz,rp,ci,av,false,b,BlockAction::Ssor,1.,1,limit);
+         * @code{.cpp}
+         * LocalBlockExecution<double> plan(n, nz, rp, ci, av, false, b, BlockAction::Ssor, 1., 1, limit);
          * @endcode
          */
         LocalBlockExecution(std::size_t rows, std::size_t nonzeros, const void* offsets, const void* columns,
                             const T* values, bool wide, std::span<const std::size_t> blocks, BlockAction action,
-                            T omega, int sweeps, std::size_t budget);
+                            T omega, int sweeps, std::size_t budget) {
+            EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::LocalBlockExecution::setup", NvtxColor::Magenta);
+            auto& state = workspace_;
+            state.rows_ = rows;
+            state.blocks_ = blocks.size() - 1;
+            state.action_ = action;
+            state.omega_ = omega;
+            state.sweeps_ = sweeps;
+            algorithms::local::local_detail::check(cudaGetDevice(&state.device_));
+            algorithms::local::prepareLocalBlocks(state, rows, nonzeros, offsets, columns, values, wide, blocks,
+                                                  budget);
+            state.rhs_ = Vector<T>(rows);
+            state.solution_ = Vector<T>(rows);
+            state.auxiliary_ = Vector<T>(rows);
+        }
         /*!
          * @brief RAII释放，无参数无额外约束。
          * @note 无返回值。
-         * @code
-         * { LocalBlockExecution<double>
-         * plan(n,nz,rp,ci,av,false,b,action,1.,1,budget); }
+         * @code{.cpp}
+         * {
+         *     LocalBlockExecution<double> plan(n, nz, rp, ci, av, false, b, action, 1., 1, budget);
+         * }
          * @endcode
          */
-        ~LocalBlockExecution();
+        ~LocalBlockExecution() = default;
         LocalBlockExecution(const LocalBlockExecution&) = delete; //!< 独占工作区，禁止复制。
         LocalBlockExecution& operator=(const LocalBlockExecution&) = delete; //!< 禁止复制赋值。
         /*!
@@ -72,57 +103,25 @@ namespace emberfield::preconditioner::detail {
          * @param[in] x 覆盖输出。
          * @pre 维度设备匹配，无并发访问。
          * @note 无返回值；内部错误不提交输出，最终复制失败仅基本保证。
-         * @code
-         * plan.apply(rhs,z);
+         * @code{.cpp}
+         * plan.apply(rhs, z);
          * @endcode
          */
-        void apply(const Vector<T>& rhs, Vector<T>& x);
+        void apply(const Vector<T>& rhs, Vector<T>& x) {
+            EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::LocalBlockExecution::apply", NvtxColor::Magenta);
+            auto& s = workspace_;
+            iteration::validateVectors(s.rows_, s.device_, rhs, x);
+            linalg::detail::OperationScope scope(s.device_);
+            s.rhs_.copyDataFrom(rhs);
+            algorithms::local::applyLocalBlocks(s, s.rhs_);
+            x.copyDataFrom(s.solution_);
+        }
 
     private:
-        struct Impl; //!< 完整状态仅在实现单元定义。
-        std::unique_ptr<Impl> impl_; //!< 独占设备数组、缓存及元数据。
+        algorithms::local::LocalBlockWorkspace<T> workspace_;
     };
 
-    /*!
-     * @brief 在GPU提取正有限对角及其有限倒数，仅回传状态。
-     * @tparam T 精度。
+    using algorithms::local::applyDiagonal;
+    using algorithms::local::positiveDiagonal;
 
-     * @param[in] n 阶数。
-
-     * @param[in] rp 规范偏移。
-
-     * @param[in] ci 规范列号。
-     * @param[in] av 数值。
-
-     * @param[in] wide 是否宽索引。
-
-     * @param[out] inverse 输出逆对角。
-
-     * @param[in] status 单元素状态。
-     * @pre 当前设备正确且地址有效。
-
-     * @note 无返回值，非法对角抛invalid_argument。
-     * @code
-     * positiveDiagonal(n,rp,ci,av,false,d,status);
-     * @endcode
-     */
-    template <linalg::Scalar T>
-    void positiveDiagonal(std::size_t n, const void* rp, const void* ci, const T* av, bool wide, T* inverse,
-                          int* status);
-    /*!
-     * @brief 设备逐项缩放并检查输入/输出有限性。
-     * @tparam T 精度。
-     * @param[in] n 长度。
-     * @param[in] inverse 逆对角。
-     * @param[in] rhs 输入。
-     * @param[out] result 输出。
-     * @param[in] status 复用状态。
-     * @pre 同设备有效数组。
-     * @note 无返回值，非有限抛runtime_error。
-     * @code
-     * applyDiagonal(n,d,r,z,status);
-     * @endcode
-     */
-    template <linalg::Scalar T>
-    void applyDiagonal(std::size_t n, const T* inverse, const T* rhs, T* result, int* status);
 } // namespace emberfield::preconditioner::detail

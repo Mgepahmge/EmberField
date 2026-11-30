@@ -1,9 +1,9 @@
 /**
  * @file include/Core/DataStructure/Solver/BlockAction.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 局部块执行动作的数据协议。
+ * @brief 定义 GPU 局部块求解动作。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details 枚举区分正扫、反扫、对称松弛与分解等局部计算选择，供预条件准备和设备执行统一解释。
  */
 #pragma once
 namespace emberfield::preconditioner::detail {

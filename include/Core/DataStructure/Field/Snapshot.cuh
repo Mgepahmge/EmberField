@@ -1,9 +1,9 @@
 /**
  * @file include/Core/DataStructure/Field/Snapshot.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 定义独立于CUDA和文件编码的类型化数值数组与不可变场快照。
+ * @brief 保存同一可视化网格上的结果帧。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details 帧共享静态网格，按点或单元保存独立的物理量数组及可选时刻。Frontend 可编码不同时间帧，无需在求解阶段写文件。
  */
 #pragma once
 #include <Core/DataStructure/Field/Grid.cuh>

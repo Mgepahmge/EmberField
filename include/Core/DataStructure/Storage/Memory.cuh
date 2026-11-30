@@ -1,9 +1,9 @@
 /**
  * @file include/Core/DataStructure/Storage/Memory.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 定义 CUDA 内存策略、错误类型与按字节管理的 RAII 存储。
+ * @brief 定义 CUDA 内存策略、分配器与错误类型。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details 内存策略选择全局、统一或页锁定存储。所记录的资源位置、大小和释放规则供缓冲区在跨设备或存储策略转换时遵循。
  */
 #pragma once
 
@@ -113,12 +113,12 @@ namespace emberfield {
 
         /*!
          * @brief 检查字节数或维度乘积。
-
+         *
          * @param[in] left 左操作数。
-
+         *
          * @param[in] right 右操作数。
          * @pre 乘积可由 size_t 表示，否则抛出 length_error。
-
+         *
          * @return 无溢出的乘积。
          * @code
          * const auto bytes = emberfield::detail::checkedProduct(10, sizeof(double));
@@ -219,6 +219,16 @@ namespace emberfield {
             void swap(MemoryStorage& other) noexcept;
             /*!
              * @brief 同步复制数据，保留目标策略和地址。
+             *
+             * @details
+             * 检查两个缓冲区的字节容量，空对象或自复制直接返回。非空复制在源与目标共用的设备上下文中进行。两侧都可从主机访问时用内存移动，涉及设备全局存储时通过
+             * CUDA 复制。
+             *
+             * 该接口复用已分配地址和策略。若需要按源对象的策略和设备重新分配，应调用复制构造或复制赋值。调用方先完成外部流对两个缓冲区的访问。
+             *
+             * @throws std::invalid_argument 容量不同，或两个非空缓冲区属于不同设备。
+             * @throws CudaError 设备切换或 CUDA 复制失败。
+             *
              * @param[in] other 来源。
              * @pre 字节数相同，非空存储属于同一设备，外部异步操作已结束。
              * @note 无返回值。
@@ -229,6 +239,14 @@ namespace emberfield {
             void copyDataFrom(const MemoryStorage& other);
             /*!
              * @brief 保留数据并切换策略，失败时保持原对象。
+             *
+             * @details
+             * 在当前策略类别与请求相同时直接返回。空缓冲区只调整策略。其他情况在原设备上采用新策略分配临时存储，完成同步复制后交换对象内容。
+             *
+             * 分配或复制失败时，临时所有者回收新存储，原指针和数据保持有效。转换成功后先前借出的主机、设备地址及视图失效。
+             *
+             * @throws CudaError 查询或切换设备、分配或复制失败。
+             *
              * @param[in] strategy 新策略。
              * @pre 外部异步操作已结束。
              * @note 无返回值。
@@ -239,6 +257,15 @@ namespace emberfield {
             void changeMemoryType(MemoryStrategy strategy);
             /*!
              * @brief 从主机同步导入全部字节。
+             *
+             * @details
+             * 检查主机源地址及完整字节数，零字节无需复制。对设备全局存储执行主机到设备的同步复制，其余策略通过主机访问地址写入。
+             *
+             * 保留本对象的分配地址、设备和策略。调用者应使主机源在调用期间可读，且与任何未结束的外部操作同步。
+             *
+             * @throws std::invalid_argument 字节数不等于当前容量，或非空传输的源地址为空。
+             * @throws CudaError 设备切换或 CUDA 复制失败。
+             *
              * @param[in] source 主机地址。
              * @param[in] bytes 字节数。
              * @pre 尺寸匹配，非空源有效且与目标不重叠，异步访问已结束。
@@ -250,7 +277,16 @@ namespace emberfield {
             void copyFromHost(const void* source, std::size_t bytes);
             /*!
              * @brief 同步导出全部字节至主机。
-             * @param[in] target 主机地址。
+             *
+             * @details
+             * 检查目标主机地址及容量，零字节时直接返回。设备全局存储通过设备到主机复制读取，其余策略直接在主机端移动字节。
+             *
+             * 成功返回时，调用者可立即读取目标内容。复制要求源资源的异步生产者已完成。
+             *
+             * @param[out] target 容纳完整缓冲区数据的主机地址。
+             * @throws std::invalid_argument 容量不匹配，或非空传输的目标地址为空。
+             * @throws CudaError 设备切换或 CUDA 复制失败。
+             *
              * @param[in] bytes 字节数。
              * @pre 尺寸匹配，非空目标有效且与源不重叠，异步访问已结束。
              * @note 无返回值。

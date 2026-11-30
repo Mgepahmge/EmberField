@@ -1,9 +1,12 @@
 /**
  * @file include/Backend/Solver/Iterative/Cg.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 通过独立线性代数及预条件接口实现预条件共轭梯度法。
+ * @brief 提供使用固定预条件动作的共轭梯度求解器。
  *
- * @details 为线性求解准备或复用数据与执行资源。
+ * @details setup 建立规范 CSR 快照、设备运算上下文、预条件状态及迭代向量。apply
+ * 复制右端项和初始近似解，借出这些资源执行 Core 的 CG 递推，再写回近似解和真实残差报告。
+ *
+ * 调用方保证矩阵及预条件动作满足对称正定要求。同一矩阵可用已准备的实例顺序处理多个右端项。
  */
 #pragma once
 #include <Backend/Solver/Iterative/Solver.cuh>
@@ -15,8 +18,9 @@
 namespace emberfield {
     /**
      * @brief 配置 CG 容差、迭代上限和真实残差刷新周期。
-     * @code
-     * CgOptions<double> options; options.relativeTolerance_ = 1e-10;
+     * @code{.cpp}
+     * CgOptions<double> options;
+     * options.relativeTolerance_ = 1e-10;
      * @endcode
      */
 
@@ -63,7 +67,8 @@ namespace emberfield {
      * @tparam T 实数标量类型，支持 float 和 double。
      * @tparam I 满足 CsrIndex 的 CSR 索引类型。
      *
-     * @code
+     * @par 使用示例
+     * @code{.cpp}
      * // matrix 是对称正定 CSR 矩阵。两个右端项和解向量均与矩阵同设备、等维。
      * // x 和 nextX 分别保存对应右端项的初始近似解。
      * emberfield::CgOptions<double> options;
@@ -72,8 +77,8 @@ namespace emberfield {
      * solver.setup(matrix);
      * const auto first = solver.apply(rhs, x);
      * const auto second = solver.apply(nextRhs, nextX);
-     * if (first.status_ == emberfield::SolveStatus::Converged &&
-     *     second.status_ == emberfield::SolveStatus::Converged) {
+     * if (first.status_ == emberfield::SolveStatus::Converged && second.status_ == emberfield::SolveStatus::Converged)
+     * {
      *     // 两个解均通过各自的真实残差检查。
      * }
      * @endcode
@@ -86,11 +91,20 @@ namespace emberfield {
     public:
         /*!
          * @brief 保存配置并接管预条件子，空指针表示恒等预条件。
+         *
+         * @details
+         * 校验迭代预算、残差刷新周期和绝对及相对容限，然后接管预条件子。空指针时创建恒等预条件，后续执行普通共轭梯度法。
+         *
+         * 预条件子必须对单次求解提供固定的线性对称正定动作。构造仅确定配置，系数矩阵、预条件状态和设备工作区在 setup
+         * 时准备。
+         *
+         * @throws std::invalid_argument 迭代上限、残差刷新周期或容限超出允许范围。
+         *
          * @param[in] options 求解配置。
          * @param[in] preconditioner 可选的相容预条件子。
          * @pre 迭代数非负，刷新周期正，容差有限，0<=rtol<1，atol>=0。
          * @note 无返回值。
-         * @code
+         * @code{.cpp}
          * Cg<double> solver(options, std::make_unique<Identity<double>>());
          * @endcode
          */
@@ -108,10 +122,18 @@ namespace emberfield {
         }
         /*!
          * @brief 建立矩阵快照、运算上下文及预条件状态。
+         *
+         * @details
+         * 先撤销已有就绪状态，再检查方阵并在矩阵设备创建规范快照和迭代工作向量。预条件子从这个快照建立自己的状态，保证它与迭代运算看到相同矩阵。
+         *
+         * 只有全部准备成功时才发布新状态。后续多个右端可共享同一套系数资源；原矩阵修改后需要显式重新准备。
+         *
+         * @throws std::invalid_argument 矩阵形状或预条件要求不满足。
+         * @note 准备失败后须重新成功调用 setup。
+         *
          * @param[in] matrix 非空有限值对称正定方阵。
          * @pre 设备可用，满足预条件子要求；正定性由调用方保证。
-         * @note 无返回值；失败撤销旧就绪状态。
-         * @code
+         * @code{.cpp}
          * solver.setup(a);
          * @endcode
          */
@@ -179,14 +201,16 @@ namespace emberfield {
          * @warning 达到迭代上限或发生递推中断时，写回的仍是当前近似解。
          * 使用 x 作为收敛解前，应检查结果中的终止状态。
          *
-         * @code
+         * @code{.cpp}
          * // solver 已完成 setup，rhs 和 x 与矩阵尺寸及设备匹配。
          * const auto result = solver.apply(rhs, x);
          * if (result.status_ == emberfield::SolveStatus::Converged) {
          *     // 使用满足残差阈值的 x。
-         * } else if (result.status_ == emberfield::SolveStatus::MaxIterations) {
+         * }
+         * else if (result.status_ == emberfield::SolveStatus::MaxIterations) {
          *     // 保留 x 作为近似解，结合 residualNorm_ 判断后续处理。
-         * } else {
+         * }
+         * else {
          *     // 检查矩阵、预条件动作和输入数值是否满足求解契约。
          * }
          * @endcode
@@ -211,7 +235,7 @@ namespace emberfield {
         /**
          * @struct emberfield::Cg::State
          * @brief 持有矩阵快照和 CG 工作区。
-         * @code
+         * @code{.cpp}
          * State state(matrix);
          * @endcode
          */
@@ -228,7 +252,7 @@ namespace emberfield {
              * @param[in] matrix 系数矩阵。
              * @pre 当前设备正确。
              * @note 无返回值。
-             * @code
+             * @code{.cpp}
              * State state(matrix);
              * @endcode
              */
@@ -240,8 +264,8 @@ namespace emberfield {
          * @brief 组合已准备资源并调用不拥有状态的算法，无参数。
          * @pre setup成功。
          * @return 数值报告；异常不提交外部输出。
-         * @code
-         * auto report=solve();
+         * @code{.cpp}
+         * auto report = solve();
          * @endcode
          */
         SolveResult<T> solve() {

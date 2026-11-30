@@ -1,9 +1,9 @@
 /**
  * @file include/Core/DataStructure/Thermal/Time.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 时间推进的数据与候选区间。
+ * @brief 定义热传导时间步和调度游标值。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details 候选步记录序号、起止时刻和持续时间，状态保存已接受位置及事件索引。Core 时间推进使用这些类型验证并提交候选。
  */
 #pragma once
 #include <cstddef>

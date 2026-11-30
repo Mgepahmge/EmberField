@@ -54,6 +54,17 @@ def check():
         math = r"\b(?:cublas[SD](?:scal|axpy|dot|nrm2|gemv|gemm|geam)|cusparse(?:SpMV|SpMM|SpGEMM_compute|SpGEMM_copy|Csr2cscEx2))\s*\("
         if re.search(math, code) and parts[1:3] != ("Core", "Operators"):
             failures.append(f"{rel}: CUDA math call outside Core/Operators")
+        libraries = r"(?:cublas|cusparse|cusolver|cufft|curand)"
+        library = rf"\b{libraries}[A-Z]\w*\s*\("
+        raw_resource = rf"\b{libraries}\w*(?:Handle|Descr|Descriptor)_t\b"
+        if layer in ("Backend", "Frontend") and re.search(f"{library}|{raw_resource}", code):
+            failures.append(f"{rel}: CUDA library call or raw resource outside Core")
+        handle_lifetime = r"\b(?:cublas|cusparse)(?:Create|Destroy|SetMathMode|SetPointerMode|SetStream)\s*\("
+        if re.search(handle_lifetime, code) and parts[1:4] != ("Core", "DataStructure", "Execution"):
+            failures.append(f"{rel}: CUDA handle lifecycle outside Core/DataStructure/Execution")
+        template_definition = r"(?:^|[{};])\s*(?:extern\s+)?template\s*(?:<|(?:class|struct)\s)"
+        if path.suffix == ".cu" and re.search(template_definition, code, re.M):
+            failures.append(f"{rel}: keep template definitions in .cuh headers")
         # Call-local RAII temporaries are allowed in Algorithms. Long-lived ownership
         # and cache lifetimes require semantic review, not container keyword bans.
     # Check actual build membership as well as include direction.

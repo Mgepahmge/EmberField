@@ -1,11 +1,10 @@
 /**
- * @file src/Core/DataStructure/Execution/DeviceChecks.cuh
+ * @file include/Core/DataStructure/Execution/DeviceChecks.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 共享组装与系统运算的设备前提和候选数值状态检查。
+ * @brief 检查 CUDA 设备缓冲和设备侧错误标志。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details 工具将 CUDA 状态转为可定位的异常，验证缓冲区所属设备及策略，并支持把设备数值失败标志同步作为宿主错误报告。
  */
-
 /**
  * @namespace emberfield::device
  * @brief 提供内部CUDA错误和设备契约辅助。
@@ -81,6 +80,16 @@ namespace emberfield::device {
         int* data() { return value_.deviceData(); }
         /*!
          * @brief 检查启动与数值状态；无参数无前提。
+         *
+         * @details 先读取最近的 CUDA
+         * 启动错误，再将设备上的单个状态字同步复制到主机。设备状态为非零时将本次候选报告为数值失败。
+         *
+         * 状态地址由 ErrorFlag
+         * 持有，默认流上依次提交的检查算子可以使用同一地址。该入口不会清零状态字，处理下一次独立候选时应使用已初始化的状态。
+         *
+         * @throws CudaError CUDA 启动或回读失败。
+         * @throws std::overflow_error 一个或多个设备工作项报告了不可表示的数值。
+         *
          * @note 无返回，数值失败overflow_error。
          * @code
          * f.verify();

@@ -1,9 +1,10 @@
 /**
  * @file include/Core/DataStructure/Solver/SolveResult.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 定义SolveResult的独立接口与契约。
+ * @brief 定义迭代求解的数值状态和终止报告。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details
+ * 报告记录可直接复核的真实残差及步数，状态区分收敛、预算耗尽、递推中断和非有限值。程序接口失败通过异常单独传播。
  */
 #pragma once
 #include <Core/DataStructure/Scalar.cuh>

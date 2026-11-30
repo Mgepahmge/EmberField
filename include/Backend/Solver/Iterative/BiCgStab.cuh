@@ -1,9 +1,12 @@
 /**
  * @file include/Backend/Solver/Iterative/BiCgStab.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 通过独立线性代数及预条件接口实现右预条件 BiCGStab。
+ * @brief 提供面向一般稀疏系统的预条件 BiCGStab 求解器。
  *
- * @details 为线性求解准备或复用数据与执行资源。
+ * @details Backend 构造矩阵快照、SpMV 和 BLAS 执行资源并管理右预条件组件。Core
+ * 算法用两段搜索方向更新当前解，执行残差刷新并给出终止报告。
+ *
+ * 系数不变时可复用准备状态处理新右端项，apply 总是从调用方提供的初值开始。
  */
 #pragma once
 #include <Backend/Solver/Iterative/Solver.cuh>
@@ -16,8 +19,9 @@
 namespace emberfield {
     /**
      * @brief 配置求解容差、迭代上限及真实残差刷新周期。
-     * @code
-     * BiCgStabOptions<double> options; options.relativeTolerance_ = 1e-10;
+     * @code{.cpp}
+     * BiCgStabOptions<double> options;
+     * options.relativeTolerance_ = 1e-10;
      * @endcode
      */
 
@@ -46,8 +50,23 @@ namespace emberfield {
      * 新 setup 开始即清空旧 State，以免注入预条件子 setup 失败后出现状态不一致。
      * apply 同步返回并保留输出存储；正常数值失败返回当前近似解和报告，调用或 CUDA
      * 错误通过异常传播。抛异常时不会将内部迭代结果复制回外部 x。
-     * @code
-     * BiCgStab<double> solver; solver.setup(a); auto result = solver.apply(b, x);
+     * @par 使用示例
+     * @code{.cpp}
+     * // matrix 是非空方阵，rhs 和 x 已在同一设备分配，x 保存初值。
+     * BiCgStabOptions<double> options;
+     * options.relativeTolerance_ = 1e-9;
+     * // 使用恒等预条件时另需包含 Backend/Solver/Preconditioner/Identity.cuh。
+     * auto preconditioner = std::make_unique<Identity<double>>();
+     * BiCgStab<double> solver(options, std::move(preconditioner));
+     *
+     * solver.setup(matrix);
+     * const auto result = solver.apply(rhs, x);
+     * if (result.status_ == SolveStatus::Converged) {
+     *     // 使用 x 继续后处理。
+     * }
+     * else {
+     *     // 根据终止状态与真实残差决定是否保留当前近似解。
+     * }
      * @endcode
      */
     template <linalg::Scalar T, CsrIndex I = int>
@@ -55,11 +74,20 @@ namespace emberfield {
     public:
         /*!
          * @brief 保存配置并接管预条件子。
+         *
+         * @details 校验最大迭代数、残差刷新周期和容限，并接管右预条件对象。空指针选择默认 AMG，用于在 setup
+         * 阶段依据矩阵构建层次。
+         *
+         * 可以注入其他满足固定线性动作契约的预条件对象，其具体数学要求由实现定义。构造完成后须先调用
+         * setup，再进入求解。
+         *
+         * @throws std::invalid_argument 迭代配置或容限非法。
+         *
          * @param[in] options 求解配置。
          * @param[in] preconditioner 可选预条件子。
          * @pre 迭代数非负，刷新周期正，容差有限，0<=rtol<1，atol>=0。
          * @note 无返回值。
-         * @code
+         * @code{.cpp}
          * BiCgStab<double> solver(options, std::make_unique<Identity<double>>());
          * @endcode
          */
@@ -80,7 +108,7 @@ namespace emberfield {
          * @param[in] matrix 系数矩阵。
          * @pre 非空有限值方阵，并满足所选预条件子的条件。
          * @note 无返回值。
-         * @code
+         * @code{.cpp}
          * solver.setup(a);
          * @endcode
          * @details 顺序为：撤销就绪状态、检查方阵、建立执行上下文和缓存、初始化预条件子、
@@ -103,7 +131,7 @@ namespace emberfield {
          * @param[in,out] x 输入输出近似解。
          * @pre setup 成功，尺寸设备匹配。
          * @return 收敛、达到上限、递推崩溃或非有限数状态及真实残差。
-         * @code
+         * @code{.cpp}
          * auto result = solver.apply(b, x);
          * @endcode
          * @details rhs 和 x 先被分别暂存，支持两者别名。初值满足真实残差阈值时返回零次迭代。
@@ -130,7 +158,7 @@ namespace emberfield {
         /**
          * @struct emberfield::BiCgStab::State
          * @brief 保存矩阵上下文与固定工作向量。
-         * @code
+         * @code{.cpp}
          * State state(matrix);
          * @endcode
          */
@@ -151,7 +179,7 @@ namespace emberfield {
              * @param[in] matrix 系数矩阵。
              * @pre 当前设备正确。
              * @note 无返回值。
-             * @code
+             * @code{.cpp}
              * State state(matrix);
              * @endcode
              */
@@ -164,8 +192,8 @@ namespace emberfield {
          * @brief 组合已准备资源并调用不拥有状态的算法，无参数。
          * @pre setup成功。
          * @return 数值报告；异常不提交外部输出。
-         * @code
-         * auto report=solve();
+         * @code{.cpp}
+         * auto report = solve();
          * @endcode
          */
         SolveResult<T> solve() {

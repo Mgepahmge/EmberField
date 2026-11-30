@@ -1,13 +1,19 @@
 /**
  * @file include/Backend/Solver/LinearAlgebra/CoarseLu.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 提供独立的小规模主机端带主元 LU 分解与缓存求解接口。
+ * @brief 提供带部分主元选择的小规模主机 LU 计划。
  *
- * @details 为线性求解准备或复用数据与执行资源。
+ * @details 构造函数下载 CSR 系数并调用 Core 生成行主序 LU 因子与行交换表。apply
+ * 下载右端项到可重用工作区，按主元交换、前代和回代求解并上传结果。
+ *
+ * 适合由调用方限制阶数的小系统。资源随计划释放，因子可用于同一系数矩阵的多个右端项。
  */
 #pragma once
-#include <Backend/Solver/LinearAlgebra/Operations.cuh>
+#include <Core/Algorithms/Solver/CoarseLu.cuh>
+#include <Core/DataStructure/Execution/BufferTransfers.cuh>
+#include <Core/DataStructure/Execution/DeviceScope.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
+#include <Core/DataStructure/Storage/CsrMatrix.cuh>
 #include <cmath>
 namespace emberfield::linalg {
     /**
@@ -23,8 +29,9 @@ namespace emberfield::linalg {
      * @par 数据传输
      * apply 下载 rhs 到主机缓存并上传解，支持输入输出别名、保留输出策略与地址。
      * 同一实例的主机缓存可变，不支持并发 apply；不承担外层收敛判断。
-     * @code
-     * CoarseLu<double> coarse(matrix); coarse.apply(rhs, x);
+     * @code{.cpp}
+     * CoarseLu<double> coarse(matrix);
+     * coarse.apply(rhs, x);
      * @endcode
      */
     template <linalg::Scalar T>
@@ -32,11 +39,19 @@ namespace emberfield::linalg {
     public:
         /*!
          * @brief 下载并分解粗矩阵。
+         *
+         * @details 从 CSR
+         * 获取主机副本，在稠密行主序工作区累加各坐标的系数。采用部分主元选择分解方阵，并记录每一步主元位置。
+         *
+         * 原矩阵完成导入后可释放。计划保留因子及一个右端缓存，后续调用只做三角求解。由于工作区和分解成本随方阵阶数快速增长，调用者应先落实粗层规模预算。
+         *
+         * @throws std::invalid_argument 输入不是非空方阵。
+         *
          * @tparam I 索引。
          * @param[in] matrix 粗矩阵。
          * @pre 方阵，调用者已限制维度。
          * @note 无返回值。
-         * @code
+         * @code{.cpp}
          * CoarseLu<double> lu(a);
          * @endcode
          */
@@ -50,54 +65,22 @@ namespace emberfield::linalg {
             const auto offsets = linalg::detail::hostCopy(matrix.rowOffsets());
             const auto columns = linalg::detail::hostCopy(matrix.columnIndices());
             const auto values = linalg::detail::hostCopy(matrix.values());
-            T scale{};
-            for (std::size_t row = 0; row < n_; ++row) {
-                for (auto j = offsets[row]; j < offsets[row + 1]; ++j) {
-                    lu_[row * n_ + columns[j]] += values[j];
-                }
-            }
-            for (T value : lu_) {
-                scale = std::max(scale, std::abs(value));
-            }
-            if (!std::isfinite(scale) || scale == 0) {
-                throw std::invalid_argument("Singular AMG coarse matrix");
-            }
-            for (std::size_t k = 0; k < n_; ++k) {
-                std::size_t pivot = k;
-                for (std::size_t row = k + 1; row < n_; ++row) {
-                    if (std::abs(lu_[row * n_ + k]) > std::abs(lu_[pivot * n_ + k])) {
-                        pivot = row;
-                    }
-                }
-                if (std::abs(lu_[pivot * n_ + k]) / scale <= std::numeric_limits<T>::epsilon()) {
-                    throw std::invalid_argument("Singular or numerically singular AMG coarse matrix");
-                }
-                pivots_[k] = pivot;
-                if (pivot != k) {
-                    for (std::size_t j = 0; j < n_; ++j) {
-                        std::swap(lu_[k * n_ + j], lu_[pivot * n_ + j]);
-                    }
-                }
-                for (std::size_t row = k + 1; row < n_; ++row) {
-                    lu_[row * n_ + k] /= lu_[k * n_ + k];
-                    for (std::size_t j = k + 1; j < n_; ++j) {
-                        lu_[row * n_ + j] -= lu_[row * n_ + k] * lu_[k * n_ + j];
-                    }
-                }
-            }
-            for (T value : lu_) {
-                if (!std::isfinite(value)) {
-                    throw std::invalid_argument("Nonfinite coarse LU factors");
-                }
-            }
+            algorithms::solver::factorCoarseLu<T, I>(n_, offsets, columns, values, lu_, pivots_);
         }
         /*!
-         * @brief 用缓存因子求解。
+         * @brief 用主机端粗矩阵因子求解一个右端。
+         *
+         * @details
+         * 确认向量的长度和设备，随后将 RHS 下载到复用缓存。Core 使用已构建的 LU
+         * 和主元表，依次进行行交换、前代和回代；完成后将解重新上传到目标。
+         *
+         * 因子只读，新的右端无需重复分解。输入输出可别名，因为在写回前已取得完整输入副本；调用者须避免在同一个对象上并发求解。
          * @param[in] rhs 右端项。
          * @param[out] x 输出。
          * @pre 长度等于粗层维度且设备一致。
-         * @note 无返回值。
-         * @code
+         * @note 本函数无返回值。
+         *
+         * @code{.cpp}
          * coarse.apply(b, x);
          * @endcode
          */
@@ -108,20 +91,7 @@ namespace emberfield::linalg {
             }
             detail::commonDevice({rhs.deviceId(), x.deviceId()});
             rhs.copyToHost(rhs_);
-            for (std::size_t k = 0; k < n_; ++k) {
-                std::swap(rhs_[k], rhs_[pivots_[k]]);
-            }
-            for (std::size_t row = 0; row < n_; ++row) {
-                for (std::size_t j = 0; j < row; ++j) {
-                    rhs_[row] -= lu_[row * n_ + j] * rhs_[j];
-                }
-            }
-            for (std::size_t row = n_; row-- > 0;) {
-                for (std::size_t j = row + 1; j < n_; ++j) {
-                    rhs_[row] -= lu_[row * n_ + j] * rhs_[j];
-                }
-                rhs_[row] /= lu_[row * n_ + row];
-            }
+            algorithms::solver::solveCoarseLu<T>(n_, lu_, pivots_, rhs_);
             x.copyFromHost(rhs_);
         }
 

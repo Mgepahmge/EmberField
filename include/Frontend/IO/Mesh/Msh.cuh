@@ -1,9 +1,10 @@
 /**
  * @file include/Frontend/IO/Mesh/Msh.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 定义与网格本体分离的MSH格式适配、限额和文件文档容器。
+ * @brief 在中立网格和 Gmsh MSH 格式之间转换。
  *
- * @details 在文件协议和内存数据表示之间转换。
+ * @details
+ * 支持按格式分别处理文本与二进制数值，保留可表示的节点、元素块、分类和物理组信息。读取过程受文件与计数限额约束。
  */
 #pragma once
 #include <Core/DataStructure/Mesh/Mesh.cuh>
@@ -71,6 +72,14 @@ namespace emberfield::io {
     };
     /*!
      * @brief 解析MSH4.1 ASCII/二进制或MSH2.2 ASCII/二进制。
+     *
+     * @details
+     * 读取格式声明后根据版本、编码及二进制字节序选择解析路径。将输入节点和元素转换为内存拓扑，同时保留文件级分类、物理组及可表示的
+     * MSH 标签。
+     *
+     * 读取过程中按各类限制校验输入及计数。调用者可以把 MshDocument
+     * 的网格传给后续绑定，也可以连同保留的文件信息再次序列化。
+     *
      * @param[in] input 借用输入流。
      * @param[in] limits 资源限额。
      * @pre 输入满足支持的格式；二进制流不得经过文本换行转换。
@@ -82,6 +91,13 @@ namespace emberfield::io {
     MshDocument readMsh(std::istream& input, MshLimits limits = {});
     /*!
      * @brief 将文档写为所选MSH版本，写入前验证可表示性，不静默降级。
+     *
+     * @details
+     * 按请求的编码及版本输出已有网格和文件级信息。写出前核对该格式能表达的节点、元素、分类及物理标签约束，避免把不相容的文档写成可误读的
+     * MSH。
+     *
+     * 流版本借用调用方的输出流。若需要按路径生成文件，saveMsh 提供文件边界和暂存过程。
+     *
      * @param[out] output 借用输出流。
      * @param[in] document 网格及文件元数据。
      * @param[out] encoding 输出编码。
@@ -96,6 +112,12 @@ namespace emberfield::io {
                   MshVersion version = MshVersion::V41);
     /*!
      * @brief 从二进制方式打开的文件加载网格。
+     *
+     * @details 按二进制模式打开路径，以便将输入原样交给格式探测。无论文件实际采用文本还是二进制编码，均使用 readMsh
+     * 的对应解析路径和输入限额。
+     *
+     * 返回完整 MSH 文档。几何与求解环境由后续 Backend 绑定和准备建立。
+     *
      * @param[in] path 文件路径。
      * @param[in] limits 限额。
      * @pre 可读取。
@@ -107,6 +129,11 @@ namespace emberfield::io {
     MshDocument loadMsh(const std::filesystem::path& path, MshLimits limits = {});
     /*!
      * @brief 保存文件，格式验证完成后才打开目标文件。
+     *
+     * @details 先将目标版本和编码序列化到内存流，通过后再写入文件。格式不相容时，可在打开输出文件之前由序列化入口报告。
+     *
+     * 适用于从已读取的文档生成副本，或输出调用方构造的同格式文档。结果文件可能使用文本或二进制编码，由 encoding 决定。
+     *
      * @param[out] path 输出路径。
      * @param[in] document 文档。
      * @param[in] encoding 编码。

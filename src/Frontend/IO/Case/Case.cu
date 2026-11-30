@@ -306,9 +306,7 @@ namespace emberfield::io {
              * ctx.parse_string(input);
              * @endcode
              */
-            template <class Iter>
-                requires std::input_iterator<Iter>
-            bool parse_string(picojson::input<Iter>& input) {
+            bool parse_string(picojson::input<std::string::const_iterator>& input) {
                 const bool ok = picojson::default_parse_context::parse_string(input);
                 if (ok && out_->get<std::string>().size() > state_.limits_.maxStringBytes_) {
                     throw InputFailure{"RESOURCE_LIMIT", path_, "字符串超过限额", {}};
@@ -326,9 +324,7 @@ namespace emberfield::io {
              * ctx.parse_array_item(input,0);
              * @endcode
              */
-            template <class Iter>
-                requires std::input_iterator<Iter>
-            bool parse_array_item(picojson::input<Iter>& input, std::size_t index) {
+            bool parse_array_item(picojson::input<std::string::const_iterator>& input, std::size_t index) {
                 auto& values = out_->get<picojson::array>();
                 values.emplace_back();
                 const auto child = path_ + "/" + std::to_string(index);
@@ -347,9 +343,7 @@ namespace emberfield::io {
              * ctx.parse_object_item(input,"name");
              * @endcode
              */
-            template <class Iter>
-                requires std::input_iterator<Iter>
-            bool parse_object_item(picojson::input<Iter>& input, const std::string& key) {
+            bool parse_object_item(picojson::input<std::string::const_iterator>& input, const std::string& key) {
                 if (key.size() > state_.limits_.maxStringBytes_) {
                     throw InputFailure{"RESOURCE_LIMIT", path_, "键名超过限额", {}};
                 }
@@ -375,9 +369,7 @@ namespace emberfield::io {
              * auto offset=valueOffset(input);
              * @endcode
              */
-            template <class Iter>
-                requires std::input_iterator<Iter>
-            std::size_t valueOffset(picojson::input<Iter>& input) {
+            std::size_t valueOffset(picojson::input<std::string::const_iterator>& input) {
                 input.skip_ws();
                 const auto ch = input.getc();
                 const auto offset = static_cast<std::size_t>(input.cur() - state_.text_.begin()) - (ch != -1 ? 1 : 0);
@@ -459,13 +451,26 @@ namespace emberfield::io {
                     object(value, "/output",
                            {"maxPoints", "maxCells", "maxHostBytes", "maxDeviceBytes", "maxFrames", "maxMonitors",
                             "maxOutputBytes"});
-                    optionalBudget(value, "maxPoints", result.output_.maxPoints_);
-                    optionalBudget(value, "maxCells", result.output_.maxCells_);
-                    optionalBudget(value, "maxHostBytes", result.output_.maxHostBytes_);
-                    optionalBudget(value, "maxDeviceBytes", result.output_.maxDeviceBytes_);
-                    optionalBudget(value, "maxFrames", result.output_.maxFrames_);
-                    optionalBudget(value, "maxMonitors", result.output_.maxMonitors_);
-                    optionalBudget(value, "maxOutputBytes", result.output_.maxOutputBytes_);
+                    result.output_.maxPoints_ =
+                        optionalBudget(value, "maxPoints",
+                                       std::numeric_limits<decltype(result.output_.maxPoints_)::value_type>::max());
+                    result.output_.maxCells_ = optionalBudget(
+                        value, "maxCells", std::numeric_limits<decltype(result.output_.maxCells_)::value_type>::max());
+                    result.output_.maxHostBytes_ =
+                        optionalBudget(value, "maxHostBytes",
+                                       std::numeric_limits<decltype(result.output_.maxHostBytes_)::value_type>::max());
+                    result.output_.maxDeviceBytes_ = optionalBudget(
+                        value, "maxDeviceBytes",
+                        std::numeric_limits<decltype(result.output_.maxDeviceBytes_)::value_type>::max());
+                    result.output_.maxFrames_ =
+                        optionalBudget(value, "maxFrames",
+                                       std::numeric_limits<decltype(result.output_.maxFrames_)::value_type>::max());
+                    result.output_.maxMonitors_ =
+                        optionalBudget(value, "maxMonitors",
+                                       std::numeric_limits<decltype(result.output_.maxMonitors_)::value_type>::max());
+                    result.output_.maxOutputBytes_ = optionalBudget(
+                        value, "maxOutputBytes",
+                        std::numeric_limits<decltype(result.output_.maxOutputBytes_)::value_type>::max());
                 }
                 return result;
             }
@@ -515,15 +520,17 @@ namespace emberfield::io {
              * optionalBudget(value,"maxFrames",result.maxFrames_);
              * @endcode
              */
-            template <std::unsigned_integral T>
-            void optionalBudget(const Json& value, const std::string& key, std::optional<T>& target) {
-                if (has(value, key)) {
-                    const auto number = integer(value.get(key), "/output/" + key);
-                    if (number <= 0 || static_cast<std::uint64_t>(number) > std::numeric_limits<T>::max()) {
-                        fail("INVALID_VALUE", "/output/" + key, "必须为可表示的正整数");
-                    }
-                    target = static_cast<T>(number);
+            std::optional<std::uint64_t> optionalBudget(const Json& value, const std::string& key,
+                                                        std::uint64_t maximum) {
+                if (!has(value, key)) {
+                    return std::nullopt;
                 }
+                const auto path = "/output/" + key;
+                const auto number = integer(value.get(key), path);
+                if (number <= 0 || static_cast<std::uint64_t>(number) > maximum) {
+                    fail("INVALID_VALUE", path, "必须为可表示的正整数");
+                }
+                return static_cast<std::uint64_t>(number);
             }
             /*!
              * @brief 检查对象类型与未知键。

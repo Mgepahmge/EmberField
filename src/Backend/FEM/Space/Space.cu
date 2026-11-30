@@ -109,7 +109,7 @@ namespace emberfield::fem {
         candidate.mesh_ = mesh;
         candidate.cellOffsets_.push_back(0);
         std::set<mesh::CellRef> seenCells;
-        std::set<std::pair<mesh::CellFamily, std::vector<mesh::Index>>> seenConnectivity;
+        algorithms::fem::CellConnectivities seenConnectivity;
         std::vector<mesh::Index> vertices;
         const auto& data = mesh->data();
         if (!data.periodic_.empty() || data.partitionCount_ || !data.partitionedEntities_.empty() ||
@@ -152,17 +152,13 @@ namespace emberfield::fem {
                 continue;
             }
             const auto nodes = mesh->connectivity(cell.block_, cell.element_);
-            std::vector<mesh::Index> sorted(nodes.begin(), nodes.end());
-            std::sort(sorted.begin(), sorted.end());
-            const auto repeated = std::adjacent_find(sorted.begin(), sorted.end());
-            if (repeated != sorted.end()) {
-                const auto local =
-                    static_cast<std::size_t>(std::find(nodes.begin(), nodes.end(), *repeated) - nodes.begin());
+            const auto connectivity = algorithms::fem::recordConnectivity(key.family_, nodes, seenConnectivity);
+            if (connectivity.repeatedNode_) {
                 addIssue(result, limits.maxDiagnostics_, SpaceIssueCode::RepeatedNode, "单元内节点身份重复", cell,
-                         local);
+                         connectivity.repeatedNode_);
                 continue;
             }
-            if (!seenConnectivity.emplace(key.family_, std::move(sorted)).second) {
+            if (connectivity.duplicateCell_) {
                 addIssue(result, limits.maxDiagnostics_, SpaceIssueCode::DuplicateConnectivity,
                          "不同活动单元具有相同完整连接节点集合", cell);
                 continue;
@@ -199,11 +195,7 @@ namespace emberfield::fem {
         algorithms::fem::numberVertices(vertices, unique, candidate.cellDofs_);
         candidate.cells_.assign(active.begin(), active.end());
         candidate.elementKeys_.assign(elements.begin(), elements.end());
-        candidate.cellLookup_.reserve(active.size());
-        for (std::size_t e = 0; e < active.size(); ++e) {
-            candidate.cellLookup_.emplace_back(active[e], e);
-        }
-        std::sort(candidate.cellLookup_.begin(), candidate.cellLookup_.end());
+        algorithms::fem::buildCellLookup(active, candidate.cellLookup_);
         result.space_ = std::shared_ptr<const FiniteElementSpace>(new FiniteElementSpace(std::move(candidate)));
         return result;
     }

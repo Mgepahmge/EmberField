@@ -1,11 +1,11 @@
 /**
  * @file src/Frontend/IO/Case/Utf8Path.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief IO内部UTF-8文本与原生文件系统路径边界。
+ * @brief 在 UTF-8 表示与本机文件路径之间转换。
  *
- * @details 在文件协议和内存数据表示之间转换。
+ * @details 将前端文档中的路径编码转换为 std::filesystem 使用的系统路径，保证 Windows 上的中文或其他非 ASCII
+ * 路径可以保留。
  */
-
 /**
  * @namespace emberfield::io::detail
  * @brief IO模块内部的文本编码辅助函数。

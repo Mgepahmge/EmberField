@@ -1,9 +1,10 @@
 /**
  * @file include/Core/DataStructure/Case/ScalarField.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 文件与设备无关的常量及分段时间标量场。
+ * @brief 表示常量和分段线性的时变标量场。
  *
- * @details 提供可跨计算层使用的数据表示及资源约定。
+ * @details
+ * 类型保存常量值或按时间排列的采样点。求值和比较入口规定插值区间、边界语义及比较窗口，供载荷和规定温度准备复用。
  */
 #pragma once
 #include <array>
