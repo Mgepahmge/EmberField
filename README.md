@@ -21,7 +21,7 @@ EmberField/
 ├── example/          # 示例程序与算例
 ├── third-party/      # 第三方依赖及许可证
 ├── scripts/          # 项目脚本
-├── docs/             # 设计文档、用户手册及 Doxygen 配置
+├── docs/             # 用户手册、文件格式说明及 Doxygen 配置
 ├── cmake/            # CMake 包配置模板
 ├── CMakeLists.txt
 ├── README.md
@@ -69,7 +69,7 @@ cmake -S . -B build \
   -DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=/path/to/googletest
 ```
 
-`emberfield <算例.json> [--output-root 路径] [--output 目录名]` 加载算例、求解并生成结果文件夹。`output-root` 默认是可执行文件所在目录，`output` 默认是算例配置文件名去掉扩展名；两者组合为最终输出目录，覆盖配置中的 `output.directory`。完整配置、资源策略及公共 API 见[用户手册](docs/user-guide.md)。
+`emberfield <算例.json> [--output-root 路径] [--output 目录名]` 加载算例、求解并生成结果文件夹。`output-root` 默认是可执行文件所在目录，`output` 默认是算例配置文件名去掉扩展名；两者组合为最终输出目录，覆盖配置中的 `output.directory`。完整配置、资源策略及公共 API 见[用户手册](docs/user_guide.md)。
 
 ## 安装
 
@@ -88,7 +88,7 @@ target_link_libraries(your_target PRIVATE EmberField::emberfield)
 
 ## 文档
 
-在线阅读：[EmberField 文档](https://mgepahmge.github.io/EmberField-Doc/)。源码中的文档入口见 [文档目录](docs/index.md)。
+在线阅读：[EmberField 文档](https://mgepahmge.github.io/EmberField-Doc/)。源码中的文档入口见 [用户手册](docs/user_guide.md)。
 
 安装 Doxygen 后，在项目根目录执行：
 

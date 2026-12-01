@@ -1,0 +1,143 @@
+# EmberField 用户手册
+
+## Backend API
+
+在 CUDA/C++20 项目中使用已安装的 EmberField。将安装前缀加入 `CMAKE_PREFIX_PATH`，并为消费程序设置与设备匹配的 `CMAKE_CUDA_ARCHITECTURES`。
+
+~~~cmake
+cmake_minimum_required(VERSION 3.24)
+project(HeatClient LANGUAGES CXX CUDA)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CUDA_STANDARD 20)
+find_package(EmberField 0.1 CONFIG REQUIRED)
+add_executable(heat-client main.cu)
+target_link_libraries(heat-client PRIVATE EmberField::emberfield)
+~~~
+
+Backend 接收内存中的网格、算例或矩阵。示例程序如需读取 JSON、MSH，或直接执行文件到结果目录的完整流程，可链接 `EmberField::frontend` 使用对应文件入口。
+
+| 用途 | 主要 API | 公开头文件 |
+| --- | --- | --- |
+| 准备完整算例 | `problem::prepareCase(definition, mesh, limits)` 返回准备对象和按阶段排列的诊断。 | `Backend/Case/Session.cuh` |
+| 分阶段检查输入 | `problem::bindCase` 将物理组绑定到网格。随后可调用 `problem::buildTemperatureSpace` 检查自由度，再调用 `problem::prepareThermalCase` 取得准备对象。 | `Backend/Case/Binding.cuh`、`TemperatureSpace.cuh`、`Preparation.cuh` |
+| 在内存中运行热算例 | `problem::CaseSession` 按步求解并返回温度场、监测值和热量诊断。稳态处理一个候选，瞬态逐步提交。 | `Backend/Case/Session.cuh` |
+| 单独取得热模型或线性系统 | `problem::buildThermalAssemblyPlan`、`problem::assembleThermalModel`。对于固定系数模型，可使用 `problem::buildThermalSteadySystem` 或 `problem::buildThermalStepSystem`。 | `Backend/Case/Assembly.cuh`、`System.cuh` |
+| 检查网格外侧 | `mesh::buildFacetTopology` 提供单元侧与相邻单元的关系。 | `Backend/Mesh/FacetTopology.cuh` |
+| 求解已有矩阵 | `Cg<T, I>` 或 `BiCgStab<T, I>`。先用 `setup(matrix)` 配置，再用 `apply(rhs, x)` 求解。检查返回状态后读取 `x`。 | `Backend/Solver/Iterative/Cg.cuh`、`BiCgStab.cuh` |
+| 查询版本 | `version()` 返回库版本。 | `Backend/version.cuh` |
+
+表中名称位于 `emberfield` 命名空间内。算例准备成功时 `prepared_` 非空。预期输入问题可从 `diagnostics_` 定位，各条诊断提供代码、字段路径与消息。资源或运行异常由调用方捕获。使用设备接口前应选择有效 CUDA 设备，同一会话的方法按顺序串行调用。
+
+### 在内存中求解并取得结果
+
+下面的函数可放入消费程序。调用方提供算例定义和与其匹配的共享只读网格，回调接收当前步号及结果。稳态步号为 0。回调结束后才提交候选，回调异常会传给调用方，当前候选仍待提交。
+
+~~~cpp
+#include <Backend/Case/Session.cuh>
+#include <cmath>
+#include <cstddef>
+#include <functional>
+#include <iostream>
+#include <memory>
+
+int solveCaseInMemory(
+    const emberfield::problem::CaseDefinition& definition,
+    const std::shared_ptr<const emberfield::mesh::Mesh>& mesh,
+    const std::function<void(std::size_t, const emberfield::problem::ThermalFields&)>& consume) {
+    namespace problem = emberfield::problem;
+    const auto preparation = problem::prepareCase(definition, mesh);
+    for (const auto& stage : preparation.diagnostics_) {
+        for (const auto& entry : stage.diagnostics_.entries()) {
+            std::cerr << entry.code_ << " " << entry.path_ << " " << entry.message_ << '\n';
+        }
+    }
+    if (!preparation.prepared_) {
+        return 2;
+    }
+
+    problem::CaseSession session(preparation.prepared_);
+    session.assemble();
+    while (session.beginStep()) {
+        session.buildSystem();
+        session.setupSolve();
+        const auto report = session.solve();
+        if (report.status_ != emberfield::SolveStatus::Converged) {
+            return 3;
+        }
+
+        const auto [residual, tolerance] = session.check();
+        if (!std::isfinite(residual) || !std::isfinite(tolerance) || residual > tolerance) {
+            return 3;
+        }
+
+        const auto fields = session.fields(true);
+        const auto& step = session.step();
+        consume(step ? step->index_ : 0, fields);
+        session.commitStep();
+    }
+    return 0;
+}
+~~~
+
+`fields(true)` 包含场快照 `snapshot_`。通过 `monitors_` 读取监测值，通过 `energy_` 读取热量诊断。只需监测或热量诊断时传入 `false`。若要取得瞬态初态，在 `assemble()` 成功后、首次 `beginStep()` 前调用 `fields(true, true)`。消费者可在回调内保存所需数据，再进入下一步。
+
+## CLI
+
+~~~text
+emberfield <case.json> [--output-root PATH] [--output NAME] [--resource-limits PATH] [--ui auto|tui|plain] [--no-wait]
+emberfield --help
+emberfield --version
+~~~
+
+| 参数 | 用法 |
+| --- | --- |
+| `case.json` | 必填的 UTF-8 算例 JSON 路径。算例内的相对网格路径以 JSON 所在目录为基准。 |
+| `--output-root PATH` | 输出根目录，默认实际可执行文件所在目录。相对路径以启动工作目录为基准。 |
+| `--output NAME` | 根目录下的单级结果目录名。默认取算例文件名去掉最后的扩展名，如 `plate.v2.json` 对应 `plate.v2`。使用普通目录名，避开路径分隔符、控制字符和系统保留名称。 |
+| `--resource-limits PATH` | 指定资源配置文件。相对路径以启动工作目录为基准。省略此选项时使用默认预算和算例中的输出预算。 |
+| `--ui auto\|tui\|plain` | 默认 `auto`，按终端能力选择界面。`tui` 要求交互终端。`plain` 使用普通终端输出。 |
+| `--no-wait` | TUI 结束后立即退出。普通终端输出本身无需等待。 |
+| `-h`、`--help`、`--version` | 显示帮助或版本，无需初始化 CUDA。 |
+
+CLI 将根目录与目录名组合成实际输出路径，优先于算例中的 `output.directory`。命令行运行多个结果时可分别指定目录名。覆盖已有结果由算例中的 `output.overwrite` 控制。若提示输出路径包含符号链接或重解析点，改用实目录作为输出根目录。在 Windows 上从目录联接进入仓库时，也可切换到真实工作目录再运行。
+
+以下命令从仓库根目录执行，假定 `emberfield` 可以直接调用。Windows PowerShell 中若从构建目录调用，可将命令名换成实际的 `emberfield.exe` 路径。
+
+~~~bash
+emberfield example/cases/steady.json --output-root ./results --output plate-steady --ui plain
+emberfield example/cases/transient.json --output-root ./results --output plate-transient --resource-limits limits.json
+~~~
+
+| 退出码 | 含义 |
+| --- | --- |
+| 0 | 运行完成，或成功显示帮助和版本。 |
+| 1 | 资源配置、运行、后处理或输出错误。 |
+| 2 | 算例读取、绑定、离散准备或时间调度预检失败。 |
+| 3 | 求解失败或候选解未通过残差验收。 |
+| 130 | 在安全边界响应中断。 |
+
+命令行参数语法错误使用 CLI 参数解析器的退出码。批处理可使用 `--ui plain`，并从结果文件读取结构化状态。
+
+## TUI
+
+TUI 在启用了 `EMBERFIELD_BUILD_TUI` 的 Linux 构建中可用。自动模式要求输入输出均为交互终端、`TERM` 有效且非 `dumb`，窗口至少 40 列、18 行。Windows 原生构建使用普通 CLI。显式请求 `--ui tui` 时，如果终端或构建不支持，程序会在计算前报错。
+
+~~~bash
+emberfield example/cases/transient.json --ui tui --output-root ./results --output plate-tui
+~~~
+
+| 界面内容 | 阅读方式 |
+| --- | --- |
+| 标题与状态 | 从 85 列、24 行起显示完整字符画和双面板，右侧 CASE 面板的 Status 行显示当前阶段。较小窗口显示紧凑布局。 |
+| 阶段进度 | 数值组装可能显示当前阶段已处理的单元或边界数。没有可计量进度的阶段显示旋转指示器。 |
+| 求解进度 | 按残差接近收敛阈值的程度显示，数值波动时进度可能回退。显示 100% 后仍应等待验收和输出状态。 |
+| 总时间步 | 按已发布并接受的实际时间步计数，包含时间表插入的步，初态单独显示。 |
+| 详细信息 | 从 32 行起显示更多进度，从 36 行起显示最近消息。显存读数反映设备整体使用情况。 |
+
+运行中使用 `Q`、`Esc` 或 `Ctrl+C` 请求取消。界面会在安全边界结束计算并返回退出码 130。结束后可用 `Enter`、`Q` 或 `Esc` 离开。窗口缩至最低尺寸以下时，运行转为普通终端输出并继续。
+
+## 文件说明
+
+- 算例结构、物理字段和完整示例见 [算例配置](case.md)。
+- 分阶段预算、默认值和覆盖顺序见 [资源限制配置](limits.md)。
+- 结果文件、字段、单位及读取规则见 [结果文件](result.md)。

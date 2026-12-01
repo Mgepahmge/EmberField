@@ -21,7 +21,7 @@ EmberField/
 ├── example/          # Example programs and cases
 ├── third-party/      # Vendored dependencies and licenses
 ├── scripts/          # Project scripts
-├── docs/             # Design documents, user guide, and Doxygen configuration
+├── docs/             # User guide, file format references, and Doxygen configuration
 ├── cmake/            # CMake package configuration template
 ├── CMakeLists.txt
 ├── README.md
@@ -69,7 +69,7 @@ cmake -S . -B build \
   -DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=/path/to/googletest
 ~~~
 
-The command `emberfield <case.json> [--output-root path] [--output folder]` loads and solves a case, then creates a result directory. By default, `output-root` is the executable's directory and `output` is the case file's stem. Together, these options override `output.directory` in the case configuration. See the [Chinese User Guide](docs/user-guide.md) for the complete input and output contract.
+The command `emberfield <case.json> [--output-root path] [--output folder]` loads and solves a case, then creates a result directory. By default, `output-root` is the executable's directory and `output` is the case file's stem. Together, these options override `output.directory` in the case configuration. See the [Chinese User Guide](docs/user_guide.md) for the complete input and output contract.
 
 ## Install
 
@@ -88,7 +88,7 @@ Pass -DCMAKE_PREFIX_PATH=/path/to/EmberField/install when configuring a consumer
 
 ## Documentation
 
-Read the [published EmberField documentation](https://mgepahmge.github.io/EmberField-Doc/) or start from the [documentation index](docs/index.md) in this repository.
+Read the [published EmberField documentation](https://mgepahmge.github.io/EmberField-Doc/) or start from the [Chinese User Guide](docs/user_guide.md) in this repository.
 
 After installing Doxygen, run from the project root:
 
