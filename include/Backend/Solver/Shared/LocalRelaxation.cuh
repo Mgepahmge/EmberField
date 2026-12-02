@@ -4,7 +4,8 @@
  * @brief 管理分块平滑和预条件校正共用的局部设备资源。
  */
 #pragma once
-#include <Backend/Solver/Preconditioner/LocalBlockExecution.cuh>
+#include <Backend/Solver/LinearAlgebra/CanonicalCsrSnapshot.cuh>
+#include <Backend/Solver/Shared/LocalBlockExecution.cuh>
 #include <cmath>
 
 namespace emberfield {
@@ -150,7 +151,7 @@ namespace emberfield {
              */
             struct State {
                 linalg::detail::CanonicalCsrSnapshot<T, I> matrix_; //!< 来源独立拥有，只读共享语义。
-                preconditioner::detail::LocalBlockExecution<T> execution_; //!< 局部CSR、因子和工作区。
+                LocalBlockExecution<T> execution_; //!< 局部CSR、因子和工作区。
                 /*!
                  * @brief 接管快照并建立执行资源。
                  * @param[in] matrix 快照。

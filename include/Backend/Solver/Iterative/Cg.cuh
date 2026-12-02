@@ -253,7 +253,4 @@ namespace emberfield {
         std::unique_ptr<State> state_; //!< 当前成功 setup 对应的状态。
     };
 
-    /** @brief 使用同一 CG 实现提供明确的 PCG 角色名称。 */
-    template <linalg::Scalar T, CsrIndex I = int>
-    using Pcg = Cg<T, I>;
 } // namespace emberfield

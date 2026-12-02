@@ -1,5 +1,5 @@
 /**
- * @file include/Backend/Solver/Preconditioner/DiagonalPreconditioner.cuh
+ * @file include/Backend/Solver/Preconditioner/Diagonal.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 提供基于正对角倒数的设备预条件子。
  *
@@ -9,9 +9,11 @@
  * 正对角为 CG 所需的正定预条件动作提供条件。原矩阵变化后应重建对角状态。
  */
 #pragma once
+#include <Backend/Solver/LinearAlgebra/CanonicalCsrSnapshot.cuh>
 #include <Backend/Solver/LinearAlgebra/IterationValidation.cuh>
-#include <Backend/Solver/Preconditioner/LocalBlockExecution.cuh>
 #include <Backend/Solver/Preconditioner/Preconditioner.cuh>
+#include <Core/Algorithms/Solver/LocalBlock.cuh>
+
 
 namespace emberfield {
     /**
@@ -93,9 +95,9 @@ namespace emberfield {
             auto frozen = linalg::detail::freezeCanonical(matrix);
             auto next = std::make_unique<State>(matrix.rowCount(), matrix.rowOffsets().deviceId());
             const auto& a = frozen.matrix();
-            preconditioner::detail::positiveDiagonal(a.rowCount(), a.rowOffsets().deviceData(),
-                                                     a.columnIndices().deviceData(), a.deviceValues(), sizeof(I) == 8,
-                                                     next->inverse_.deviceData(), next->status_.deviceData());
+            algorithms::local::positiveDiagonal(a.rowCount(), a.rowOffsets().deviceData(),
+                                                a.columnIndices().deviceData(), a.deviceValues(), sizeof(I) == 8,
+                                                next->inverse_.deviceData(), next->status_.deviceData());
             state_ = std::move(next);
         }
         /*!
@@ -126,8 +128,8 @@ namespace emberfield {
             iteration::validateVectors(s.inverse_.size(), s.device_, rhs, x);
             linalg::detail::OperationScope scope(s.device_);
             s.rhs_.copyDataFrom(rhs);
-            preconditioner::detail::applyDiagonal(s.inverse_.size(), s.inverse_.deviceData(), s.rhs_.deviceData(),
-                                                  s.result_.deviceData(), s.status_.deviceData());
+            algorithms::local::applyDiagonal(s.inverse_.size(), s.inverse_.deviceData(), s.rhs_.deviceData(),
+                                             s.result_.deviceData(), s.status_.deviceData());
             x.copyDataFrom(s.result_);
         }
 

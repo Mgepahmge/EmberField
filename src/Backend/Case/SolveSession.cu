@@ -10,7 +10,7 @@
 #include <Backend/Solver/Iterative/Cg.cuh>
 #include <Backend/Solver/LinearAlgebra/IterationContext.cuh>
 #include <Backend/Solver/Preconditioner/BlockRelaxation.cuh>
-#include <Backend/Solver/Preconditioner/DiagonalPreconditioner.cuh>
+#include <Backend/Solver/Preconditioner/Diagonal.cuh>
 #include <algorithm>
 #include <climits>
 namespace emberfield::problem {

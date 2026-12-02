@@ -2,8 +2,8 @@
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
 #include <Backend/Solver/Iterative/Cg.cuh>
 #include <Backend/Solver/Preconditioner/BlockRelaxation.cuh>
-#include <Backend/Solver/Preconditioner/DiagonalPreconditioner.cuh>
-#include <Backend/Solver/Smoother/BlockRelaxationSmoother.cuh>
+#include <Backend/Solver/Preconditioner/Diagonal.cuh>
+#include <Backend/Solver/Smoother/BlockRelaxation.cuh>
 #include <gtest/gtest.h>
 #include <limits>
 

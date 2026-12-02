@@ -1,6 +1,7 @@
 
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
 #include <Backend/Solver/Iterative/Cg.cuh>
+#include <Backend/Solver/Shared/IterationSubscription.cuh>
 #include <Frontend/Run.cuh>
 #include <array>
 #include <cmath>

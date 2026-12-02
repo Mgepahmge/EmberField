@@ -1,5 +1,5 @@
 /**
- * @file include/Backend/Solver/Preconditioner/LocalBlockExecution.cuh
+ * @file include/Backend/Solver/Shared/LocalBlockExecution.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 持有 GPU 局部块动作的矩阵数据和可写工作区。
  *
@@ -9,12 +9,11 @@
  * 设备状态与工作向量可以顺序复用。对角动作也复用 Core 的有限性和设备运算契约。
  */
 /**
- * @namespace emberfield::preconditioner
- * @brief 提供可替换的预条件组件和局部块动作。
+ * @namespace emberfield::iteration
+ * @brief 提供求解器组件共用的执行资源。
  */
 
 #pragma once
-#include <Backend/Solver/LinearAlgebra/CanonicalCsrSnapshot.cuh>
 #include <Backend/Solver/LinearAlgebra/IterationValidation.cuh>
 #include <Core/Algorithms/Solver/LocalBlock.cuh>
 #include <Core/DataStructure/Solver/BlockAction.cuh>
@@ -23,10 +22,10 @@
 /**
  * @brief 预条件模块共享的内部设备运算；所有实例仅允许串行调用。
  */
-namespace emberfield::preconditioner::detail {
+namespace emberfield::iteration {
 
     /**
-     * @class emberfield::preconditioner::detail::LocalBlockExecution
+     * @class emberfield::iteration::LocalBlockExecution
      * @brief 持有块内矩阵和固定局部动作的设备资源。
      *
      * @details
@@ -41,9 +40,8 @@ namespace emberfield::preconditioner::detail {
      * @par 使用示例
      *
      * @code{.cpp}
-     * LocalBlockExecution<double> action(n, nnz, offsets, columns, values, false, blocks, BlockAction::Ssor, 1.0, 1,
-     *                                    budget);
-     * action.apply(rhs, x);
+     * LocalBlockExecution<double> action(n, nnz, offsets, columns, values, false, blocks,
+     * preconditioner::detail::BlockAction::Ssor, 1.0, 1, budget); action.apply(rhs, x);
      * @endcode
      */
     template <linalg::Scalar T>
@@ -65,12 +63,13 @@ namespace emberfield::preconditioner::detail {
          * @pre 当前设备正确，输入规范且只读，块大小1..128。
          * @note 无返回值。
          * @code{.cpp}
-         * LocalBlockExecution<double> plan(n, nz, rp, ci, av, false, b, BlockAction::Ssor, 1., 1, limit);
+         * LocalBlockExecution<double> plan(n, nz, rp, ci, av, false, b, preconditioner::detail::BlockAction::Ssor, 1.,
+         * 1, limit);
          * @endcode
          */
         LocalBlockExecution(std::size_t rows, std::size_t nonzeros, const void* offsets, const void* columns,
-                            const T* values, bool wide, std::span<const std::size_t> blocks, BlockAction action,
-                            T omega, int sweeps, std::size_t budget) {
+                            const T* values, bool wide, std::span<const std::size_t> blocks,
+                            preconditioner::detail::BlockAction action, T omega, int sweeps, std::size_t budget) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::LocalBlockExecution::setup", NvtxColor::Magenta);
             auto& state = workspace_;
             state.rows_ = rows;
@@ -121,7 +120,5 @@ namespace emberfield::preconditioner::detail {
         algorithms::local::LocalBlockWorkspace<T> workspace_;
     };
 
-    using algorithms::local::applyDiagonal;
-    using algorithms::local::positiveDiagonal;
 
-} // namespace emberfield::preconditioner::detail
+} // namespace emberfield::iteration

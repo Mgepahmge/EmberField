@@ -2,7 +2,7 @@
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
 #include <Backend/Solver/Iterative/Cg.cuh>
 #include <Backend/Solver/Preconditioner/BlockRelaxation.cuh>
-#include <Backend/Solver/Preconditioner/DiagonalPreconditioner.cuh>
+#include <Backend/Solver/Preconditioner/Diagonal.cuh>
 #include <algorithm>
 #include <chrono>
 #include <cmath>

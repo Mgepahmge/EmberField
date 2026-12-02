@@ -1,5 +1,5 @@
 /**
- * @file include/Backend/Solver/Smoother/BlockRelaxationSmoother.cuh
+ * @file include/Backend/Solver/Smoother/BlockRelaxation.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 在多重网格层使用固定次数的分块残差校正。
  *

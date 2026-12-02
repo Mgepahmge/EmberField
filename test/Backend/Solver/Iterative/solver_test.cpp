@@ -3,10 +3,11 @@
 #include <Backend/Solver/Preconditioner/Amg.cuh>
 #include <Backend/Solver/Preconditioner/Identity.cuh>
 #include <Backend/Solver/Preconditioner/Jacobi.cuh>
-#include <Backend/Solver/Smoother/BlockRelaxationSmoother.cuh>
+#include <Backend/Solver/Smoother/BiCgStab.cuh>
+#include <Backend/Solver/Smoother/BlockRelaxation.cuh>
+#include <Backend/Solver/Smoother/Cg.cuh>
 #include <Backend/Solver/Smoother/Identity.cuh>
 #include <Backend/Solver/Smoother/Jacobi.cuh>
-#include <Backend/Solver/Smoother/Krylov.cuh>
 #include <gtest/gtest.h>
 #include <limits>
 
