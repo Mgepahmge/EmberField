@@ -23,22 +23,20 @@
 #include <vector>
 namespace emberfield {
     /**
-     * @struct emberfield::AmgOptions
+     * @struct emberfield::AmgPreOptions
      * @brief 配置 YHAMG-GPU 原生聚合层次和循环。
      * @code{.cpp}
-     * AmgOptions<double> o;
+     * AmgPreOptions<double> o;
      * o.cycle_ = AmgCycle::W;
      * @endcode
      */
     template <linalg::Scalar T>
-    struct AmgOptions {
+    struct AmgPreOptions {
         int maxLevels_{20}; //!< 最大层数，1..20。
         int coarseRows_{64}; //!< 目标粗阶数，1..64。
         int matchingRounds_{8}; //!< 每阶段同步匹配轮数，1..8。
-        int preSweeps_{1}, //!< 前平滑次数，允许为零。
-            postSweeps_{1}; //!< 后平滑次数，允许为零。
-        int coarseSweeps_{8}; //!< LU 不可用时的固定 Jacobi 次数。
-        T jacobiWeight_{T(0.75)}; //!< 默认 Jacobi 权重。
+        bool preSmooth_{true}; //!< 是否启用细层前平滑。
+        bool postSmooth_{true}; //!< 是否启用细层后平滑。
         T strengthThreshold_{T(0.25)}; //!< 相对行最大非对角阈值。
         bool absorbSingletons_{true}; //!< 两轮单点吸收。
         bool compactSortKeys_{false}; //!< 使用紧凑坐标键。
@@ -70,11 +68,11 @@ namespace emberfield {
      * @par 粗层和停止
      * 所有层验证有限数值、非零对角和有限倒数。目标阶数、最大层数、空强图或不能收缩
      * 均可终止。粗层 <=64 阶使用 GPU 部分主元 LU，阈值与参考一致；奇异 LU 或较大
-     * 终止层采用固定 coarseSweeps 次 Jacobi，保持参考的 fallback 行为。
+     * 终止层执行工厂提供的回退动作，默认使用八次 Jacobi。
      * @par 循环与初值
      * V 单次误差递归；W 对同一粗右端迭代两次且第二次保留第一次解；F 先限制原右端
      * 递归生成初值、延拓覆盖、再作 V 修正，与参考 F 语义一致。apply 从零开始，允许
-     * rhs/x 别名，保持输出策略和地址。固定层次与固定次数构成线性近似逆动作。
+     * rhs/x 别名，保持输出策略和地址。使用固定线性平滑和粗层回退时，固定层次上的循环构成线性近似逆动作。
      * @par 生命周期与执行
      * setup 完整构建临时状态，成功才替换，失败保留旧状态。apply 复用缓存，不可并发。
      * 原生 setup 使用 double/int；float/宽索引在 GPU 边界转换，结构受 int32 容量限制。
@@ -83,7 +81,7 @@ namespace emberfield {
      * @par 使用示例
      * @code{.cpp}
      * // matrix 使用与 rhs、correction 相同的设备。correction 已按行数分配。
-     * AmgOptions<double> options;
+     * AmgPreOptions<double> options;
      * options.cycle_ = AmgCycle::F;
      * Amg<double> preconditioner(options);
      *
@@ -97,30 +95,51 @@ namespace emberfield {
     class Amg final : public Preconditioner<T, I> {
     public:
         using SmootherFactory = std::function<std::unique_ptr<Smoother<T, I>>()>; //!< 独立组件工厂。
+        /**
+         * @struct SmootherFactories
+         * @brief 分别指定三个阶段的平滑器构造方式。
+         * @details 每次调用必须返回新的实例，允许各阶段使用不同组件或参数。
+         * 空工厂使用该阶段的默认 Jacobi。粗层工厂在直接求解不可用时才调用。
+         */
+        struct SmootherFactories {
+            SmootherFactory pre_; //!< 前平滑工厂。
+            SmootherFactory post_; //!< 后平滑工厂。
+            SmootherFactory coarse_; //!< 粗层回退工厂。
+        };
+
         /*!
-         * @brief 保存配置及可选工厂。
+         * @brief 保存 AMG 阶段配置与独立的组件工厂。
          * @param[in] options 配置。
-         * @param[in] factory 分别为前后平滑创建组件。
-         * @pre 配置合法；注入平滑器提供固定线性动作。
+         * @param[in] factories 为各阶段独立创建平滑器。
+         * @pre 配置合法。外层算法若要求固定线性或对称正定，调用方须据此选择平滑与粗层回退。
          * @note 无返回值。
-         * @details 默认使用独立 Jacobi，扫描数取 pre/postSweeps；注入工厂时扫描数由
-         * 返回组件定义。对应 sweeps 为零仍跳过阶段。粗层 fallback 不使用工厂。
+         * @details 前后平滑分别在阶段开启时创建。粗层直接求解不可用时创建粗层回退。
+         * 默认 Jacobi 在前后阶段各扫一次，粗层扫八次。权重和扫描数属于平滑器配置。
          * @code{.cpp}
          * Amg<double> amg(options);
          * @endcode
          */
-        explicit Amg(AmgOptions<T> options = {}, SmootherFactory factory = {}) :
-            options_(options), factory_(std::move(factory)) {
+        explicit Amg(AmgPreOptions<T> options = {}, SmootherFactories factories = {}) :
+            options_(options), customCoarse_(static_cast<bool>(factories.coarse_)), factories_(std::move(factories)) {
             if (options.maxLevels_ < 1 || options.maxLevels_ > 20 || options.coarseRows_ < 1 ||
                 options.coarseRows_ > 64 || options.matchingRounds_ < 1 || options.matchingRounds_ > 8 ||
-                options.preSweeps_ < 0 || options.postSweeps_ < 0 || options.coarseSweeps_ < 1 ||
                 !std::isfinite(options.strengthThreshold_) || options.strengthThreshold_ < 0 ||
-                options.strengthThreshold_ > 1 || !std::isfinite(options.jacobiWeight_) || options.jacobiWeight_ <= 0 ||
-                options.jacobiWeight_ >= 2 ||
+                options.strengthThreshold_ > 1 ||
                 (options.cycle_ != AmgCycle::V && options.cycle_ != AmgCycle::W && options.cycle_ != AmgCycle::F)) {
                 throw std::invalid_argument("Invalid AMG options");
             }
+            if (!factories_.pre_) {
+                factories_.pre_ = [] { return std::make_unique<Jacobi<T, I>>(JacobiSmrOptions<T>{1, T(0.75)}); };
+            }
+            if (!factories_.post_) {
+                factories_.post_ = [] { return std::make_unique<Jacobi<T, I>>(JacobiSmrOptions<T>{1, T(0.75)}); };
+            }
+            if (!factories_.coarse_) {
+                factories_.coarse_ = [] { return std::make_unique<Jacobi<T, I>>(JacobiSmrOptions<T>{8, T(0.75)}); };
+            }
         }
+        /** @brief 将同一工厂用于前后平滑，沿用默认粗层回退。 */
+        Amg(AmgPreOptions<T> options, SmootherFactory factory) : Amg(options, {factory, std::move(factory), {}}) {}
         /*!
          * @brief 释放层次及 GPU 缓存，无参数、无返回值。
          * @pre 无并发访问。
@@ -161,9 +180,9 @@ namespace emberfield {
          * 粗化输入。每层重用聚合工作区，核对当前层对角和强度数据，在必要时准备独立前后平滑器；
          * 达到粗阶数、层数预算或无有效收缩时停止。
          *
-         * 可直接 LU 时在设备建立粗因子，其余情形使用固定
-         * Jacobi。整个候选包含层次、统计和循环时需要的缓存，全部成功后才替换原状态。因此 setup
-         * 抛出异常后仍可按旧矩阵契约使用之前成功的状态。
+         * 可直接 LU
+         * 时在设备建立粗因子，其余情形准备配置指定的粗层回退。整个候选包含层次、统计和循环时需要的缓存，全部成功后才替换原状态。因此
+         * setup 抛出异常后仍可按旧矩阵契约使用之前成功的状态。
          * @param[in] matrix 输入方阵。
          * @pre 非空有限，各层对角有效，原生图容量可表示。
          * @note 本函数无返回值。
@@ -203,11 +222,11 @@ namespace emberfield {
                 next->statistics_.back().aggregateSizes_ = step.transfer_.histogram_;
                 level->transfer_ =
                     std::make_unique<algorithms::multigrid::AggregateTransfer>(std::move(step.transfer_));
-                if (options_.preSweeps_) {
-                    level->pre_ = makeSmoother(typed, options_.preSweeps_);
+                if (options_.preSmooth_) {
+                    level->pre_ = makeSmoother(typed, factories_.pre_);
                 }
-                if (options_.postSweeps_) {
-                    level->post_ = makeSmoother(typed, options_.postSweeps_);
+                if (options_.postSmooth_) {
+                    level->post_ = makeSmoother(typed, factories_.post_);
                 }
                 next->levels_.push_back(std::move(level));
                 native = std::move(step.coarse_);
@@ -220,8 +239,10 @@ namespace emberfield {
             }
             else {
                 next->coarseSolver_ = next->factor_.singular_ ? "Jacobi (singular LU)" : "Jacobi (coarsening stopped)";
-                next->fallback_ = std::make_unique<Jacobi<T, I>>(options_.coarseSweeps_, options_.jacobiWeight_);
-                next->fallback_->setup(next->levels_.back()->context_.matrix());
+                if (customCoarse_) {
+                    next->coarseSolver_ = "configured smoother";
+                }
+                next->fallback_ = makeSmoother(next->levels_.back()->context_.matrix(), factories_.coarse_);
             }
             next->visits_.resize(next->levels_.size());
             state_ = std::move(next);
@@ -338,7 +359,7 @@ namespace emberfield {
          *
          * @details
          * 候选在 setup 中积累从细到粗的层对象、层统计、终止原因和粗求解资源。粗层可拥有已分解的 LU，或在需要时使用固定
-         * Jacobi 备选平滑器。
+         * 粗层备选平滑器。
          *
          * 只有候选全部成功才替换对象内的活跃状态，保证失败后的旧层仍能按原矩阵处理。apply
          * 复用各层工作数组并重新填写访问次数。
@@ -348,7 +369,7 @@ namespace emberfield {
             std::vector<AmgLevelStatistics> statistics_; //!< 层规模与聚合统计。
             std::vector<std::size_t> visits_; //!< 最近循环访问数。
             algorithms::multigrid::CoarseFactor factor_; //!< GPU 粗层因子。
-            std::unique_ptr<Smoother<T, I>> fallback_; //!< 粗层固定 Jacobi。
+            std::unique_ptr<Smoother<T, I>> fallback_; //!< 粗层回退动作。
             std::string stopReason_, //!< 停止构造层次的原因。
                 coarseSolver_; //!< 最粗层所用求解路径。
         };
@@ -407,7 +428,7 @@ namespace emberfield {
                 l.context_.clear(l.x_);
             }
             /*!
-             * @brief 调用独立粗层 LU 或保留初值的固定 Jacobi。
+             * @brief 调用独立粗层 LU 或从当前值执行配置的回退平滑。
              * @param[in] d 最粗层。
              * @pre 状态完整。
              * @note 无返回值。
@@ -510,16 +531,16 @@ namespace emberfield {
         /*!
          * @brief 创建并建立平滑器。
          * @param[in] a 矩阵。
-         * @param[in] sweeps 默认次数。
+         * @param[in] factory 对应阶段的自定义工厂。
          * @pre 当前设备正确。
          * @return 独立组件。
          * @code{.cpp}
-         * auto s = makeSmoother(a, 1);
+         * auto s = makeSmoother(a, factories_.pre_);
          * @endcode
          */
-        std::unique_ptr<Smoother<T, I>> makeSmoother(const CsrMatrix<T, I>& a, int sweeps) {
+        std::unique_ptr<Smoother<T, I>> makeSmoother(const CsrMatrix<T, I>& a, const SmootherFactory& factory) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Amg<T, I>::makeSmoother", emberfield::NvtxColor::Magenta);
-            auto smoother = factory_ ? factory_() : std::make_unique<Jacobi<T, I>>(sweeps, options_.jacobiWeight_);
+            auto smoother = factory();
             if (!smoother) {
                 throw std::invalid_argument("AMG smoother factory returned null");
             }
@@ -540,8 +561,11 @@ namespace emberfield {
             }
             return *state_;
         }
-        AmgOptions<T> options_; //!< 固定配置。
-        SmootherFactory factory_; //!< 可注入平滑器工厂。
+        AmgPreOptions<T> options_; //!< 固定配置。
+        bool customCoarse_; //!< 粗层工厂是否由调用方指定，用于报告所用路径。
+        SmootherFactories factories_; //!< 可注入平滑器工厂。
         std::unique_ptr<State> state_; //!< 最近成功状态。
     };
+    template <linalg::Scalar T>
+    using AmgOptions = AmgPreOptions<T>; //!< 兼容原有 AMG 配置名。
 } // namespace emberfield

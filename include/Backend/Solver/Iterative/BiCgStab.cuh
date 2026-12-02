@@ -12,6 +12,7 @@
 #include <Backend/Solver/Iterative/Solver.cuh>
 #include <Backend/Solver/LinearAlgebra/IterationValidation.cuh>
 #include <Backend/Solver/Preconditioner/Amg.cuh>
+#include <Backend/Solver/Shared/KrylovWorkspace.cuh>
 #include <Core/Algorithms/Solver/BiCgStab.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <cmath>
@@ -20,7 +21,7 @@ namespace emberfield {
     /**
      * @brief 配置求解容差、迭代上限及真实残差刷新周期。
      * @code{.cpp}
-     * BiCgStabOptions<double> options;
+     * BiCgStabSolverOptions<double> options;
      * options.relativeTolerance_ = 1e-10;
      * @endcode
      */
@@ -53,7 +54,7 @@ namespace emberfield {
      * @par 使用示例
      * @code{.cpp}
      * // matrix 是非空方阵，rhs 和 x 已在同一设备分配，x 保存初值。
-     * BiCgStabOptions<double> options;
+     * BiCgStabSolverOptions<double> options;
      * options.relativeTolerance_ = 1e-9;
      * // 使用恒等预条件时另需包含 Backend/Solver/Preconditioner/Identity.cuh。
      * auto preconditioner = std::make_unique<Identity<double>>();
@@ -91,7 +92,8 @@ namespace emberfield {
          * BiCgStab<double> solver(options, std::make_unique<Identity<double>>());
          * @endcode
          */
-        explicit BiCgStab(BiCgStabOptions<T> options = {}, std::unique_ptr<Preconditioner<T, I>> preconditioner = {}) :
+        explicit BiCgStab(BiCgStabSolverOptions<T> options = {},
+                          std::unique_ptr<Preconditioner<T, I>> preconditioner = {}) :
             options_(options), preconditioner_(std::move(preconditioner)) {
             if (options.maxIterations_ < 0 || options.residualRefreshInterval_ < 1 ||
                 !std::isfinite(options.relativeTolerance_) || options.relativeTolerance_ < 0 ||
@@ -155,39 +157,7 @@ namespace emberfield {
         }
 
     private:
-        /**
-         * @struct emberfield::BiCgStab::State
-         * @brief 保存矩阵上下文与固定工作向量。
-         * @code{.cpp}
-         * State state(matrix);
-         * @endcode
-         */
-        struct State {
-            linalg::IterationContext<T, I> context_; //!< 系数矩阵及持久化执行上下文。
-            Vector<T> rhs_, //!< 右端项的内部副本。
-                x_; //!< 当前近似解。
-            Vector<T> r_, //!< 当前残差。
-                shadow_, //!< 影子残差。
-                p_, //!< 当前搜索方向。
-                v_, //!< 预条件方向的矩阵乘积。
-                s_, //!< 第一段更新后得到的中间残差。
-                t_; //!< 预条件中间残差的矩阵乘积。
-            Vector<T> preconditionedP_, //!< 经预条件的搜索方向。
-                preconditionedS_; //!< 经预条件的中间残差。
-            /*!
-             * @brief 分配全部缓存。
-             * @param[in] matrix 系数矩阵。
-             * @pre 当前设备正确。
-             * @note 无返回值。
-             * @code{.cpp}
-             * State state(matrix);
-             * @endcode
-             */
-            explicit State(const CsrMatrix<T, I>& matrix) :
-                context_(matrix), rhs_(matrix.rowCount()), x_(matrix.rowCount()), r_(matrix.rowCount()),
-                shadow_(matrix.rowCount()), p_(matrix.rowCount()), v_(matrix.rowCount()), s_(matrix.rowCount()),
-                t_(matrix.rowCount()), preconditionedP_(matrix.rowCount()), preconditionedS_(matrix.rowCount()) {}
-        };
+        using State = iteration::BiCgStabResources<T, I>;
         /*!
          * @brief 组合已准备资源并调用不拥有状态的算法，无参数。
          * @pre setup成功。
@@ -200,13 +170,9 @@ namespace emberfield {
             auto& s = *state_;
             auto observe = [this](const IterationInfo<T>& info) noexcept { this->notifyIteration(info); };
             auto operations = s.context_.operations();
-            return algorithms::biCgStab(options_, operations, *preconditioner_,
-                                        algorithms::BiCgStabWorkspace<T>{s.rhs_, s.x_, s.r_, s.shadow_, s.p_, s.v_,
-                                                                         s.s_, s.t_, s.preconditionedP_,
-                                                                         s.preconditionedS_},
-                                        observe);
+            return algorithms::biCgStab(options_, operations, *preconditioner_, s.workspace(), observe);
         }
-        BiCgStabOptions<T> options_; //!< 固定求解配置。
+        BiCgStabSolverOptions<T> options_; //!< 固定求解配置。
         std::unique_ptr<Preconditioner<T, I>> preconditioner_; //!< 独立的可替换预条件组件。
         std::unique_ptr<State> state_; //!< 当前 setup 对应的状态。
     };

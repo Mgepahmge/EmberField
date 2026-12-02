@@ -21,13 +21,13 @@ namespace {
             throw std::length_error("求解迭代上限超出int");
         }
         if (o.method_ == problem::LinearMethod::Cg) {
-            CgOptions<double> options;
+            PcgSolverOptions<double> options;
             options.maxIterations_ = static_cast<int>(o.maxIterations_);
             options.relativeTolerance_ = o.relativeTolerance_;
             options.absoluteTolerance_ = o.absoluteTolerance_;
             return std::make_unique<Cg<double, assembly::Index>>(options);
         }
-        BiCgStabOptions<double> options;
+        BiCgStabSolverOptions<double> options;
         options.maxIterations_ = static_cast<int>(o.maxIterations_);
         options.relativeTolerance_ = o.relativeTolerance_;
         options.absoluteTolerance_ = o.absoluteTolerance_;

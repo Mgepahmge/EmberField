@@ -12,6 +12,7 @@
 #include <Backend/Solver/Iterative/Solver.cuh>
 #include <Backend/Solver/LinearAlgebra/IterationValidation.cuh>
 #include <Backend/Solver/Preconditioner/Identity.cuh>
+#include <Backend/Solver/Shared/KrylovWorkspace.cuh>
 #include <Core/Algorithms/Solver/Cg.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 
@@ -19,7 +20,7 @@ namespace emberfield {
     /**
      * @brief 配置 CG 容差、迭代上限和真实残差刷新周期。
      * @code{.cpp}
-     * CgOptions<double> options;
+     * PcgSolverOptions<double> options;
      * options.relativeTolerance_ = 1e-10;
      * @endcode
      */
@@ -71,7 +72,7 @@ namespace emberfield {
      * @code{.cpp}
      * // matrix 是对称正定 CSR 矩阵。两个右端项和解向量均与矩阵同设备、等维。
      * // x 和 nextX 分别保存对应右端项的初始近似解。
-     * emberfield::CgOptions<double> options;
+     * emberfield::PcgSolverOptions<double> options;
      * options.relativeTolerance_ = 1e-10;
      * emberfield::Cg<double> solver(options);
      * solver.setup(matrix);
@@ -108,7 +109,7 @@ namespace emberfield {
          * Cg<double> solver(options, std::make_unique<Identity<double>>());
          * @endcode
          */
-        explicit Cg(CgOptions<T> options = {}, std::unique_ptr<Preconditioner<T, I>> preconditioner = {}) :
+        explicit Cg(PcgSolverOptions<T> options = {}, std::unique_ptr<Preconditioner<T, I>> preconditioner = {}) :
             options_(options), preconditioner_(std::move(preconditioner)) {
             if (options.maxIterations_ < 0 || options.residualRefreshInterval_ < 1 ||
                 !std::isfinite(options.relativeTolerance_) || options.relativeTolerance_ < 0 ||
@@ -232,34 +233,7 @@ namespace emberfield {
         }
 
     private:
-        /**
-         * @struct emberfield::Cg::State
-         * @brief 持有矩阵快照和 CG 工作区。
-         * @code{.cpp}
-         * State state(matrix);
-         * @endcode
-         */
-        struct State {
-            linalg::IterationContext<T, I> context_; //!< 矩阵快照和可复用库资源。
-            Vector<T> rhs_, //!< 右端项的内部副本。
-                x_; //!< 当前近似解。
-            Vector<T> r_, //!< 当前残差。
-                z_, //!< 预条件残差。
-                p_, //!< 搜索方向。
-                product_; //!< 系数矩阵作用于搜索方向的结果。
-            /*!
-             * @brief 在当前设备分配缓存。
-             * @param[in] matrix 系数矩阵。
-             * @pre 当前设备正确。
-             * @note 无返回值。
-             * @code{.cpp}
-             * State state(matrix);
-             * @endcode
-             */
-            explicit State(const CsrMatrix<T, I>& matrix) :
-                context_(matrix), rhs_(matrix.rowCount()), x_(matrix.rowCount()), r_(matrix.rowCount()),
-                z_(matrix.rowCount()), p_(matrix.rowCount()), product_(matrix.rowCount()) {}
-        };
+        using State = iteration::CgResources<T, I>;
         /*!
          * @brief 组合已准备资源并调用不拥有状态的算法，无参数。
          * @pre setup成功。
@@ -272,11 +246,14 @@ namespace emberfield {
             auto& s = *state_;
             auto observe = [this](const IterationInfo<T>& info) noexcept { this->notifyIteration(info); };
             auto operations = s.context_.operations();
-            return algorithms::cg(options_, operations, *preconditioner_,
-                                  algorithms::CgWorkspace<T>{s.rhs_, s.x_, s.r_, s.z_, s.p_, s.product_}, observe);
+            return algorithms::cg(options_, operations, *preconditioner_, s.workspace(), observe);
         }
-        CgOptions<T> options_; //!< 固定求解配置。
+        PcgSolverOptions<T> options_; //!< 固定求解配置。
         std::unique_ptr<Preconditioner<T, I>> preconditioner_; //!< 独占可注入预条件组件。
         std::unique_ptr<State> state_; //!< 当前成功 setup 对应的状态。
     };
+
+    /** @brief 使用同一 CG 实现提供明确的 PCG 角色名称。 */
+    template <linalg::Scalar T, CsrIndex I = int>
+    using Pcg = Cg<T, I>;
 } // namespace emberfield

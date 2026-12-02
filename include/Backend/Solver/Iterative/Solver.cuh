@@ -83,7 +83,7 @@ namespace emberfield {
      *         solver = std::make_unique<emberfield::Cg<double>>();
      *     }
      *     else {
-     *         solver = std::make_unique<emberfield::BiCgStab<double>>(emberfield::BiCgStabOptions<double>{},
+     *         solver = std::make_unique<emberfield::BiCgStab<double>>(emberfield::BiCgStabSolverOptions<double>{},
      *                                                                 std::make_unique<emberfield::Identity<double>>());
      *     }
      *

@@ -15,6 +15,22 @@
 
 namespace emberfield {
     /**
+     * @struct emberfield::BlockRelaxationSmrOptions
+     * @brief 配置块内动作、全局残差校正次数及外层阻尼。
+     */
+    template <linalg::Scalar T>
+    struct BlockRelaxationSmrOptions {
+        LocalRelaxation method_{LocalRelaxation::ForwardSor}; //!< 块内局部动作。
+        T omega_{1}; //!< 块内松弛。
+        int localSweeps_{1}; //!< 每次局部动作的扫描次数。
+        std::size_t blockSize_{32}; //!< 连续块大小。
+        std::vector<std::size_t> blockOffsets_; //!< 可选连续块分界。
+        std::size_t maxDeviceBytes_{536870912}; //!< 设备端局部状态预算。
+        int outerSweeps_{1}; //!< 全局残差校正次数。
+        T damping_{1}; //!< 外层校正的权重。
+    };
+
+    /**
      * @class emberfield::BlockRelaxationSmoother
      * @brief 用完整矩阵残差驱动多轮局部块校正。
      *
@@ -48,33 +64,49 @@ namespace emberfield {
          * @brief 固定局部动作和外扫描数。
          *
          * @details
-         * 保存局部块动作参数及完整残差校正的外扫描次数。正有限阻尼对每轮块校正统一缩放，局部预条件配置由相应组件验证。
+         * 保存局部块动作参数及完整残差校正的外扫描次数。正有限阻尼对每轮块校正统一缩放，共享局部资源类型验证块配置。
          *
          * 构造时尚无绑定矩阵。setup 成功后按配置重复对传入的近似解平滑，不将内层块扫描次数与外层残差刷新次数混用。
          *
          * @throws std::invalid_argument 外扫描次数、阻尼或局部块配置非法。
          *
-         * @param[in] options 局部配置。
-         * @param[in] outerSweeps 全局残差刷新次数。
-         * @param[in] damping 校正缩放，正有限。
+         * @param[in] options 块内动作、全局残差校正次数及阻尼。
          * @pre 外扫描正，配置合法。
          * @note 无返回值。
          * @code{.cpp}
-         * BlockRelaxationSmoother<double> s(options, 1, 1.0);
+         * BlockRelaxationSmoother<double> s(options);
          * @endcode
          */
-        explicit BlockRelaxationSmoother(BlockRelaxationOptions<T> options = {}, int outerSweeps = 1, T damping = 1) :
-            options_(std::move(options)), outerSweeps_(outerSweeps), damping_(damping) {
+        explicit BlockRelaxationSmoother(BlockRelaxationSmrOptions<T> options) :
+            BlockRelaxationSmoother({options.method_, options.omega_, options.localSweeps_, options.blockSize_,
+                                     std::move(options.blockOffsets_), options.maxDeviceBytes_},
+                                    options.outerSweeps_, options.damping_) {}
+
+        /*!
+         * @brief 以原有局部参数及外层扫描参数构造。
+         * @param[in] options 局部参数。
+         * @param[in] outerSweeps 正的外层扫描次数。
+         * @param[in] damping 有限正阻尼。
+         */
+        explicit BlockRelaxationSmoother(BlockRelaxationPreOptions<T> options = {}, int outerSweeps = 1,
+                                         T damping = 1) :
+            options_{options.method_,
+                     options.omega_,
+                     options.localSweeps_,
+                     options.blockSize_,
+                     std::move(options.blockOffsets_),
+                     options.maxDeviceBytes_},
+            outerSweeps_(outerSweeps), damping_(damping) {
             if (outerSweeps < 1 || !std::isfinite(damping) || damping <= 0) {
                 throw std::invalid_argument("Invalid block smoother options");
             }
-            BlockRelaxation<T, I> validate(options_);
+            const iteration::LocalRelaxationResources<T, I> validated(options_);
         }
         /*!
          * @brief 为块平滑准备共享矩阵和两类执行资源。
          *
          * @details
-         * 对输入矩阵冻结规范快照，以该快照同时准备计算全局残差的上下文和局部预条件子。内部工作向量保存输入、近似解、残差与局部校正。
+         * 对输入矩阵冻结规范快照，以该快照同时准备计算全局残差的上下文和局部块执行资源。内部工作向量保存输入、近似解、残差与局部校正。
          *
          * 成功后各次平滑按给定初值复用相同状态。更换矩阵必须重新准备；配置的外扫次数和阻尼对同一实例保持固定。
          * @param[in] matrix 有限非空方阵。
@@ -140,7 +172,7 @@ namespace emberfield {
          * @endcode
          */
         struct State {
-            BlockRelaxation<T, I> local_; //!< 局部近似逆，与完整残差上下文共享只读快照。
+            iteration::LocalRelaxationResources<T, I> local_; //!< 局部近似逆，与完整残差上下文共享只读快照。
             linalg::IterationContext<T, I> context_; //!< 完整A残差上下文，共享同一已发布快照。
             Vector<T> rhs_, //!< 右端项快照。
                 x_, //!< 当前近似解。
@@ -156,7 +188,7 @@ namespace emberfield {
              * State s(a, o);
              * @endcode
              */
-            State(const CsrMatrix<T, I>& a, const BlockRelaxationOptions<T>& o) :
+            State(const CsrMatrix<T, I>& a, const iteration::LocalRelaxationParameters<T>& o) :
                 State(linalg::detail::freezeCanonical(a), o) {}
             /*!
              * @brief 共享一次规范化的快照。
@@ -168,13 +200,13 @@ namespace emberfield {
              * State s(frozen, o);
              * @endcode
              */
-            State(linalg::detail::CanonicalCsrSnapshot<T, I> a, const BlockRelaxationOptions<T>& o) :
+            State(linalg::detail::CanonicalCsrSnapshot<T, I> a, const iteration::LocalRelaxationParameters<T>& o) :
                 local_(o), context_(a), rhs_(a.matrix().rowCount()), x_(a.matrix().rowCount()),
                 residual_(a.matrix().rowCount()), correction_(a.matrix().rowCount()) {
                 local_.setupSnapshot(std::move(a));
             }
         };
-        BlockRelaxationOptions<T> options_; //!< 固定局部配置。
+        iteration::LocalRelaxationParameters<T> options_; //!< 固定局部配置。
         int outerSweeps_; //!< 固定全局残差校正次数。
         T damping_; //!< 固定正缩放。
         std::unique_ptr<State> state_; //!< 最近成功状态。

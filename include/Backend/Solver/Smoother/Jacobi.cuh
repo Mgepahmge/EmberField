@@ -17,6 +17,16 @@
 
 namespace emberfield {
     /**
+     * @struct emberfield::JacobiSmrOptions
+     * @brief 指定每次 Jacobi 平滑的扫描次数和校正权重。
+     */
+    template <linalg::Scalar T>
+    struct JacobiSmrOptions {
+        int sweeps_{2}; //!< 正扫描次数。
+        T weight_{T(2) / T(3)}; //!< 开区间 (0, 2) 内的权重。
+    };
+
+    /**
      * @class emberfield::Jacobi
      * @brief 复用逆对角线和向量缓存执行加权 Jacobi；实例不可并发调用。
      * @details setup 保存矩阵快照；失败后保留原状态。输入输出允许别名，支持所有内存策略。
@@ -43,19 +53,21 @@ namespace emberfield {
     public:
         /*!
          * @brief 指定平滑参数。
-         * @param[in] sweeps 扫描次数。
-         * @param[in] weight 松弛系数。
+         * @param[in] options 扫描次数。
          * @pre sweeps 正，weight 有限且在 (0,2) 内。
          * @note 无返回值。
          * @code{.cpp}
          * Jacobi<double> smoother(2, 0.7);
          * @endcode
          */
-        explicit Jacobi(int sweeps = 2, T weight = T(2) / T(3)) : sweeps_(sweeps), weight_(weight) {
-            if (sweeps < 1 || !std::isfinite(weight) || weight <= 0 || weight >= 2) {
+        explicit Jacobi(JacobiSmrOptions<T> options = {}) : options_(options) {
+            if (options.sweeps_ < 1 || !std::isfinite(options.weight_) || options.weight_ <= 0 ||
+                options.weight_ >= 2) {
                 throw std::invalid_argument("Invalid Jacobi parameters");
             }
         }
+        /** @brief 按扫描和权重构造 Jacobi，等价于提供平滑器配置。 */
+        explicit Jacobi(int sweeps, T weight = T(2) / T(3)) : Jacobi(JacobiSmrOptions<T>{sweeps, weight}) {}
         /*!
          * @brief 建立带权 Jacobi 的矩阵计划与逆对角。
          *
@@ -110,7 +122,7 @@ namespace emberfield {
             s.rhs_.copyDataFrom(rhs);
             s.x_.copyDataFrom(x);
             auto operations = s.context_.operations();
-            algorithms::jacobi(sweeps_, weight_, operations, s.inverse_, s.rhs_, s.x_, s.product_);
+            algorithms::jacobi(options_.sweeps_, options_.weight_, operations, s.inverse_, s.rhs_, s.x_, s.product_);
             x.copyDataFrom(s.x_);
         }
 
@@ -141,8 +153,7 @@ namespace emberfield {
                 context_(matrix), inverse_(matrix.rowCount()), rhs_(matrix.rowCount()), x_(matrix.rowCount()),
                 product_(matrix.rowCount()) {}
         };
-        int sweeps_; //!< 每次 apply 的扫描次数。
-        T weight_; //!< 松弛系数。
+        JacobiSmrOptions<T> options_; //!< 固定扫描和权重。
         std::unique_ptr<State> state_; //!< setup 成功后建立的独占状态。
     };
 } // namespace emberfield

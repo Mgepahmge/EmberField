@@ -36,7 +36,7 @@ namespace emberfield::problem {
                 if (pc.localSweeps_ > INT_MAX) {
                     throw std::length_error("Local sweeps exceed int");
                 }
-                BlockRelaxationOptions<double> b;
+                BlockRelaxationPreOptions<double> b;
                 b.method_ = pc.kind_ == PreconditionerKind::BlockSor
                     ? (pc.backward_ ? LocalRelaxation::BackwardSor : LocalRelaxation::ForwardSor)
                     : pc.kind_ == PreconditionerKind::BlockSsor ? LocalRelaxation::Ssor
@@ -48,13 +48,13 @@ namespace emberfield::problem {
                 preconditioner = std::make_unique<BlockRelaxation<double, assembly::Index>>(b);
             }
             if (o.method_ == LinearMethod::Cg) {
-                CgOptions<double> p;
+                PcgSolverOptions<double> p;
                 p.maxIterations_ = static_cast<int>(o.maxIterations_);
                 p.relativeTolerance_ = o.relativeTolerance_;
                 p.absoluteTolerance_ = o.absoluteTolerance_;
                 return std::make_unique<Cg<double, assembly::Index>>(p, std::move(preconditioner));
             }
-            BiCgStabOptions<double> p;
+            BiCgStabSolverOptions<double> p;
             p.maxIterations_ = static_cast<int>(o.maxIterations_);
             p.relativeTolerance_ = o.relativeTolerance_;
             p.absoluteTolerance_ = o.absoluteTolerance_;

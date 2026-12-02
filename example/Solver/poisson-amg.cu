@@ -25,7 +25,7 @@ int main() {
     const CsrMatrix<double> matrix(n, n, offsets, columns, entries);
     const Vector<double> rhs{std::span<const double>(b)};
     Vector<double> x{std::span<const double>(initial)};
-    BiCgStabOptions<double> options;
+    BiCgStabSolverOptions<double> options;
     options.relativeTolerance_ = 1e-10;
     BiCgStab<double> solver(options);
     solver.setup(matrix);

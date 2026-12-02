@@ -26,7 +26,7 @@ namespace {
         if (kind == "diagonal") {
             return std::make_unique<DiagonalPreconditioner<double>>();
         }
-        BlockRelaxationOptions<double> o;
+        BlockRelaxationPreOptions<double> o;
         o.blockSize_ = block;
         if (kind == "sor" || kind == "backwardSor") {
             o.method_ = kind == "sor" ? LocalRelaxation::ForwardSor : LocalRelaxation::BackwardSor;
@@ -94,13 +94,13 @@ int main(int argc, char** argv) {
                 const bool nonsymmetric = kind == "sor" || kind == "backwardSor";
                 std::unique_ptr<Solver<double>> solver;
                 if (nonsymmetric) {
-                    BiCgStabOptions<double> o;
+                    BiCgStabSolverOptions<double> o;
                     o.relativeTolerance_ = 1e-8;
                     o.maxIterations_ = 10000;
                     solver = std::make_unique<BiCgStab<double>>(o, make(kind, block));
                 }
                 else {
-                    CgOptions<double> o;
+                    PcgSolverOptions<double> o;
                     o.relativeTolerance_ = 1e-8;
                     o.maxIterations_ = 10000;
                     solver = std::make_unique<Cg<double>>(o, make(kind, block));

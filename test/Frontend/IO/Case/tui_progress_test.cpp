@@ -94,8 +94,8 @@ namespace {
         CsrMatrix<double> matrix(3, 3, offsets, columns, values);
         std::unique_ptr<Solver<double>> solver;
         if (bicg) {
-            solver =
-                std::make_unique<BiCgStab<double>>(BiCgStabOptions<double>{}, std::make_unique<Identity<double>>());
+            solver = std::make_unique<BiCgStab<double>>(BiCgStabSolverOptions<double>{},
+                                                        std::make_unique<Identity<double>>());
         }
         else {
             solver = std::make_unique<Cg<double>>();

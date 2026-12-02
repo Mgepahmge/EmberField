@@ -75,7 +75,7 @@ namespace {
                 for (int block : {1, 2, 5}) {
                     for (auto method :
                          {LocalRelaxation::ForwardSor, LocalRelaxation::BackwardSor, LocalRelaxation::Ssor}) {
-                        BlockRelaxationOptions<T> o;
+                        BlockRelaxationPreOptions<T> o;
                         o.method_ = method;
                         o.omega_ = omega;
                         o.blockSize_ = block;
@@ -102,7 +102,7 @@ namespace {
     }
     TEST_F(LocalPreconditioner, CholeskySolvesEachPrincipalBlockAndFullBlock) {
         for (int block : {1, 2, 5}) {
-            BlockRelaxationOptions<double> o;
+            BlockRelaxationPreOptions<double> o;
             o.method_ = LocalRelaxation::Cholesky;
             o.blockSize_ = block;
             BlockRelaxation<double> p(o);
@@ -147,7 +147,7 @@ namespace {
         EXPECT_THROW(moved.apply(shortVector, z), std::invalid_argument);
     }
     TEST_F(LocalPreconditioner, RejectsInvalidOptionsStructureSymmetryPivotsAndBudgets) {
-        BlockRelaxationOptions<double> o;
+        BlockRelaxationPreOptions<double> o;
         o.omega_ = 0;
         EXPECT_THROW((BlockRelaxation<double>(o)), std::invalid_argument);
         o = {};
@@ -183,7 +183,7 @@ namespace {
     TEST_F(LocalPreconditioner, ExplicitBlocksDuplicateCanonicalizationAndNonfiniteOutputProtection) {
         CsrMatrix<double> a(2, 2, std::vector<int>{0, 3, 5}, std::vector<int>{1, 0, 0, 1, 0},
                             std::vector<double>{-1, 1, 1, 2, -1});
-        BlockRelaxationOptions<double> o;
+        BlockRelaxationPreOptions<double> o;
         o.blockOffsets_ = {0, 1, 2};
         BlockRelaxation<double> p(o);
         p.setup(a);
@@ -212,7 +212,7 @@ namespace {
     }
     TEST_F(LocalPreconditioner, SmootherPreservesInitialGuessAndAliasAcrossOuterSweeps) {
         auto a = matrix<double>(dense, 5);
-        BlockRelaxationOptions<double> o;
+        BlockRelaxationPreOptions<double> o;
         o.blockSize_ = 2;
         BlockRelaxationSmoother<double> smoother(o, 3, .8);
         smoother.setup(a);
@@ -244,22 +244,22 @@ namespace {
     TEST_F(LocalPreconditioner, CgAndBiCgStabConvergeWithTrueResidualAndAmgSmootherFactory) {
         auto a = matrix<double>(dense, 5);
         Vector<double> rhs(right), x(std::vector<double>(5));
-        CgOptions<double> cg;
+        PcgSolverOptions<double> cg;
         cg.relativeTolerance_ = 1e-11;
         Cg<double> solver(cg, std::make_unique<BlockRelaxation<double>>());
         solver.setup(a);
         EXPECT_EQ(solver.apply(rhs, x).status_, SolveStatus::Converged);
-        BlockRelaxationOptions<double> o;
+        BlockRelaxationPreOptions<double> o;
         o.method_ = LocalRelaxation::ForwardSor;
         o.blockSize_ = 2;
-        BiCgStabOptions<double> bi;
+        BiCgStabSolverOptions<double> bi;
         bi.relativeTolerance_ = 1e-10;
         BiCgStab<double> other(bi, std::make_unique<BlockRelaxation<double>>(o));
         other.setup(a);
         x.copyFromHost(std::vector<double>(5));
         EXPECT_EQ(other.apply(rhs, x).status_, SolveStatus::Converged);
         o.method_ = LocalRelaxation::Ssor;
-        AmgOptions<double> amgOptions;
+        AmgPreOptions<double> amgOptions;
         amgOptions.coarseRows_ = 2;
         for (auto cycle : {AmgCycle::V, AmgCycle::W, AmgCycle::F}) {
             amgOptions.cycle_ = cycle;
@@ -292,7 +292,7 @@ namespace {
 
     TEST_F(LocalPreconditioner, SsorOperatorIsSymmetricPositiveAndLinear) {
         for (double omega : {0.4, 1., 1.7}) {
-            BlockRelaxationOptions<double> o;
+            BlockRelaxationPreOptions<double> o;
             o.omega_ = omega;
             o.blockSize_ = 2;
             BlockRelaxation<double> p(o);
@@ -357,7 +357,7 @@ namespace {
         }
         auto a = matrix<double, long long>(d, n);
         for (std::size_t block : {1, 128}) {
-            BlockRelaxationOptions<double> o;
+            BlockRelaxationPreOptions<double> o;
             o.blockSize_ = block;
             o.method_ = LocalRelaxation::Cholesky;
             BlockRelaxation<double, long long> p(o);
@@ -379,7 +379,7 @@ namespace {
     }
 
     TEST_F(LocalPreconditioner, FloatCholeskyWideIndicesRollbackAndSmootherAliasOracle) {
-        BlockRelaxationOptions<float> o;
+        BlockRelaxationPreOptions<float> o;
         o.method_ = LocalRelaxation::Cholesky;
         BlockRelaxation<float, long long> p(o);
         auto a = matrix<float, long long>(dense, 5);
@@ -398,7 +398,7 @@ namespace {
             }
             EXPECT_NEAR(value, right[i], 2e-6);
         }
-        BlockRelaxationOptions<double> d;
+        BlockRelaxationPreOptions<double> d;
         d.blockSize_ = 2;
         BlockRelaxationSmoother<double> smoother(d, 2, .7);
         smoother.setup(matrix<double>(dense, 5));

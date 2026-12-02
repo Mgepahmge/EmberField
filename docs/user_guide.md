@@ -23,7 +23,7 @@ Backend 接收内存中的网格、算例或矩阵。示例程序如需读取 JS
 | 在内存中运行热算例 | `problem::CaseSession` 按步求解并返回温度场、监测值和热量诊断。稳态处理一个候选，瞬态逐步提交。 | `Backend/Case/Session.cuh` |
 | 单独取得热模型或线性系统 | `problem::buildThermalAssemblyPlan`、`problem::assembleThermalModel`。对于固定系数模型，可使用 `problem::buildThermalSteadySystem` 或 `problem::buildThermalStepSystem`。 | `Backend/Case/Assembly.cuh`、`System.cuh` |
 | 检查网格外侧 | `mesh::buildFacetTopology` 提供单元侧与相邻单元的关系。 | `Backend/Mesh/FacetTopology.cuh` |
-| 求解已有矩阵 | `Cg<T, I>` 或 `BiCgStab<T, I>`。先用 `setup(matrix)` 配置，再用 `apply(rhs, x)` 求解。检查返回状态后读取 `x`。 | `Backend/Solver/Iterative/Cg.cuh`、`BiCgStab.cuh` |
+| 求解已有矩阵 | `Pcg<T, I>`、`BiCgStab<T, I>` 或 `Richardson<T, I>`。先用 `setup(matrix)` 配置，再用 `apply(rhs, x)` 求解。检查返回状态后读取 `x`。 | `Backend/Solver/Iterative/Cg.cuh`、`BiCgStab.cuh`、`Richardson.cuh` |
 | 查询版本 | `version()` 返回库版本。 | `Backend/version.cuh` |
 
 表中名称位于 `emberfield` 命名空间内。算例准备成功时 `prepared_` 非空。预期输入问题可从 `diagnostics_` 定位，各条诊断提供代码、字段路径与消息。资源或运行异常由调用方捕获。使用设备接口前应选择有效 CUDA 设备，同一会话的方法按顺序串行调用。
@@ -80,6 +80,42 @@ int solveCaseInMemory(
 ~~~
 
 `fields(true)` 包含场快照 `snapshot_`。通过 `monitors_` 读取监测值，通过 `energy_` 读取热量诊断。只需监测或热量诊断时传入 `false`。若要取得瞬态初态，在 `assemble()` 成功后、首次 `beginStep()` 前调用 `fields(true, true)`。消费者可在回调内保存所需数据，再进入下一步。
+
+### 分别配置求解器、预条件子和平滑器
+
+先构造各角色的配置，再将组件交给上一层。最后调用求解器的 `setup(matrix)`，该调用会准备预条件子及其平滑器。AMG 可分别接收前平滑、后平滑和粗层回退工厂。工厂每次返回一个新实例，前后平滑可使用不同的类型和设置。
+
+~~~cpp
+#include <Backend/Solver/Iterative/BiCgStab.cuh>
+#include <Backend/Solver/Preconditioner/Amg.cuh>
+#include <Backend/Solver/Smoother/Jacobi.cuh>
+#include <memory>
+#include <utility>
+
+emberfield::SolveResult<double> solveMatrix(
+    const emberfield::CsrMatrix<double>& matrix,
+    const emberfield::Vector<double>& rhs,
+    emberfield::Vector<double>& x) {
+    using namespace emberfield;
+    const JacobiSmrOptions<double> pre{1, 0.75};
+    const JacobiSmrOptions<double> post{2, 0.75};
+    Amg<double>::SmootherFactories smoothers;
+    smoothers.pre_ = [pre] { return std::make_unique<Jacobi<double>>(pre); };
+    smoothers.post_ = [post] { return std::make_unique<Jacobi<double>>(post); };
+
+    AmgPreOptions<double> amgOptions;
+    amgOptions.maxLevels_ = 12;
+    auto preconditioner = std::make_unique<Amg<double>>(amgOptions, std::move(smoothers));
+
+    BiCgStabSolverOptions<double> solverOptions;
+    solverOptions.relativeTolerance_ = 1e-8;
+    BiCgStab<double> solver(solverOptions, std::move(preconditioner));
+    solver.setup(matrix);
+    return solver.apply(rhs, x);
+}
+~~~
+
+`x` 应先保存初值。检查返回的 `status_` 后再使用求解结果。Richardson 接收 `RichardsonSolverOptions` 和一个预条件子，可搭配 `JacobiPreconditioner` 或配置了正向或反向 SOR 的 `BlockRelaxation`。算例 JSON 可选的方法和参数以[算例配置](case.md)为准。
 
 ## CLI
 

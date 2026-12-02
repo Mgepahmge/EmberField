@@ -332,7 +332,7 @@ namespace {
         CsrMatrix<T, I> a(127, 127, rp, ci, av);
         HostCycle oracle(host);
         for (auto kind : {AmgCycle::V, AmgCycle::W, AmgCycle::F}) {
-            AmgOptions<T> options;
+            AmgPreOptions<T> options;
             options.coarseRows_ = 4;
             options.cycle_ = kind;
             Amg<T, I> amg(options);
@@ -378,7 +378,7 @@ namespace {
             for (int i = 0; i < 127; ++i) {
                 EXPECT_NEAR(alias[i], actual[i], tol);
             }
-            BiCgStabOptions<T> solveOptions;
+            BiCgStabSolverOptions<T> solveOptions;
             solveOptions.relativeTolerance_ = std::same_as<T, float> ? T(5e-4) : T(1e-9);
             BiCgStab<T, I> solver(solveOptions, std::make_unique<Amg<T, I>>(options));
             solver.setup(a);
@@ -397,9 +397,8 @@ namespace {
         CsrMatrix<double> a(100, 100, host.offsets_, host.indices_, host.values_);
         std::vector<double> b(100, 1), zero(100, 0);
         Vector<double> rhs{std::span<const double>(b)}, x(100), expected{std::span<const double>(zero)};
-        AmgOptions<double> o;
+        AmgPreOptions<double> o;
         o.maxLevels_ = 1;
-        o.coarseSweeps_ = 8;
         Amg<double> amg(o);
         amg.setup(a);
         amg.apply(rhs, x);
@@ -409,7 +408,7 @@ namespace {
         EXPECT_EQ(linalg::detail::hostCopy(x), linalg::detail::hostCopy(expected));
         o.maxLevels_ = 20;
         o.coarseRows_ = 4;
-        o.preSweeps_ = o.postSweeps_ = 0;
+        o.preSmooth_ = o.postSmooth_ = false;
         for (auto kind : {AmgCycle::V, AmgCycle::W, AmgCycle::F}) {
             o.cycle_ = kind;
             Amg<double> noSmoothing(o);

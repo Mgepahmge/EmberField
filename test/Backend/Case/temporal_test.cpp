@@ -349,7 +349,7 @@ namespace {
             auto current = evaluateThermalState(plan, step->end_);
             auto numeric = context.assemble(current);
             auto system = buildThermalStepSystem(numeric, temperature, old, *step);
-            CgOptions<double> options;
+            PcgSolverOptions<double> options;
             options.relativeTolerance_ = 1e-12;
             Cg<double, assembly::Index> cg(options);
             cg.setup(system.matrix());
@@ -418,7 +418,7 @@ namespace {
                 auto state = evaluateThermalState(plan, step->end_);
                 auto numeric = context.assemble(state);
                 auto system = buildThermalStepSystem(numeric, temperature, old, *step);
-                CgOptions<double> options;
+                PcgSolverOptions<double> options;
                 options.relativeTolerance_ = 1e-13;
                 Cg<double, assembly::Index> solver(options);
                 solver.setup(system.matrix());

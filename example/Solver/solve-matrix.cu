@@ -95,7 +95,7 @@ int main(int argc, char** argv) {
         const CsrMatrix<double> matrix(n, n, host.offsets_, host.indices_, host.values_);
         const Vector<double> rhs{std::span<const double>(b)};
         Vector<double> x{std::span<const double>(initial)};
-        AmgOptions<double> amgOptions;
+        AmgPreOptions<double> amgOptions;
         amgOptions.cycle_ = cycle == "v" ? AmgCycle::V : (cycle == "w" ? AmgCycle::W : AmgCycle::F);
         auto amg = std::make_unique<Amg<double>>(amgOptions);
         auto* hierarchy = amg.get();
@@ -106,7 +106,7 @@ int main(int argc, char** argv) {
         else {
             preconditioner = std::make_unique<Identity<double>>();
         }
-        BiCgStabOptions<double> options;
+        BiCgStabSolverOptions<double> options;
         options.relativeTolerance_ = 1e-8;
         BiCgStab<double> solver(options, std::move(preconditioner));
         std::cout << "phase=setup\n";

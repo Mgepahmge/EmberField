@@ -77,7 +77,7 @@ namespace emberfield::algorithms {
      */
     template <linalg::Scalar T, class Operations, class Precondition, class Observer>
         requires KrylovOperations<Operations, T> && PreconditionAction<Precondition, T> && IterationSink<Observer, T>
-    SolveResult<T> biCgStab(const BiCgStabOptions<T>& options, Operations& operations, Precondition& precondition,
+    SolveResult<T> biCgStab(const BiCgStabSolverOptions<T>& options, Operations& operations, Precondition& precondition,
                             BiCgStabWorkspace<T> s, Observer& observe) {
         const auto finish = [&](SolveStatus status, int iterations, T normB, T tolerance) -> SolveResult<T> {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::BiCgStab::finish", emberfield::NvtxColor::Magenta);

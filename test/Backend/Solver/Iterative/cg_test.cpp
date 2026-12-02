@@ -44,7 +44,7 @@ namespace {
     TYPED_TEST(CgTest, identitySolvesPoissonWithIndependentCpuResidual) {
         using T = TypeParam;
         constexpr int n = 31;
-        CgOptions<T> options;
+        PcgSolverOptions<T> options;
         options.relativeTolerance_ = std::same_as<T, float> ? T(2e-5) : T(1e-11);
         std::unique_ptr<Solver<T>> solver = std::make_unique<Cg<T>>(options, std::make_unique<Identity<T>>());
         solver->setup(tridiagonal<T>(n));
@@ -92,7 +92,7 @@ namespace {
 
     TYPED_TEST(CgTest, initialConvergenceZeroRhsAndIterationLimits) {
         using T = TypeParam;
-        CgOptions<T> options;
+        PcgSolverOptions<T> options;
         options.maxIterations_ = 0;
         Cg<T> initialOnly(options);
         initialOnly.setup(tridiagonal<T>(3));
@@ -115,7 +115,7 @@ namespace {
         EXPECT_EQ(report.iterations_, 1);
         EXPECT_NEAR(report.residualNorm_, 0.5, 1e-6);
         // 对零右端项使用非零初值，验证绝对容差及相对残差定义。
-        CgOptions<T> zeroOptions;
+        PcgSolverOptions<T> zeroOptions;
         zeroOptions.absoluteTolerance_ = T(1e-6);
         Cg<T> zeroSolver(zeroOptions);
         zeroSolver.setup(tridiagonal<T>(3));
@@ -127,7 +127,7 @@ namespace {
 
     TYPED_TEST(CgTest, refreshRestartsAndExactNonzeroInitialGuess) {
         using T = TypeParam;
-        CgOptions<T> options;
+        PcgSolverOptions<T> options;
         options.residualRefreshInterval_ = 1;
         options.maxIterations_ = 500;
         options.relativeTolerance_ = std::same_as<T, float> ? T(1e-5) : T(1e-10);
@@ -180,7 +180,7 @@ namespace {
     }
 
     TEST(CgOptionsTest, invalidOptionsRejectedWithoutCuda) {
-        CgOptions<double> options;
+        PcgSolverOptions<double> options;
         options.maxIterations_ = -1;
         EXPECT_THROW((Cg<double>(options)), std::invalid_argument);
         options = {};

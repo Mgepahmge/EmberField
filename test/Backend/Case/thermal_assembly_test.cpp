@@ -106,7 +106,7 @@ namespace {
         auto system = buildThermalSteadySystem(model);
         std::vector<double> zero(5, 0);
         Vector<double> x{std::span<const double>(zero)};
-        CgOptions<double> co;
+        PcgSolverOptions<double> co;
         co.relativeTolerance_ = 1e-12;
         co.absoluteTolerance_ = 1e-11;
         Cg<double, assembly::Index> cg(co);
@@ -120,7 +120,7 @@ namespace {
             EXPECT_NEAR(values[d], 300 + 100 * data.nodes_[node].position_[0], 1e-8);
         }
         x.copyFromHost(zero);
-        BiCgStabOptions<double> bo;
+        BiCgStabSolverOptions<double> bo;
         bo.relativeTolerance_ = 1e-12;
         bo.absoluteTolerance_ = 1e-11;
         BiCgStab<double, assembly::Index> bicg(bo, std::make_unique<Identity<double, assembly::Index>>());
@@ -196,7 +196,7 @@ namespace {
             Vector<double> previous{std::span<const double>(initial)};
             for (double dt : {0.1, 1., 0.017}) {
                 auto s = buildThermalStepSystem(model, previous, dt);
-                CgOptions<double> o;
+                PcgSolverOptions<double> o;
                 o.absoluteTolerance_ = 1e-7;
                 Cg<double, assembly::Index> cg(o);
                 cg.setup(s.matrix());

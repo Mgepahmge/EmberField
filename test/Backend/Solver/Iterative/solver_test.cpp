@@ -1,7 +1,12 @@
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
+#include <Backend/Solver/Iterative/Richardson.cuh>
 #include <Backend/Solver/Preconditioner/Amg.cuh>
 #include <Backend/Solver/Preconditioner/Identity.cuh>
+#include <Backend/Solver/Preconditioner/Jacobi.cuh>
+#include <Backend/Solver/Smoother/BlockRelaxationSmoother.cuh>
+#include <Backend/Solver/Smoother/Identity.cuh>
 #include <Backend/Solver/Smoother/Jacobi.cuh>
+#include <Backend/Solver/Smoother/Krylov.cuh>
 #include <gtest/gtest.h>
 #include <limits>
 
@@ -101,7 +106,7 @@ namespace {
     TYPED_TEST(SolverTest, amgCycleReducesErrorAndIsLinear) {
         using T = TypeParam;
         const auto a = poisson<T>(127);
-        AmgOptions<T> amgOptions;
+        AmgPreOptions<T> amgOptions;
         amgOptions.coarseRows_ = 8;
         Amg<T> amg(amgOptions);
         Vector<T> uninitialized(127);
@@ -158,7 +163,7 @@ namespace {
         EXPECT_NO_THROW(amg.setup(CsrMatrix<T>(2, 2, fullOffsets, fullColumns, singular)));
         EXPECT_EQ(amg.coarseSolver(), "Jacobi (singular LU)");
         EXPECT_NO_THROW(amg.apply(rhs, x));
-        AmgOptions<T> options;
+        AmgPreOptions<T> options;
         options.maxLevels_ = 1;
         options.coarseRows_ = 2;
         Amg<T> bounded(options);
@@ -172,7 +177,7 @@ namespace {
         using T = TypeParam;
         const int n = 63;
         const auto a = poisson<T>(n);
-        BiCgStabOptions<T> options;
+        BiCgStabSolverOptions<T> options;
         options.relativeTolerance_ = std::same_as<T, float> ? T(2e-4) : T(1e-9);
         BiCgStab<T> solver(options);
         solver.setup(a);
@@ -213,7 +218,7 @@ namespace {
         for (int i = 0; i < n; ++i) {
             b[i] = 3 * exact[i] - (i ? exact[i - 1] : 0) - T(0.5) * (i + 1 < n ? exact[i + 1] : 0);
         }
-        BiCgStabOptions<T> options;
+        BiCgStabSolverOptions<T> options;
         options.residualRefreshInterval_ = 3;
         options.relativeTolerance_ = std::same_as<T, float> ? T(1e-5) : T(1e-11);
         std::unique_ptr<Solver<T>> solver = std::make_unique<BiCgStab<T>>(options, std::make_unique<Identity<T>>());
@@ -228,7 +233,7 @@ namespace {
     }
     TYPED_TEST(SolverTest, bicgstabZeroRhsAndInitialGuess) {
         using T = TypeParam;
-        BiCgStabOptions<T> options;
+        BiCgStabSolverOptions<T> options;
         options.absoluteTolerance_ = std::same_as<T, float> ? T(1e-5) : T(1e-12);
         BiCgStab<T> solver(options, std::make_unique<Identity<T>>());
         solver.setup(poisson<T>(5));
@@ -248,7 +253,7 @@ namespace {
         const auto a = poisson<T>(3, true);
         const std::vector<T> b{1, 2, 3}, zeros(3, 0);
         Vector<T> rhs{std::span<const T>(b)}, x{std::span<const T>(zeros)};
-        BiCgStabOptions<T> options;
+        BiCgStabSolverOptions<T> options;
         options.maxIterations_ = 0;
         BiCgStab<T> limited(options, std::make_unique<Identity<T>>());
         limited.setup(a);
@@ -290,7 +295,7 @@ namespace {
         EXPECT_THROW(solver.apply(rhs, x), std::logic_error);
         solver.setup(poisson<T, std::int64_t>(2));
         EXPECT_EQ(solver.apply(rhs, x).status_, SolveStatus::Converged);
-        BiCgStabOptions<T> options;
+        BiCgStabSolverOptions<T> options;
         options.relativeTolerance_ = -1;
         EXPECT_THROW((BiCgStab<T>(options)), std::invalid_argument);
     }
@@ -357,5 +362,107 @@ namespace {
         EXPECT_THROW(solver.apply(wrong, x), std::invalid_argument);
         ASSERT_EQ(cudaGetDevice(&current), cudaSuccess);
         EXPECT_EQ(current, 0);
+    }
+
+    TYPED_TEST(SolverTest, richardsonUsesSuppliedPreconditionerAndTrueResidual) {
+        using T = TypeParam;
+        const auto matrix = poisson<T>(2);
+        const std::vector<T> values{1, 0}, initial{1, 1};
+        Vector<T> rhs{std::span<const T>(values)};
+        Vector<T> x{std::span<const T>(initial), PinnedMemory{}};
+        RichardsonSolverOptions<T> options;
+        options.maxIterations_ = 1;
+        options.relativeTolerance_ = 0;
+        Richardson<T> solver(options, std::make_unique<JacobiPreconditioner<T>>());
+        EXPECT_THROW(solver.apply(rhs, x), std::logic_error);
+        solver.setup(matrix);
+
+        const auto first = solver.apply(rhs, x);
+        EXPECT_EQ(first.status_, SolveStatus::MaxIterations);
+        EXPECT_EQ(first.iterations_, 1);
+        EXPECT_NEAR(first.residualNorm_, T(0.5), T(1e-6));
+        EXPECT_EQ(linalg::detail::hostCopy(x), (std::vector<T>{1, T(0.5)}));
+        EXPECT_EQ(x.memoryType(), MemoryType::Pinned);
+
+        const auto second = solver.apply(rhs, x);
+        EXPECT_EQ(second.iterations_, 1);
+        EXPECT_NEAR(second.residualNorm_, T(0.25), T(1e-6));
+        EXPECT_EQ(linalg::detail::hostCopy(x), (std::vector<T>{T(0.75), T(0.5)}));
+
+        BlockRelaxationPreOptions<T> blockOptions;
+        blockOptions.method_ = LocalRelaxation::ForwardSor;
+        blockOptions.blockSize_ = 1;
+        Richardson<T> blocked(options, std::make_unique<BlockRelaxation<T>>(blockOptions));
+        blocked.setup(matrix);
+        x = Vector<T>{std::span<const T>(initial)};
+        const auto blockResult = blocked.apply(rhs, x);
+        EXPECT_NEAR(blockResult.residualNorm_, first.residualNorm_, T(1e-6));
+        EXPECT_EQ(linalg::detail::hostCopy(x), (std::vector<T>{1, T(0.5)}));
+    }
+
+    TYPED_TEST(SolverTest, smoothersPreserveOrUpdateTheSuppliedInitialValue) {
+        using T = TypeParam;
+        const auto matrix = poisson<T>(2);
+        const std::vector<T> values{1, 0}, initial{1, 1};
+        Vector<T> rhs{std::span<const T>(values)};
+        Vector<T> x{std::span<const T>(initial)};
+        IdentitySmoother<T> identity;
+        identity.setup(matrix);
+        identity.apply(rhs, x);
+        EXPECT_EQ(linalg::detail::hostCopy(x), initial);
+
+        BlockRelaxationSmrOptions<T> blockOptions;
+        blockOptions.blockSize_ = 1;
+        BlockRelaxationSmoother<T> blocked(blockOptions);
+        blocked.setup(matrix);
+        blocked.apply(rhs, x);
+        EXPECT_EQ(linalg::detail::hostCopy(x), (std::vector<T>{1, T(0.5)}));
+        x = Vector<T>{std::span<const T>(initial)};
+
+
+        CgSmrOptions<T> cgOptions;
+        cgOptions.maxIterations_ = 1;
+        CgSmoother<T> cg(cgOptions);
+        cg.setup(matrix);
+        cg.apply(rhs, x);
+        EXPECT_EQ(linalg::detail::hostCopy(x), (std::vector<T>{1, T(0.5)}));
+
+        x = Vector<T>{std::span<const T>(initial)};
+        BiCgStabSmrOptions<T> biOptions;
+        biOptions.maxIterations_ = 2;
+        BiCgStabSmoother<T> bi(biOptions);
+        bi.setup(matrix);
+        bi.apply(rhs, x);
+        const auto smoothed = linalg::detail::hostCopy(x);
+        EXPECT_NEAR(smoothed[0], T(2) / 3, T(1e-5));
+        EXPECT_NEAR(smoothed[1], T(1) / 3, T(1e-5));
+    }
+
+    TYPED_TEST(SolverTest, amgConfiguresEachSmoothingStageIndependently) {
+        using T = TypeParam;
+        int pre = 0, post = 0, coarse = 0;
+        typename Amg<T>::SmootherFactories factories;
+        factories.pre_ = [&] {
+            ++pre;
+            return std::make_unique<IdentitySmoother<T>>();
+        };
+        factories.post_ = [&] {
+            ++post;
+            return std::make_unique<Jacobi<T>>(JacobiSmrOptions<T>{2, T(0.7)});
+        };
+        factories.coarse_ = [&] {
+            ++coarse;
+            return std::make_unique<Jacobi<T>>(JacobiSmrOptions<T>{3, T(0.8)});
+        };
+        AmgPreOptions<T> options;
+        options.preSmooth_ = false;
+        options.maxLevels_ = 2;
+        Amg<T> amg(options, std::move(factories));
+        const auto matrix = poisson<T>(512);
+        amg.setup(matrix);
+        EXPECT_EQ(pre, 0);
+        EXPECT_EQ(post, 1);
+        EXPECT_EQ(coarse, 1);
+        EXPECT_EQ(amg.coarseSolver(), "configured smoother");
     }
 } // namespace
