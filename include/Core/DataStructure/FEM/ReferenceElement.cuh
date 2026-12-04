@@ -9,7 +9,8 @@
 #include <Core/DataStructure/Mesh/Mesh.cuh>
 
 /**
- * @brief 提供参考有限元、形函数和不施加物理约束的自由度空间。
+ * @namespace emberfield::fem
+ * @brief 提供参考有限元、求积规则和数值诊断类型。
  */
 namespace emberfield::fem {
     /**
@@ -21,10 +22,10 @@ namespace emberfield::fem {
     };
     /**
      * @struct emberfield::fem::ElementKey
-     * @brief 有限元键；温度阶次不等于网格几何阶次。
-     * @code
-     * ElementKey key{mesh::CellFamily::Triangle};
-     * @endcode
+     * @brief 标识参考拓扑、基函数族及场插值阶次的组合。
+     *
+     * @details 默认键选择连续 P1 三角形。阶次描述场的近似空间，
+     * 网格几何阶次在物理映射准备时单独核对。
      */
     struct ElementKey {
         mesh::CellFamily family_{mesh::CellFamily::Triangle}; //!< 参考拓扑族。
@@ -34,81 +35,77 @@ namespace emberfield::fem {
     };
     /**
      * @class emberfield::fem::ReferenceElement
-     * @brief 不可变的参考有限元布局；不包含实际坐标或积分点。
-     * @details 插值自由度顺序遵循网格complete布局的顶点顺序。侧顺序仅为参数化约定，
-     * 不代表实际外法向。目录对象具有进程寿命；不允许调用者构造无效目录项。
-     * @code
-     * const auto& e=referenceElement({mesh::CellFamily::Triangle});
+     * @brief 保存参考有限元的插值节点和侧自由度布局。
+     *
+     * @details 目录提供连续节点型 Lagrange 的 P1 三角形和四面体。
+     * 参考插值节点是单位单纯形的顶点，依次为原点和各坐标轴上的单位点，
+     * 顶点顺序同时是局部自由度顺序。物理积分阶段用同一顺序关联单元实际顶点和基函数值。
+     *
+     * @par 侧布局与借用
+     * 每侧用一段有序母单元局部编号表示，侧偏移定位该段，编号可直接索引 interpolationPoints()。
+     * 例如 P1 三角形第 2 侧含局部编号 2、0。该顺序用于迹参数化，实际外法向由物理几何计算。
+     * 通过 referenceElement 获得的目录引用及其只读视图在进程生命周期内有效。
+     *
+     * @par 使用示例
+     * @code{.cpp}
+     * const ElementKey key{mesh::CellFamily::Triangle};
+     * const auto& element = referenceElement(key);
+     * const auto nodes = element.interpolationPoints();
+     * const auto edge = element.facetLocalDofs(2);
+     * const auto firstPoint = nodes[edge.front()];
+     * // firstPoint 是第 2 侧首个参考节点，坐标为 (0, 1, 0)。
      * @endcode
      */
     class ReferenceElement {
     public:
         /*!
-         * @brief 获取键；无参数无额外前提。
-         * @return 键值。
-         * @code
-         * auto k=e.key();
-         * @endcode
+         * @brief 读取完整参考有限元键。
+         * @return 拓扑、基族与阶次的组合。
          */
         [[nodiscard]] ElementKey key() const noexcept { return key_; }
         /*!
-         * @brief 获取参考维数；无参数无额外前提。
-         * @return 2或3。
-         * @code
-         * auto d=e.dimension();
-         * @endcode
+         * @brief 读取参考域维数。
+         * @return 三角形为 2，四面体为 3。
          */
         [[nodiscard]] unsigned dimension() const noexcept { return dimension_; }
         /*!
-         * @brief 获取局部DOF数；无参数无额外前提。
-         * @return 3或4。
-         * @code
-         * auto n=e.dofCount();
-         * @endcode
+         * @brief 读取局部自由度数量。
+         * @return 三角形为 3，四面体为 4。
          */
         [[nodiscard]] std::size_t dofCount() const noexcept { return interpolationPoints_.size(); }
         /*!
-         * @brief 借用参考插值节点；无参数无额外前提。
-         * @return 与DOF同序的只读视图。
-         * @code
-         * auto p=e.interpolationPoints();
-         * @endcode
+         * @brief 借用按局部自由度编号排列的插值点。
+         * @return 参考坐标的只读视图，有效期受本对象约束。
          */
         [[nodiscard]] std::span<const std::array<double, 3>> interpolationPoints() const noexcept {
             return interpolationPoints_;
         }
         /*!
-         * @brief 获取局部侧数；无参数无额外前提。
-         * @return 3或4。
-         * @code
-         * auto n=e.facetCount();
-         * @endcode
+         * @brief 读取局部侧数量。
+         * @return 三角形为 3，四面体为 4。
          */
         [[nodiscard]] std::size_t facetCount() const noexcept { return facetOffsets_.size() - 1; }
         /*!
-         * @brief 借用侧上的有序母单元DOF。
-         * @param[in] localSide 局部侧号。
-         * @pre localSide小于facetCount。
-         * @return 目录寿命内有效的视图；越界抛out_of_range。
-         * @code
-         * auto edge=e.facetLocalDofs(2);
-         * @endcode
+         * @brief 借用指定侧的有序母单元局部自由度表。
+         *
+         * @details 通过相邻两个侧偏移确定返回区间，三角形边含两个自由度，
+         * 四面体面含三个自由度。表中顺序用于参考迹参数化。
+         *
+         * @param[in] localSide 零基局部侧号。
+         * @return 指向本对象侧布局的只读视图。
+         * @throws std::out_of_range 局部侧号达到或超过 facetCount()。
          */
         [[nodiscard]] std::span<const std::size_t> facetLocalDofs(std::size_t localSide) const;
 
     private:
         /*!
-         * @brief 创建固定的有效目录项。
-         * @param[in] key 有限元键。
-         * @param[in] dimension 参考维数。
-         * @param[in] points 插值节点。
-         * @param[in] offsets 侧行边界。
-         * @param[in] facets 有序侧DOF。
-         * @pre 仅目录函数调用，所有布局合法。
-         * @note 无返回值；标准分配异常传播。
-         * @code
-         * ReferenceElement e(key,2,points,offsets,facets);
-         * @endcode
+         * @brief 由参考目录建立一个固定布局项。
+         * @param[in] key 拓扑族、基族和近似阶次。
+         * @param[in] dimension 参考域维数。
+         * @param[in] points 按局部自由度编号排列的参考插值点。
+         * @param[in] offsets 侧分段边界，首项为零，末项等于 facets 长度。
+         * @param[in] facets 按侧连接的母单元局部自由度编号。
+         * @pre 目录提供与参考拓扑一致的有效布局。
          */
         ReferenceElement(ElementKey key, unsigned dimension, std::vector<std::array<double, 3>> points,
                          std::vector<std::size_t> offsets, std::vector<std::size_t> facets);
@@ -121,10 +118,11 @@ namespace emberfield::fem {
     };
     /**
      * @struct emberfield::fem::BasisTable
-     * @brief 独立拥有的批量参考基函数值与梯度。
-     * @code
-     * auto table=evaluateBasis(key,points);
-     * @endcode
+     * @brief 持有同一参考单元在多个点评估的基函数值与参考梯度。
+     *
+     * @details values_ 按点和局部自由度展开，长度为 pointCount_*dofCount_。
+     * gradients_ 在每个点与自由度的组合后连续保存 dimension_ 个参考坐标分量。
+     * 空点批次对应空数组。物理梯度由后续积分路径根据对应的几何逆映射计算。
      */
     struct BasisTable {
         std::size_t pointCount_{}; //!< 点数；允许为0。
@@ -134,13 +132,11 @@ namespace emberfield::fem {
         std::vector<double> gradients_; //!< gradients[(q*dofCount+a)*dimension+k]，参考梯度。
     };
     /*!
-     * @brief 查询完整有限元键；不检查实际几何兼容性。
-     * @param[in] key 已注册的Triangle-P1或Tet-P1键。
-     * @pre 无。
-     * @return 进程寿命的常量目录引用；未知键抛invalid_argument，资源异常传播。
-     * @code
-     * const auto& e=referenceElement(key);
-     * @endcode
+     * @brief 按完整键获取可复用的参考有限元目录项。
+     * @param[in] key 支持连续 Lagrange 的 P1 三角形和四面体。
+     * @return 目录对象的常量引用，进程生命周期内有效。
+     * @throws std::invalid_argument 单元拓扑族、基族或阶次未注册。
+     * @throws std::bad_alloc 初始化目录项时分配失败。
      */
     [[nodiscard]] const ReferenceElement& referenceElement(const ElementKey& key);
 } // namespace emberfield::fem

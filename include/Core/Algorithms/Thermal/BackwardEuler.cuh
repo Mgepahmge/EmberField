@@ -15,10 +15,22 @@
 
 namespace emberfield::algorithms::thermal {
     /*!
-     * @brief 为一次性和复用路径计算共同的未消元后向欧拉右端。
+     * @brief 组装未施加规定温度的后向 Euler 右端。
      *
-     * @details 用已绑定的 M/dt 乘法把上一接受温度映射到输出向量，再原地叠加当前外载。
-     * 同步检查动作确认设备计算状态后，调用方可直接使用未消元右端，或交给约束消元。
+     * @details 把上一接受温度的历史贡献与候选终点的全局载荷合并。
+     *
+     * @par 离散方程与输入时刻
+     * 将瞬态热传导的半离散方程 M*dT/dt+K*T=f 在候选终点离散，令 dt 为实际步长。
+     * M 是一致热容量矩阵，K 包含导热与对流矩阵，f 包含体源、外向通量及环境温度载荷。
+     * M/dt 必须使用同一个实际步长构造，事件分割产生短步时也应采用该短步的长度。
+     * 本入口通过 massOperation 借用已经准备的乘法资源，内部没有重新缩放容量的步骤。
+     *
+     * @par 执行顺序与同步
+     * 1. 使用 previous 作为 SpMV 输入，直接覆盖 rhs 中的历史贡献。
+     * 2. 读取 load 与当前 rhs，逐自由度进行原地加法，由设备状态字记录不可表示的结果。
+     * 3. 调用 verify 完成调用者定义的检查。实际同步行为取决于此回调的契约。
+     *    检查成功后 rhs 可作为完整方程的右端或下一阶段消元的输入。
+     *
      * @tparam Operations 提供设备矩阵向量乘法的借用类型。
      * @tparam Verify 可调用的设备状态检查类型。
      * @param[in,out] massOperation 已绑定缩放容量矩阵的运算接口。
@@ -31,7 +43,9 @@ namespace emberfield::algorithms::thermal {
      * @note 运算或状态检查失败时，rhs 可能已部分写入。
      *
      * @code{.cpp}
-     * auto verify = [&status] { status.verify(); };
+     * auto verify = [&status] {
+     *     status.verify();
+     * };
      * assembleBackwardEulerRhs(massOperation, load, previous, rhs, status.data(), verify);
      * @endcode
      */
@@ -46,15 +60,25 @@ namespace emberfield::algorithms::thermal {
         std::invoke(verify);
     }
     /*!
-     * @brief 借用固定计划构造并消元后向欧拉右端。
+     * @brief 构造适用于已消元后向 Euler 矩阵的本步右端。
      *
-     * @details 先将已绑定的缩放容量算子作用于已接受温度，再向历史工作向量叠加当前外载。
-     * 在进入消元前用调用者提供的同步检查动作确认组合结果有效。
+     * @details 使用同一未消元系统的历史项和本步规定温度建立求解右端。
      *
-     * 随后以原始矩阵将自由行上的约束列贡献移至右端，约束行使用本步规定温度。
-     * 此步骤只写右端，消元后的系数矩阵由上层提前构建并复用。
+     * @par 固定约束布局下的重复组装
+     * 设自由自由度集合为 F，规定温度自由度集合为 D。原方程的自由行可写成
+     * A_FF*T_F + A_FD*g_D = b_F，消元后右端为 b_F-A_FD*g_D。
+     * 即使相邻时间步的掩码相同，g_D 与 b_F 仍可随时间改变。
+     * 因此右端校正每步使用完整的 original，保留其中连接自由列和规定列的系数。
+     * 已经消元的矩阵中这些系数为零，无法提供此项历史及边界校正所需的信息。
      *
-     * 二次检查成功后右端可进入求解。算子或检查抛出异常时，历史或右端可能已被部分写入。
+     * @par 数据流与失败路径
+     * 先形成 history，第一次验证成功后才进入第二阶段。设备消元逐行计算：
+     * - mask[i] 非零时，rhs[i] 直接写入 prescribed[i]。
+     * - 自由行遍历原 CSR 行，将所有规定列的系数乘对应规定温度后从 history[i] 扣除。
+     * - 矩阵输出为空指针，故计算只写目标向量及状态字。
+     * 最后再次调用 verify，正常返回的 rhs 与相同掩码预先消元的左端相配。
+     * history 与 rhs 独立存储，使未消元的载荷仍可供调用者读取。
+     *
      * @tparam Operations 只借用(M/dt)计划的乘法接口。
      * @tparam Verify 不拥有状态的同步检查动作。
      * @param[in] original 未消元A0。
@@ -68,9 +92,9 @@ namespace emberfield::algorithms::thermal {
      * @param[in,out] flag 由调用者清零、由设备原语写入的状态字。
      * @param[in] verify 同步检查flag，数值错误抛overflow_error。
      * @pre 规范同形同设备，输出互不交叠且与输入不交叠，mask/g长n；本函数不分配存储。
-     * @note 无；失败不发布输出，scratch可部分修改。
-     * @code
-     * backwardEulerRhs(a,op,f,old,mask,g,history,rhs,flag,verify);
+     * @note 失败不发布输出，scratch可部分修改。
+     * @code{.cpp}
+     * backwardEulerRhs(a, op, f, old, mask, g, history, rhs, flag, verify);
      * @endcode
      */
     template <class Operations, class Verify>

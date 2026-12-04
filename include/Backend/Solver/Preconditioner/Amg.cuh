@@ -3,10 +3,16 @@
  * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 提供 GPU 聚合型代数多重网格预条件子。
  *
- * @details setup 在规范化矩阵上依次建立强图、聚合、Galerkin 粗层和粗求解状态。每层保存数值上下文和可选前后平滑器，apply
- * 用 Core 执行 V、W 或 F 循环。
+ * @details Backend 入口 Amg 管理层矩阵快照、各阶段平滑器、细粗传输表和粗层求解资源。
+ * setup 将单层粗化交给 Core，逐层组织结果并在准备完成后发布整套状态。
+ * apply 借出层操作给 Core 的 V、W 或 F 循环，将首层校正写回调用方。
  *
- * 配置和层统计可用于区分尺寸目标、层数上限与无法继续粗化。新候选整体成功后才替换活跃层次，移动对象转移整套资源。
+ * AmgPreOptions 控制层次与循环。SmootherFactories 分别提供前平滑、后平滑与粗层回退的组件，
+ * 各组件的配置由相应工厂持有。AmgLevelStatistics 描述已准备的层次，可与循环访问计数一同用于诊断。
+ *
+ * @see emberfield::Amg
+ * @see emberfield::algorithms::multigrid::coarsenLevel
+ * @see emberfield::algorithms::multigrid::executeCycle
  */
 #pragma once
 #include <Backend/Solver/LinearAlgebra/IterationValidation.cuh>
@@ -24,30 +30,36 @@
 namespace emberfield {
     /**
      * @struct emberfield::AmgPreOptions
-     * @brief 配置 YHAMG-GPU 原生聚合层次和循环。
-     * @code{.cpp}
-     * AmgPreOptions<double> o;
-     * o.cycle_ = AmgCycle::W;
-     * @endcode
+     * @brief 保存 AMG 的粗化策略、循环类型和细层平滑开关。
+     *
+     * @details 层号从零开始，maxLevels_ 包含输入矩阵所在的首层。粗层尺寸是停止粗化的目标，
+     * 实际末层也可能因空强图或无有效收缩而大于该值。前后平滑开关只控制相应阶段是否启用，
+     * 扫描次数和权重由该阶段的平滑器配置提供。
+     *
+     * @tparam T 保存强连接阈值的实数类型，支持 float 和 double。
+     * @see emberfield::Amg
      */
     template <linalg::Scalar T>
     struct AmgPreOptions {
-        int maxLevels_{20}; //!< 最大层数，1..20。
-        int coarseRows_{64}; //!< 目标粗阶数，1..64。
-        int matchingRounds_{8}; //!< 每阶段同步匹配轮数，1..8。
+        int maxLevels_{20}; //!< 层数上限，取 1 至 20，包含首层。
+        int coarseRows_{64}; //!< 停止粗化的目标阶数，取 1 至 64。
+        int matchingRounds_{8}; //!< 每个匹配阶段的同步轮数，取 1 至 8。
         bool preSmooth_{true}; //!< 是否启用细层前平滑。
         bool postSmooth_{true}; //!< 是否启用细层后平滑。
-        T strengthThreshold_{T(0.25)}; //!< 相对行最大非对角阈值。
+        T strengthThreshold_{T(0.25)}; //!< 相对于行内最大非对角绝对值的有限阈值，取 [0, 1]。
         bool absorbSingletons_{true}; //!< 两轮单点吸收。
         bool compactSortKeys_{false}; //!< 使用紧凑坐标键。
         AmgCycle cycle_{AmgCycle::V}; //!< 循环类型。
     };
     /**
      * @struct emberfield::AmgLevelStatistics
-     * @brief 每层规模和聚合统计。
-     * @code{.cpp}
-     * auto n = amg.levelStatistics()[0].rows_;
-     * @endcode
+     * @brief 记录已准备层矩阵的规模及其向下一层粗化的聚合分布。
+     *
+     * @details 统计按层号从细到粗排列。aggregateSizes_[k-1] 表示含 k 个细点的聚合个数。
+     * 终止层的直方图各项为零，即使形成过未能缩小规模的候选聚合。
+     * nonzeros_ 统计 CSR 存储条目，包含仍保留在模式中的显式零。
+     *
+     * @see emberfield::Amg::levelStatistics
      */
     struct AmgLevelStatistics {
         std::size_t rows_{}, //!< 本层矩阵行数。
@@ -56,50 +68,89 @@ namespace emberfield {
     };
     /**
      * @class emberfield::Amg
-     * @brief 组合独立 GPU 运算的非平滑聚合 AMG 预条件子。
-     * @tparam T float/double。
-     * @tparam I 32/64 位索引。
-     * @par 算法与组件
-     * 使用用户非公开 YHAMG-GPU 原生路径：GPU 双向强图、两阶段同步互选匹配与图收缩、
-     * 两轮单点吸收、分片常数 P、直接归并 Ac=P^T*A*P。每聚合最多四点，粗矩阵非零数
-     * 不增加。不使用平滑延拓、截断、SpGEMM 或 cuSOLVER。AMG 源文件内的独立运算负责
-     * setup、传输、粗解与循环调度；内部类型不会通过安装头文件公开。Amg 组合这些元件与
-     * 每层独立 Smoother，不继承存储类型。
-     * @par 粗层和停止
-     * 所有层验证有限数值、非零对角和有限倒数。目标阶数、最大层数、空强图或不能收缩
-     * 均可终止。粗层 <=64 阶使用 GPU 部分主元 LU，阈值与参考一致；奇异 LU 或较大
-     * 终止层执行工厂提供的回退动作，默认使用八次 Jacobi。
-     * @par 循环与初值
-     * V 单次误差递归；W 对同一粗右端迭代两次且第二次保留第一次解；F 先限制原右端
-     * 递归生成初值、延拓覆盖、再作 V 修正，与参考 F 语义一致。apply 从零开始，允许
-     * rhs/x 别名，保持输出策略和地址。使用固定线性平滑和粗层回退时，固定层次上的循环构成线性近似逆动作。
-     * @par 生命周期与执行
-     * setup 完整构建临时状态，成功才替换，失败保留旧状态。apply 复用缓存，不可并发。
-     * 原生 setup 使用 double/int；float/宽索引在 GPU 边界转换，结构受 int32 容量限制。
-     * 迭代计算使用 T/I。融合内核与 CUDA Graph 未绑定到组件，因此不承诺参考原版性能；
-     * 此处保留完整数值阶段，并用解耦运算支持三种调度。
-     * @par 使用示例
-     * @code{.cpp}
-     * // matrix 使用与 rhs、correction 相同的设备。correction 已按行数分配。
-     * AmgPreOptions<double> options;
-     * options.cycle_ = AmgCycle::F;
-     * Amg<double> preconditioner(options);
+     * @brief 构建并复用 GPU 聚合层次，为外层迭代提供多重网格校正。
      *
-     * preconditioner.setup(matrix);
-     * preconditioner.apply(rhs, correction);
-     * const auto& levels = preconditioner.levelStatistics();
-     * // 可在重新 setup 前读取层规模，correction 可用于外层迭代。
+     * @details 每次 apply 将给定右端映射为首层校正。Backend 保存层次和设备资源，
+     * Core 根据配置组织一次 V、W 或 F 循环。实例可独立应用，也可经 Preconditioner 接口
+     * 交给外层求解器，由外层求解器在准备系数矩阵时调用 setup。
+     *
+     * @par 输入矩阵与数值契约
+     * 输入须为非空有限 CSR 方阵。粗化使用 double 系数和 32 位索引，原矩阵的行数须小于
+     * INT_MAX，存储条目数须至多为 INT_MAX / 2。各层须有非零对角，并在粗化精度和
+     * 应用精度中均具有有限的倒数。使用 PCG 时，调用方还须保证整个预条件动作固定、线性
+     * 且对称正定。固定预算的 Krylov 平滑可能随右端改变系数，应按实际组合判断适用性。
+     *
+     * @par 准备、应用与复用
+     * 1. 构造时保存 AMG 配置与工厂。启用的细层阶段各自取得独立的平滑器实例。
+     * 2. setup 在矩阵设备上从首层逐次粗化。每层保存矩阵上下文与工作向量，有下一层时再保存
+     *    传输表及启用的平滑器。末层不超过 64 行时尝试部分主元 LU，无法取得可用因子时启用回退工厂。
+     * 3. apply 保存右端，从零开始运行配置的循环，再把校正复制到调用方的输出向量。
+     *    对同一系数矩阵的后续右端可复用已准备的资源。系数或稀疏结构改变后须重新 setup。
+     *
+     * @par 所有权与失败边界
+     * 各层持有独立的矩阵和工作状态。成功准备后可释放原矩阵。实例禁止复制，移动时转移层次和工厂。
+     * 重新准备的候选与旧层次可同时占用显存。候选准备失败时，上一成功层次仍可服务原矩阵。
+     * apply 中途失败可能留下部分工作向量及访问统计。调用方须串行使用同一实例，并在引用的层统计失效前读取或复制。
+     *
+     * @tparam T 应用阶段矩阵和向量的实数精度，支持 float 和 double。
+     * @tparam I CSR 索引类型，须满足 CsrIndex。内部粗化仍遵守 32 位容量限制。
+     *
+     * @par 使用示例
+     * matrix 是满足上述契约的 CSR 方阵。rhs 与 correction 已在矩阵设备上分配，长度等于矩阵行数。
+     * 示例配置独立的分阶段平滑器，再经抽象预条件接口准备和应用。
+     * @code{.cpp}
+     * const emberfield::JacobiSmrOptions<double> preOptions{1, 0.75};
+     * const emberfield::JacobiSmrOptions<double> postOptions{2, 0.75};
+     *
+     * emberfield::Amg<double>::SmootherFactories factories;
+     * factories.pre_ = [preOptions] {
+     *     return std::make_unique<emberfield::Jacobi<double>>(preOptions);
+     * };
+     * factories.post_ = [postOptions] {
+     *     return std::make_unique<emberfield::Jacobi<double>>(postOptions);
+     * };
+     *
+     * emberfield::AmgPreOptions<double> options;
+     * options.cycle_ = emberfield::AmgCycle::W;
+     * auto amg = std::make_unique<emberfield::Amg<double>>(options, std::move(factories));
+     * const auto& hierarchy = *amg;
+     * std::unique_ptr<emberfield::Preconditioner<double>> action = std::move(amg);
+     * action->setup(matrix);
+     * action->apply(rhs, correction);
+     *
+     * const auto layers = hierarchy.levelCount();
+     * const auto visits = hierarchy.lastCycleVisits();
+     * // correction 可供外层迭代使用。visits 是本次应用的统计副本。
      * @endcode
+     *
+     * @see emberfield::Preconditioner
+     * @see emberfield::AmgPreOptions
+     * @see emberfield::algorithms::multigrid::executeCycle
      */
     template <linalg::Scalar T, CsrIndex I = int>
     class Amg final : public Preconditioner<T, I> {
     public:
         using SmootherFactory = std::function<std::unique_ptr<Smoother<T, I>>()>; //!< 独立组件工厂。
         /**
-         * @struct SmootherFactories
-         * @brief 分别指定三个阶段的平滑器构造方式。
-         * @details 每次调用必须返回新的实例，允许各阶段使用不同组件或参数。
-         * 空工厂使用该阶段的默认 Jacobi。粗层工厂在直接求解不可用时才调用。
+         * @struct emberfield::Amg::SmootherFactories
+         * @brief 保存三种平滑阶段各自的组件工厂。
+         *
+         * @details AMG 为每个启用的细层阶段调用对应工厂，为末层回退最多调用一次粗层工厂。
+         * 每次调用须返回尚未绑定层矩阵的独占平滑器，由 AMG 在所属设备调用 setup。
+         * 空工厂选用该阶段的默认 Jacobi。工厂若捕获外部引用，被借用对象须覆盖以后所有需要该工厂的 setup。
+         *
+         * @par 使用示例
+         * 按值捕获配置可使工厂在原配置变量离开作用域后继续使用。下面只定制前平滑。
+         * @code{.cpp}
+         * const emberfield::JacobiSmrOptions<double> smoothing{2, 0.7};
+         * emberfield::Amg<double>::SmootherFactories factories;
+         * factories.pre_ = [smoothing] {
+         *     return std::make_unique<emberfield::Jacobi<double>>(smoothing);
+         * };
+         * emberfield::Amg<double> action({}, std::move(factories));
+         * action.setup(matrix);
+         * action.apply(rhs, correction);
+         * @endcode
          */
         struct SmootherFactories {
             SmootherFactory pre_; //!< 前平滑工厂。
@@ -108,16 +159,18 @@ namespace emberfield {
         };
 
         /*!
-         * @brief 保存 AMG 阶段配置与独立的组件工厂。
-         * @param[in] options 配置。
-         * @param[in] factories 为各阶段独立创建平滑器。
-         * @pre 配置合法。外层算法若要求固定线性或对称正定，调用方须据此选择平滑与粗层回退。
-         * @note 无返回值。
-         * @details 前后平滑分别在阶段开启时创建。粗层直接求解不可用时创建粗层回退。
-         * 默认 Jacobi 在前后阶段各扫一次，粗层扫八次。权重和扫描数属于平滑器配置。
-         * @code{.cpp}
-         * Amg<double> amg(options);
-         * @endcode
+         * @brief 保存 AMG 选项和各阶段的平滑器工厂。
+         *
+         * @details 构造阶段检查层数、粗层目标、匹配轮数、强连接阈值与循环枚举。
+         * 空的前后工厂分别补为一次 Jacobi 扫描，空的粗层回退工厂补为八次 Jacobi 扫描，
+         * 三者的默认权重均为 0.75。此时只选择构造方式，矩阵资源在 setup 中创建。
+         *
+         * @param[in] options AMG 层次构建和循环选项。
+         * @param[in] factories 按值接收的组件工厂，允许为空。
+         * @throws std::invalid_argument 层数、粗阶数、匹配轮数、阈值或循环取值无效。
+         * @note 工厂对象的复制及存储分配异常向调用方传播。
+         *
+         * @see emberfield::Amg::SmootherFactories
          */
         explicit Amg(AmgPreOptions<T> options = {}, SmootherFactories factories = {}) :
             options_(options), customCoarse_(static_cast<bool>(factories.coarse_)), factories_(std::move(factories)) {
@@ -138,7 +191,14 @@ namespace emberfield {
                 factories_.coarse_ = [] { return std::make_unique<Jacobi<T, I>>(JacobiSmrOptions<T>{8, T(0.75)}); };
             }
         }
-        /** @brief 将同一工厂用于前后平滑，沿用默认粗层回退。 */
+        /*!
+         * @brief 将同一工厂的两份实例用于前平滑和后平滑。
+         *
+         * @param[in] options AMG 层次构建和循环选项。
+         * @param[in] factory 可复制的工厂，每次调用返回独立的组件。
+         * @throws std::invalid_argument AMG 选项不合法。
+         * @note 粗层回退采用默认 Jacobi。工厂为空时，前后平滑也采用各自的默认值。
+         */
         Amg(AmgPreOptions<T> options, SmootherFactory factory) : Amg(options, {factory, std::move(factory), {}}) {}
         /*!
          * @brief 释放层次及 GPU 缓存，无参数、无返回值。
@@ -173,25 +233,37 @@ namespace emberfield {
          */
         Amg& operator=(Amg&& other) noexcept = default;
         /*!
-         * @brief 建立并以成功候选替换整套 GPU 聚合层次。
+         * @brief 从输入矩阵构建并提交完整的 AMG 层次。
          *
-         * @details
-         * 先在矩阵所属设备复制并转换 CSR，建立规范的 double
-         * 粗化输入。每层重用聚合工作区，核对当前层对角和强度数据，在必要时准备独立前后平滑器；
-         * 达到粗阶数、层数预算或无有效收缩时停止。
+         * @details 准备期间由作用域守卫切换到矩阵设备，并在离开作用域时恢复原设备。
+         * 输入先复制到设备全局存储，再转换并规范化为内部粗化格式。重复位置在规范化时求和。
+         * 首层和后续各层都在原生精度下检查数值和对角，转换为应用类型后再检查逆对角。
          *
-         * 可直接 LU
-         * 时在设备建立粗因子，其余情形准备配置指定的粗层回退。整个候选包含层次、统计和循环时需要的缓存，全部成功后才替换原状态。因此
-         * setup 抛出异常后仍可按旧矩阵契约使用之前成功的状态。
-         * @param[in] matrix 输入方阵。
-         * @pre 非空有限，各层对角有效，原生图容量可表示。
-         * @note 本函数无返回值。
-         * @throws std::invalid_argument 非法数值、对角或空工厂。
-         * @throws std::length_error 原生图容量不足。
+         * @par 逐层构造与停止条件
+         * 当前层的运算上下文、右端项、近似解和残差随层保存。单层粗化依次检查尺寸目标、层数上限、
+         * 空强图和聚合后能否严格缩小。成功粗化时保存传输表、聚合统计及已启用的平滑器，
+         * 再将得到的粗矩阵用作下一层输入。停止时将当前层作为末层。
+         *
+         * @par 粗层路径与提交
+         * 末层至多 64 行时尝试 GPU 部分主元 LU。若分解报告奇异，或末层尺寸超过直接求解容量，
+         * 则调用粗层回退工厂并准备返回的平滑器。最后分配逐层访问计数，再用完整候选替换旧状态。
+         * 输入矩阵在此之后可独立释放，下一次 apply 可复用本次创建的全部层资源。
+         * 排序和匹配工作区仅在本次准备期间存活，供各层依次借用。
+         *
+         * @param[in] matrix 待准备的有限非空 CSR 方阵，借用到本函数返回。
+         * @pre 调用方已同步对 matrix 的外部访问。行数小于 INT_MAX，存储条目数至多为 INT_MAX / 2。
+         * 各层须满足对角要求，且所选平滑器的矩阵前置条件成立。
+         * @throws std::invalid_argument 矩阵形状、结构、有限性或对角检查失败，或工厂返回空指针。
+         * @throws std::length_error 矩阵转换超出原生索引容量。
+         * @throws CudaError 设备切换、分配或设备运算失败。
+         * @note 工厂和平滑器抛出的异常向调用方传播。候选构建失败时保留此前成功的状态。
+         * @see emberfield::algorithms::multigrid::coarsenLevel
+         * @see emberfield::Amg::levelStatistics
          *
          * @code{.cpp}
          * amg.setup(matrix);
-         * const auto levels = amg.levelCount();
+         * const auto& levels = amg.levelStatistics();
+         * const auto& coarsePath = amg.coarseSolver();
          * @endcode
          */
         void setup(const CsrMatrix<T, I>& matrix) override {
@@ -248,19 +320,36 @@ namespace emberfield {
             state_ = std::move(next);
         }
         /*!
-         * @brief 从零初值应用一次固定 V、W 或 F 多重网格循环。
+         * @brief 从零初值执行一次多重网格循环并写回首层校正。
          *
-         * @details
-         * 验证向量与首层状态相容，保存输入右端并将循环访问计数清零。算法通过独立层运算执行平滑、限制、粗求解和延拓，循环类型决定粗层重复访问次序。
+         * @details 确认已有准备状态后，核对向量长度与设备，并把 rhs 复制到首层内部向量。
+         * 随后将访问计数清零，通过 CycleAdapter 把工作向量和已准备的层操作借给 Core。
+         * 输出的初值不参与本次计算。
          *
-         * 返回前把首层解复制到调用者的向量，保留目标存储，输入与输出可别名。统计记录本次实际访问数；发生异常时统计与工作区可能已修改。
-         * @param[in] rhs 右端。
-         * @param[out] x 输出，可与 rhs 别名。
-         * @pre setup 成功，尺寸设备匹配，支持全部内存策略。
-         * @note 本函数无返回值。
+         * @par 循环与写回
+         * V 循环在每个可粗化层前平滑、限制残差、求粗层误差、延拓累加并后平滑。
+         * W 循环在同一粗右端上再次递归，第二次继续使用第一次得到的粗层近似解。
+         * F 循环先限制原右端以构造嵌套初值，再用 V 循环校正。末层根据 setup 的结果调用 LU
+         * 或回退平滑。整个循环成功后才将首层解复制到 x，并保留 x 的原存储策略。
+         *
+         * @par 重复应用
+         * 对同一矩阵的多个右端复用各层矩阵、因子、平滑器和缓冲区。
+         * 每次应用的开销随实际访问的层和配置的平滑动作增长，可通过 lastCycleVisits 读取访问次数。
+         * F 循环中在同一层发起的 V 校正也记作一次访问。
+         *
+         * @param[in] rhs 首层右端，长度等于首层行数，可与 x 引用同一对象。
+         * @param[out] x 接收首层校正，长度和设备与 rhs 及首层矩阵一致。
+         * @pre setup 已成功，输入输出的外部访问已同步，同一实例串行使用。
+         * @throws std::logic_error 尚无已准备状态。
+         * @throws std::invalid_argument 向量尺寸或设备不匹配。
+         * @note 循环中抛出的异常向调用方传播，此时尚未执行最终写回，内部工作区与访问计数可能已部分更新。
+         * @see emberfield::Amg::lastCycleVisits
+         * @see emberfield::algorithms::multigrid::executeCycle
          *
          * @code{.cpp}
-         * amg.apply(b, z);
+         * amg.apply(rhs, correction);
+         * const auto visits = amg.lastCycleVisits();
+         * // correction 保存首层校正，visits 是本次循环的统计副本。
          * @endcode
          */
         void apply(const Vector<T>& rhs, Vector<T>& x) override {
@@ -278,60 +367,46 @@ namespace emberfield {
             x.copyDataFrom(first.x_);
         }
         /*!
-         * @brief 查询层数，无参数、无约束。
-         * @return 层数。
-         * @code{.cpp}
-         * amg.levelCount();
-         * @endcode
+         * @brief 查询当前已准备层次的层数。
+         * @return 从输入层到末层的总层数。未成功准备时返回零。
          */
         std::size_t levelCount() const noexcept { return state_ ? state_->levels_.size() : 0; }
         /*!
-         * @brief 查询层统计，无参数。
-         * @pre setup 成功。
-         * @return 只读统计。
-         * @code{.cpp}
-         * amg.levelStatistics();
-         * @endcode
+         * @brief 取得从细到粗排列的层统计。
+         * @return 当前状态中统计数组的只读引用。成功替换或销毁该状态后，引用失效。
+         * @throws std::logic_error 尚无已准备状态。
          */
         const std::vector<AmgLevelStatistics>& levelStatistics() const { return state().statistics_; }
         /*!
-         * @brief 查询停止原因，无参数。
-         * @pre setup 成功。
-         * @return 描述。
-         * @code{.cpp}
-         * amg.stopReason();
-         * @endcode
+         * @brief 取得末层停止粗化的原因。
+         * @return 当前状态保存的原因字符串的只读引用。替换或销毁该状态后，引用失效。
+         * @throws std::logic_error 尚无已准备状态。
          */
         const std::string& stopReason() const { return state().stopReason_; }
         /*!
-         * @brief 查询粗层路径，无参数。
-         * @pre setup 成功。
-         * @return 描述。
-         * @code{.cpp}
-         * amg.coarseSolver();
-         * @endcode
+         * @brief 查询当前末层选用的求解路径。
+         * @return 描述直接 LU、默认 Jacobi 回退或自定义回退的只读字符串引用。替换或销毁该状态后，引用失效。
+         * @throws std::logic_error 尚无已准备状态。
          */
         const std::string& coarseSolver() const { return state().coarseSolver_; }
         /*!
-         * @brief 查询最近 apply 的每层访问数，无参数。
-         * @pre setup 成功。
-         * @return 计数。
-         * @code{.cpp}
-         * amg.lastCycleVisits();
-         * @endcode
+         * @brief 取得各层循环访问次数。
+         * @return 按层号排列的只读引用。setup 后计数为零，后续有效的 apply 会重置并更新计数。
+         * 循环异常中止时可见部分计数，成功替换或销毁状态后引用失效。
+         * @throws std::logic_error 尚无已准备状态。
          */
         const std::vector<std::size_t>& lastCycleVisits() const { return state().visits_; }
 
     private:
         /**
          * @struct emberfield::Amg::Level
-         * @brief 保存单层矩阵、平滑器和细粗传输资源。
+         * @brief 持有单层矩阵、循环向量及可选的细粗传输资源。
          *
-         * @details
-         * 层拥有已绑定系数的迭代上下文以及 rhs、x 和 residual
-         * 所需的工作向量。对于可继续粗化的层，独立前后平滑器与到下层的传输表随层持有。
+         * @details context_ 保存矩阵快照和已绑定运算。三个工作向量等长，分别承载右端、近似解和限制前的残差。
+         * 非末层拥有一份到下一层的传输表，并按阶段配置持有独立平滑器。
+         * 末层的 LU 或回退平滑器由整套 State 持有。各层随 State 整体发布和释放。
          *
-         * 多个循环顺序复用同一层数据。循环适配器按当前访问顺序更新向量，层本身不决定 V、W 或 F 的调度。
+         * @see emberfield::Amg::CycleAdapter
          */
         struct Level {
             linalg::IterationContext<T, I> context_; //!< 本层矩阵运算。
@@ -342,30 +417,26 @@ namespace emberfield {
                 post_; //!< 后平滑器。
             std::unique_ptr<algorithms::multigrid::AggregateTransfer> transfer_; //!< 到下一层的传输。
             /*!
-             * @brief 分配层缓存。
-             * @param[in] a 矩阵。
-             * @pre 当前设备正确。
-             * @note 无返回值。
-             * @code{.cpp}
-             * Level l(a);
-             * @endcode
+             * @brief 从层矩阵建立迭代上下文和三个等长的设备工作向量。
+             * @param[in] a 当前层的有效 CSR 方阵。
+             * @pre 当前 CUDA 设备为矩阵所属设备。
+             * @throws CudaError 创建设备资源或分配向量失败。
+             * @note 平滑器和传输表由 setup 在确认存在下一层后准备。
              */
             explicit Level(const CsrMatrix<T, I>& a) :
                 context_(a), rhs_(a.rowCount()), x_(a.rowCount()), residual_(a.rowCount()) {}
         };
         /**
          * @struct emberfield::Amg::State
-         * @brief 保存整套可应用的多重网格层次。
+         * @brief 持有一次成功准备的完整多重网格层次。
          *
-         * @details
-         * 候选在 setup 中积累从细到粗的层对象、层统计、终止原因和粗求解资源。粗层可拥有已分解的 LU，或在需要时使用固定
-         * 粗层备选平滑器。
-         *
-         * 只有候选全部成功才替换对象内的活跃状态，保证失败后的旧层仍能按原矩阵处理。apply
-         * 复用各层工作数组并重新填写访问次数。
+         * @details levels_、statistics_ 与 visits_ 用相同层号索引。
+         * 末层要么拥有可用的 LU 因子，要么拥有已准备的回退平滑器。
+         * 准备期间由 setup 独占候选。发布后矩阵与传输结构固定，循环可修改工作向量和访问计数。
+         * 重新准备成功或析构时，旧状态随其设备资源整体释放。
          */
         struct State {
-            std::vector<std::unique_ptr<Level>> levels_; //!< 从细到粗层次。
+            std::vector<std::unique_ptr<Level>> levels_; //!< 各层的独占资源，按细层至粗层顺序排列。
             std::vector<AmgLevelStatistics> statistics_; //!< 层规模与聚合统计。
             std::vector<std::size_t> visits_; //!< 最近循环访问数。
             algorithms::multigrid::CoarseFactor factor_; //!< GPU 粗层因子。
@@ -375,51 +446,40 @@ namespace emberfield {
         };
         /**
          * @struct emberfield::Amg::CycleAdapter
-         * @brief 把 Core 多重网格调度连接到具体层资源。
+         * @brief 将 Core 的层次调度接到 Backend 持有的矩阵和向量上。
          *
-         * @details
-         * 适配器借用活跃层次，按调度的层号执行清零、前后平滑、粗解、残差限制及延拓。适配器还记录各层的实际访问数。
-         *
-         * 适配器不会夺取矩阵或多重网格状态所有权，其生命周期覆盖单次
-         * apply。外部由预条件接口选择循环并把最后首层解写回。
+         * @details 适配器按层号提供访问计数、初值清零、前后平滑、粗解与传输。
+         * 限制操作覆盖下一层的右端。延拓将下一层解累加到本层近似解。粗层回退会从当前粗层初值继续，
+         * 因此 W 循环第二次访问可以保留第一次的结果。决定清零和递归时机的是 Core 的 executeCycle。
          *
          * @par 使用示例
-         *
+         * 以下为外层 apply 的接入方式。state_ 在整个周期中有效，首层右端已经写入，
+         * 逐层访问计数已归零。
          * @code{.cpp}
          * CycleAdapter adapter{*state_};
-         * executeCycle(options_.cycle_, 0, adapter, true);
+         * algorithms::multigrid::executeCycle(options_.cycle_, 0, adapter, true);
+         * const auto& fineSolution = state_->levels_.front()->x_;
+         * x.copyDataFrom(fineSolution);
          * @endcode
          */
         struct CycleAdapter {
             State& state_; //!< apply 期间的有效状态。
             /*!
-             * @brief 判定粗层。
-             * @param[in] d 层号。
-             * @pre 层号有效。
-             * @return 是否最粗层。
-             * @code{.cpp}
-             * adapter.isCoarsest(0);
-             * @endcode
+             * @brief 判断给定层号是否为末层。
+             * @param[in] d 从零开始的有效层号。
+             * @retval true 当前层是已准备层次的末层。
+             * @retval false 当前层具有可访问的下一层。
              */
             bool isCoarsest(std::size_t d) const { return d + 1 == state_.levels_.size(); }
             /*!
-             * @brief 记录访问。
-             * @param[in] d 层号。
-             * @pre 层号有效。
-             * @note 无返回值。
-             * @code{.cpp}
-             * adapter.begin(0);
-             * @endcode
+             * @brief 为当前层累计一次调度访问。
+             * @param[in] d 从零开始的有效层号。
              */
             void begin(std::size_t d) { ++state_.visits_[d]; }
             /*!
-             * @brief 清零初值。
-             * @param[in] d 层号。
-             * @pre 层号有效。
-             * @note 无返回值。
-             * @code{.cpp}
-             * adapter.clear(0);
-             * @endcode
+             * @brief 将指定层的近似解清零。
+             * @param[in] d 从零开始的有效层号。
+             * @note 保留该层右端。
              */
             void clear(std::size_t d) {
                 EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Amg<T, I>::CycleAdapter::clear",
@@ -428,13 +488,14 @@ namespace emberfield {
                 l.context_.clear(l.x_);
             }
             /*!
-             * @brief 调用独立粗层 LU 或从当前值执行配置的回退平滑。
-             * @param[in] d 最粗层。
-             * @pre 状态完整。
-             * @note 无返回值。
-             * @code{.cpp}
-             * adapter.coarseSolve(d);
-             * @endcode
+             * @brief 用本层右端求粗层解。
+             *
+             * @details LU 因子可用时，以三角求解结果覆盖本层近似解。回退平滑器启用时，
+             * 以当前近似解为初值执行其配置的平滑。W 循环第二次访问末层时，回退可以沿用已有初值。
+             *
+             * @param[in] d 末层层号。
+             * @pre 调度器已准备当前右端和近似解，状态持有可用因子或回退组件。
+             * @note 粗求解抛出的异常向本次 apply 传播。
              */
             void coarseSolve(std::size_t d) {
                 EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Amg<T, I>::CycleAdapter::coarseSolve",
@@ -448,13 +509,9 @@ namespace emberfield {
                 }
             }
             /*!
-             * @brief 前平滑。
-             * @param[in] d 非粗层。
-             * @pre 状态完整。
-             * @note 无返回值。
-             * @code{.cpp}
-             * adapter.preSmooth(0);
-             * @endcode
+             * @brief 用本层右端及当前解执行已配置的前平滑。
+             * @param[in] d 具有下一层的有效层号。
+             * @note 该阶段禁用时保留当前解。平滑器异常向调用方传播。
              */
             void preSmooth(std::size_t d) {
                 EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Amg<T, I>::CycleAdapter::preSmooth",
@@ -465,13 +522,9 @@ namespace emberfield {
                 }
             }
             /*!
-             * @brief 后平滑。
-             * @param[in] d 非粗层。
-             * @pre 状态完整。
-             * @note 无返回值。
-             * @code{.cpp}
-             * adapter.postSmooth(0);
-             * @endcode
+             * @brief 在延拓后的当前解上执行已配置的后平滑。
+             * @param[in] d 具有下一层的有效层号。
+             * @note 该阶段禁用时保留当前解。平滑器异常向调用方传播。
              */
             void postSmooth(std::size_t d) {
                 EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Amg<T, I>::CycleAdapter::postSmooth",
@@ -482,13 +535,9 @@ namespace emberfield {
                 }
             }
             /*!
-             * @brief F 嵌套初值所需的原右端限制。
-             * @param[in] d 非粗层。
-             * @pre 状态完整。
-             * @note 无返回值。
-             * @code{.cpp}
-             * adapter.restrictRhs(0);
-             * @endcode
+             * @brief 限制本层原右端以构建 F 循环的嵌套初值。
+             * @param[in] d 具有下一层的有效层号。
+             * @note 覆盖下一层右端，保留本层右端和解。
              */
             void restrictRhs(std::size_t d) {
                 EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Amg<T, I>::CycleAdapter::restrictRhs",
@@ -497,13 +546,15 @@ namespace emberfield {
                 algorithms::multigrid::restrictAggregates(*l.transfer_, l.rhs_, state_.levels_[d + 1]->rhs_);
             }
             /*!
-             * @brief 分别调用残差和限制，构造粗层误差右端。
-             * @param[in] d 非粗层。
-             * @pre 状态完整。
-             * @note 无返回值。
-             * @code{.cpp}
-             * adapter.restrictResidual(0);
-             * @endcode
+             * @brief 计算本层真实残差并生成下一层的误差右端。
+             *
+             * @details 先用本层矩阵、右端和当前解求 rhs - A*x，覆盖本层残差缓冲。
+             * 再按本层传输表对残差求聚合和，覆盖下一层右端。这里保留本层解和下一层已有初值，
+             * 由 Core 调度器决定递归时是否清零后者。
+             *
+             * @param[in] d 具有下一层的有效层号。
+             * @pre 本层近似解已初始化，传输表和细粗向量已按相同的聚合编号准备。
+             * @note 任一操作失败时，本层残差或下一层右端可能已更新。
              */
             void restrictResidual(std::size_t d) {
                 EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Amg<T, I>::CycleAdapter::restrictResidual",
@@ -513,13 +564,10 @@ namespace emberfield {
                 algorithms::multigrid::restrictAggregates(*l.transfer_, l.residual_, state_.levels_[d + 1]->rhs_);
             }
             /*!
-             * @brief 延拓累加粗解，F 覆盖初值前由调度器先清零。
-             * @param[in] d 非粗层。
-             * @pre 状态完整。
-             * @note 无返回值。
-             * @code{.cpp}
-             * adapter.prolong(0);
-             * @endcode
+             * @brief 将下一层解延拓并累加至本层当前解。
+             * @param[in] d 具有下一层的有效层号。
+             * @pre 下一层解已就绪，两层向量与传输表匹配。
+             * @note F 循环生成嵌套初值时由调度器先将本层解清零。
              */
             void prolong(std::size_t d) {
                 EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Amg<T, I>::CycleAdapter::prolong",
@@ -529,14 +577,13 @@ namespace emberfield {
             }
         };
         /*!
-         * @brief 创建并建立平滑器。
-         * @param[in] a 矩阵。
-         * @param[in] factory 对应阶段的自定义工厂。
-         * @pre 当前设备正确。
-         * @return 独立组件。
-         * @code{.cpp}
-         * auto s = makeSmoother(a, factories_.pre_);
-         * @endcode
+         * @brief 创建独占的平滑器并用当前层矩阵准备它。
+         * @param[in] a 将交给平滑器 setup 的层矩阵。
+         * @param[in] factory 已配置的阶段工厂。
+         * @pre 当前设备与 a 所属设备一致，factory 可调用。
+         * @return 已完成 setup 的独占平滑器。
+         * @throws std::invalid_argument 工厂返回空指针。
+         * @note 工厂或组件准备的异常向上传播，已经构造的平滑器由局部对象释放。
          */
         std::unique_ptr<Smoother<T, I>> makeSmoother(const CsrMatrix<T, I>& a, const SmootherFactory& factory) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Amg<T, I>::makeSmoother", emberfield::NvtxColor::Magenta);
@@ -548,12 +595,9 @@ namespace emberfield {
             return smoother;
         }
         /*!
-         * @brief 获取已建立状态，无参数。
-         * @pre setup 成功。
-         * @return 状态。
-         * @code{.cpp}
-         * state();
-         * @endcode
+         * @brief 取得当前已准备状态供只读查询。
+         * @return 最近成功准备的状态引用，有效期受该状态生命周期约束。
+         * @throws std::logic_error 尚无已准备状态。
          */
         const State& state() const {
             if (!state_) {

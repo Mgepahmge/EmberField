@@ -3,29 +3,43 @@
  * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 在参考单纯形上求值一阶基函数。
  *
- * @details 算法使用参考坐标形成连续 Lagrange
- * 的重心形式，并写入调用方的基值和参考梯度数组。实际单元连接和物理坐标转换在后续几何层完成。
+ * @details Core 在调用方的宿主数组中填充基值及参考梯度。数据按点和局部基编号排列，
+ * 可直接作为物理积分映射的输入。局部基的顺序与参考单纯形的顶点顺序相同。
  */
 #pragma once
 #include <Core/DataStructure/FEM/ReferenceElement.cuh>
 namespace emberfield::algorithms::fem {
     /*!
-     * @brief 在多个参考坐标求值一阶基函数及其参考梯度。
+     * @brief 在参考单纯形的给定点求一阶 Lagrange 基值与参考梯度。
      *
-     * @details
-     * 先选择有限元键对应的参考元素，再按输入点顺序求值。每行基值依局部编号排列，梯度以同一顺序保存其参考分量。
+     * @details 先由 key 取得参考元素的维数 d 及局部基数 n。Triangle3 的 n 为 3，
+     * Tet4 为 4。局部基 0 对应原点，其值为 1 减去活动坐标之和。其余基依次等于各活动坐标。
+     * 基 0 的梯度每个分量都是 -1，其余基的梯度为相应坐标方向的单位向量。
+     * 因此对同一参考元素，各积分点的梯度相同。
      *
-     * 结果是独立数据表，可供物理积分做坐标及梯度变换。点输入属于参考域的约定，单位和仿射缩放由物理几何步骤承担。
-     * @param[in] key 已注册的P1键。
-     * @param[in] points 只读参考坐标。
-     * @param[in] values 可写Q*n基值。
-     * @param[in] gradients 可写Q*n*d参考梯度。
-     * @pre 输出容量精确，互不交叠且不与输入交叠。
-     * @note 本函数无返回值。
+     * @par 布局与输入范围
+     * 对第 q 个点，基 a 的值写入 values[q*n+a]，其方向 k 的导数写入
+     * gradients[(q*n+a)*d+k]。坐标与导数均采用参考域量纲。有限的域外坐标仍按线性多项式求值。
+     * 每点先检查坐标，再写基值，最后写梯度。计算量为 O(Q*n*d)，其中 Q 为点数。
+     *
+     * @param[in] key 已登记的连续一阶三角形或四面体参考元素键。
+     * @param[in] points Q 个有限参考坐标。二维要求第三分量为零。
+     * @param[out] values 长度为 Q*n 的基值数组。
+     * @param[out] gradients 长度为 Q*n*d 的参考梯度数组。
+     * @pre 调用方预先校验容量，三个数组之间无读写重叠。
+     * @throws std::invalid_argument 参考元素键不受支持，或点坐标不满足有限性或二维约束。
+     * @throws std::overflow_error 基 0 的值超出可表示范围。
+     * @note 异常可能留下部分结果。空点表对应两个空输出。
      *
      * @code{.cpp}
-     * evaluateBasis(key,points,values,gradients);
+     * // triangleKey 是已登记的 Triangle3 一阶连续 Lagrange 键。
+     * const std::array<std::array<double, 3>, 1> points{{{0.25, 0.5, 0.0}}};
+     * std::array<double, 3> values{};
+     * std::array<double, 6> gradients{};
+     * evaluateBasis(triangleKey, points, values, gradients);
+     * // values 为 [0.25, 0.25, 0.5]，梯度按基编号为 (-1,-1)、(1,0)、(0,1)。
      * @endcode
+     * @see emberfield::algorithms::fem::mapCellIntegration
      */
     void evaluateBasis(const emberfield::fem::ElementKey& key, std::span<const std::array<double, 3>> points,
                        std::span<double> values, std::span<double> gradients);

@@ -8,7 +8,7 @@
  */
 /**
  * @namespace emberfield::execution
- * @brief 提供借用式执行视图和设备作用域。
+ * @brief 管理数学库资源及其执行视图。
  */
 
 #pragma once
@@ -35,27 +35,43 @@ namespace emberfield::operators {
 namespace emberfield::execution {
     /**
      * @struct emberfield::execution::SparseView
-     * @brief 借用已经准备好的稀疏矩阵执行资源。
+     * @brief 将既有 CSR 和 SpMV 资源作为一个借用视图传递。
      *
-     * @details
-     * 视图链接同设备规范矩阵、库句柄和可重绑的输入输出描述符，另含工作区地址与执行流。视图的指针和引用仍由
-     * SpmvResources 及矩阵持有者控制， 只有 Core 运算访问其底层表示。
+     * @details 视图由 SpmvResources 生成，关联矩阵、句柄、矩阵描述符、
+     * 可重绑的稠密输入及输出描述符、工作区和执行流。空模式用空矩阵描述符表示，
+     * 乘法原语据此清零输出。有描述符时，实际向量地址由每次 multiply 调用重绑。
+     * 查询暂存容量时，描述符可引用预先分配的占位向量。
      *
-     * 复制视图与原视图共享可写执行资源，因此不可将副本当成独立并发计划。只有执行资源与矩阵都存活时才能发起同步乘法。
+     * @par 生命周期与串行约定
+     * 矩阵和资源持有者均须覆盖整个借用期。矩阵形状及缓冲区地址在此期间保持稳定。
+     * 多个视图副本引用同一组可写描述符和工作区，调用者应顺序使用它们，
+     * 并在释放或重新配置资源前完成所提交的运算。
      *
-     * @tparam T 实数。
-     * @tparam I CSR索引。
+     * @tparam T 矩阵与向量的实数精度。
+     * @tparam I CSR 结构索引类型。
      *
      * @par 使用示例
-     *
      * @code{.cpp}
-     * auto resource = resources.view();
-     * multiply(resource, x, y);
+     * const auto sparse = resources.view();
+     * emberfield::operators::multiply(sparse, firstInput, firstOutput);
+     * emberfield::operators::multiply(sparse, secondInput, secondOutput);
+     * // 两次乘法顺序复用同一视图，输出各自保存在调用方的向量中。
      * @endcode
      */
     template <linalg::Scalar T, CsrIndex I>
     struct SparseView {
     private:
+        /*!
+         * @brief 由资源所有者绑定已有的矩阵和执行资源。
+         * @param[in] matrix 借用的设备 CSR。
+         * @param[in] handle 同设备上的 cuSPARSE 句柄。
+         * @param[in] descriptor 矩阵描述符，空模式时为空。
+         * @param[in] input 可重绑的稠密输入描述符。
+         * @param[in] output 可重绑的稠密输出描述符。
+         * @param[in] workspace 已准备的设备暂存地址。
+         * @param[in] device 执行设备编号。
+         * @param[in] stream 句柄关联的 CUDA 流。
+         */
         SparseView(const CsrMatrix<T, I>& matrix, cusparseHandle_t handle, cusparseSpMatDescr_t descriptor,
                    cusparseDnVecDescr_t input, cusparseDnVecDescr_t output, void* workspace, int device,
                    cudaStream_t stream) noexcept :
@@ -69,7 +85,7 @@ namespace emberfield::execution {
         template <linalg::Scalar U, CsrIndex J>
         friend std::size_t operators::spmvWorkspaceSize(SparseView<U, J>);
 
-        const CsrMatrix<T, I>& matrix_; //!< 借用不可变矩阵，覆盖操作完成。
+        const CsrMatrix<T, I>& matrix_; //!< 借用的 CSR，形状和存储地址在使用期间保持稳定。
         cusparseHandle_t handle_; //!< 借用稀疏句柄。
         cusparseSpMatDescr_t matrixDescriptor_; //!< 借用固定矩阵描述符，空模式为空。
         cusparseDnVecDescr_t inputDescriptor_, //!< 借用的输入向量描述符，可重新绑定。
@@ -80,33 +96,42 @@ namespace emberfield::execution {
     };
     /**
      * @struct emberfield::execution::IterationView
-     * @brief 借用同一矩阵计划及 BLAS 上下文组成迭代资源。
+     * @brief 为迭代原语借用同一设备上的稀疏计划及 BLAS 句柄。
      *
-     * @details
-     * 视图把 SpMV 资源与支持 host 标量的 BLAS 句柄组合在一起，供 IterationOperations
-     * 将矩阵乘和向量原语用于同一设备上的递推。输入、输出和算法工作向量在调用原语时分别给出。
+     * @details 由 BlasHandle::borrow 从一个 SparseView 构造。IterationOperations
+     * 用稀疏部分计算乘积，并用 cuBLAS 句柄计算内积、范数和向量更新。
+     * 实际右端、解和工作向量由各次调用提供。
      *
-     * 拷贝视图不会克隆句柄或工作区。两个所有者须覆盖整个运算，任何共享描述符的重绑及原位操作要由调用者串行执行。
+     * @par 资源契约
+     * 句柄使用主机指针模式，流的关联须与运行所用 SpMV 资源一致。
+     * 复制视图共享原库资源，两个资源所有者及底层矩阵均覆盖其使用期。
+     * 调用者负责协调共享描述符的重绑、工作区复用及原位写入。
      *
-     * @tparam T 实数。
-     * @tparam I 索引。
+     * @tparam T 矩阵与迭代向量的实数精度。
+     * @tparam I CSR 结构索引类型。
      *
      * @par 使用示例
-     *
      * @code{.cpp}
-     * auto borrowed = blas.borrow(resources.view());
-     * emberfield::operators::IterationOperations<double> operations(borrowed);
-     * operations.multiply(x, y);
+     * const auto borrowed = blas.borrow(resources.view());
+     * emberfield::operators::IterationOperations operations(borrowed);
+     * operations.residual(rhs, x, residual);
+     * const auto residualNorm = operations.norm(residual);
+     * // residualNorm 可用于上层判断收敛。
      * @endcode
      */
     template <linalg::Scalar T, CsrIndex I>
     struct IterationView {
     private:
+        /*!
+         * @brief 保存稀疏资源视图与 BLAS 句柄值。
+         * @param[in] sparse 借用的稀疏执行资源。
+         * @param[in] blas 与稀疏资源同设备且采用主机指针模式的 cuBLAS 句柄。
+         */
         IterationView(SparseView<T, I> sparse, cublasHandle_t blas) noexcept : sparse_(sparse), blas_(blas) {}
 
         friend class BlasHandle;
         friend class operators::IterationOperations<T, I>;
         SparseView<T, I> sparse_; //!< 借用稀疏执行资源。
-        cublasHandle_t blas_; //!< 借用BLAS句柄，host标量模式。
+        cublasHandle_t blas_; //!< 采用主机指针模式的借用 BLAS 句柄。
     };
 } // namespace emberfield::execution

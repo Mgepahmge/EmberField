@@ -37,38 +37,31 @@ namespace emberfield::fem {
         Element //!< 局部单元计算。
     };
     /*!
-     * @brief 获取稳定错误码。
-     * @param[in] code 错误种类。
-     * @pre 无。
-     * @return 静态字符串，无分配。
-     * @code
-     * auto s=evaluationCodeName(code);
-     * @endcode
+     * @brief 将有限元求值错误类别映射为稳定诊断标识。
+     * @param[in] code 要转换的错误分类。
+     * @return 静态字符串，未知枚举值对应 EVALUATION_UNKNOWN。
      */
     [[nodiscard]] const char* evaluationCodeName(EvaluationCode code) noexcept;
     /**
      * @class emberfield::fem::EvaluationError
-     * @brief 拥有数值失败信息，调用者不得用零贡献掩盖失败。
-     * @code
-     * throw EvaluationError(EvaluationCode::DegenerateCell,EvaluationStage::Geometry,"退化单元",cell);
-     * @endcode
+     * @brief 保存有限元计算失败的类别、阶段和可选定位信息。
+     *
+     * @details 继承 std::runtime_error，持有供人阅读的消息。分类与阶段可用于上层构造结构化诊断。
+     * cell_ 可关联失败的母单元，三个可选索引分别指出局部侧、求积点或局部自由度。
+     * 只填写有依据的位置，空值和索引零含义不同。捕获后可通过访问器取得独立的定位值。
      */
     class EvaluationError : public std::runtime_error {
     public:
         /*!
-         * @brief 构造失败信息。
-         * @param[in] code 稳定代码。
-         * @param[in] stage 阶段。
-         * @param[in] message 中文说明。
-         * @param[in] cell 可选母单元。
-         * @param[in] localSide 可选局部侧。
-         * @param[in] quadraturePoint 可选积分点。
-         * @param[in] localDof 可选局部自由度。
-         * @pre 上下文有实际依据。
-         * @note 无返回值；分配异常传播。
-         * @code
-         * EvaluationError e(code,stage,"无法表示结果");
-         * @endcode
+         * @brief 构造带阶段和可选网格位置的求值异常。
+         * @param[in] code 稳定的错误类别。
+         * @param[in] stage 发生失败的计算阶段。
+         * @param[in] message 供人阅读的诊断消息。
+         * @param[in] cell 可选母单元身份。
+         * @param[in] localSide 可选的零基局部侧号。
+         * @param[in] quadraturePoint 可选的零基求积点索引。
+         * @param[in] localDof 可选的零基局部自由度索引。
+         * @throws std::bad_alloc 保存异常消息时分配失败。
          */
         EvaluationError(EvaluationCode code, EvaluationStage stage, std::string message,
                         std::optional<mesh::CellRef> cell = {}, std::optional<std::size_t> localSide = {},
@@ -76,51 +69,33 @@ namespace emberfield::fem {
             std::runtime_error(std::move(message)), code_(code), stage_(stage), cell_(cell), localSide_(localSide),
             quadraturePoint_(quadraturePoint), localDof_(localDof) {}
         /*!
-         * @brief 查询稳定代码；无参数无前提。
-         * @return 代码。
-         * @code
-         * auto c=e.code();
-         * @endcode
+         * @brief 读取异常的错误分类。
+         * @return 构造时保存的错误类别。
          */
         [[nodiscard]] EvaluationCode code() const noexcept { return code_; }
         /*!
-         * @brief 查询阶段；无参数无前提。
-         * @return 阶段。
-         * @code
-         * auto s=e.stage();
-         * @endcode
+         * @brief 读取失败的计算阶段。
+         * @return 构造时保存的阶段。
          */
         [[nodiscard]] EvaluationStage stage() const noexcept { return stage_; }
         /*!
-         * @brief 查询单元；无参数无前提。
-         * @return 可选身份。
-         * @code
-         * auto c=e.cell();
-         * @endcode
+         * @brief 取得关联的母单元。
+         * @return 可选的网格单元身份值。
          */
         [[nodiscard]] auto cell() const noexcept { return cell_; }
         /*!
-         * @brief 查询局部侧；无参数无前提。
-         * @return 可选序号。
-         * @code
-         * auto s=e.localSide();
-         * @endcode
+         * @brief 取得关联的局部侧。
+         * @return 有依据时返回零基局部侧号。
          */
         [[nodiscard]] auto localSide() const noexcept { return localSide_; }
         /*!
-         * @brief 查询积分点；无参数无前提。
-         * @return 可选序号。
-         * @code
-         * auto q=e.quadraturePoint();
-         * @endcode
+         * @brief 取得关联的求积点。
+         * @return 有依据时返回零基求积点索引。
          */
         [[nodiscard]] auto quadraturePoint() const noexcept { return quadraturePoint_; }
         /*!
-         * @brief 查询局部DOF；无参数无前提。
-         * @return 可选序号。
-         * @code
-         * auto a=e.localDof();
-         * @endcode
+         * @brief 取得关联的局部自由度。
+         * @return 有依据时返回零基局部自由度索引。
          */
         [[nodiscard]] auto localDof() const noexcept { return localDof_; }
 

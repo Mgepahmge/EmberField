@@ -23,12 +23,14 @@ namespace emberfield::algorithms::multigrid {
      */
     using Cycle = AmgCycle;
     /**
-     * @brief 约束独立层运算，不要求继承或特定存储。
-     * @details begin 记录访问；clear 清零；coarseSolve 使用当前初值；restrictRhs 限制
-     * 原右端；restrictResidual 限制当前残差；prolong 累加粗层解。
-     * @code
-     * static_assert(CycleOperations<MyHierarchy>);
-     * @endcode
+     * @brief 规定多重网格调度可调用的层操作。
+     *
+     * @details 层号由调用方的适配器解释。begin 记录一次访问，clear 重置本层近似解，
+     * coarseSolve 消费当前右端并更新末层解。前后平滑保留当前近似解作为初值。
+     * restrictRhs 和 restrictResidual 分别以原右端或当前残差覆盖下一层右端，
+     * prolong 将粗解累加到本层解。可用层号、状态读写和设备顺序由适配器保证。
+     *
+     * @tparam O 可用层号调用各操作的适配器类型。
      */
     template <class O>
     concept CycleOperations = requires(O& operations, std::size_t level) {
@@ -43,26 +45,33 @@ namespace emberfield::algorithms::multigrid {
         operations.prolong(level);
     };
     /*!
-     * @brief 调度完整多重网格循环，不分配缓存。
+     * @brief 在调用方已准备的层资源上执行一次 V、W 或 F 循环。
      *
-     * @details 进入每层时记录访问，可由调用者指定是否清除该层旧解。遇到最粗层直接调用粗求解。V
-     * 循环先在当前层前平滑，把当前残差限制到下一层，递归求误差并延拓累加，最后后平滑。
+     * @details 每次进入先记一次访问，再按 zeroInitial 清零。F 入口始终清零。
+     * 到达末层时直接调用粗解操作并结束本次访问。
      *
-     * W 循环对下一层递归两次，第二次保留第一次得到的粗解作为初值，两次使用相同粗右端。F
-     * 循环每次进入都先清零本层解，向下限制的是原右端；粗层 F 解延拓后，在本层以该结果为初值再做一次 V 校正。
+     * @par V 与 W 循环
+     * 在非末层先前平滑，再把当前残差限制成粗层误差方程的右端。
+     * V 递归一次，粗层从零开始。W 对同一粗右端递归两次，第二次从第一次得到的粗解继续。
+     * 完成子层递归后，将粗解延拓累加到本层，再做后平滑。
      *
-     * 所有层缓存由适配器借用并原地更新。各循环访问路径由层数和循环类型决定，不在此处根据误差停止。层操作抛出异常时，当前周期可能已对部分层写回。
+     * @par F 循环与状态
+     * 先限制原右端，递归得到粗层初值。将该解延拓到清零后的本层，
+     * 再从这份初值在同一层执行 V 校正。这个额外 V 入口也记录一次访问。
+     * 递归终点由层次决定。工作向量由适配器提供，递归栈的深度随层数线性增长。
      *
-     * @param[in,out] operations 提供层操作和可写近似解、右端及统计的适配器。
-     * @throws std::invalid_argument 循环类型不受支持。
-     *
+     * @tparam O 满足 CycleOperations 的层操作适配器。
      * @param[in] kind 循环类型。
-     * @param[in] level 起始层。
-     * @param[in] zeroInitial 是否丢弃初值。
-     * @pre 层次完整，不可并发访问同一缓存。
-     * @note 无返回值。
-     * @code
-     * executeCycle(Cycle::W,0,operations,true);
+     * @param[in] level 起始层号。
+     * @param[in,out] operations 借出各层右端、解和访问统计的适配器。
+     * @param[in] zeroInitial 是否清零进入层的解。F 始终清零。
+     * @pre 各层资源匹配，起始层右端已准备，同时对同一层次串行访问。
+     * @throws std::invalid_argument kind 不是支持的循环。
+     * @note 层操作的异常直接传播，已访问的层可能留下部分更新。
+     *
+     * @code{.cpp}
+     * // operations 已准备首层右端。W 的第二次粗层访问沿用已有粗解。
+     * executeCycle(Cycle::W, 0, operations, true);
      * @endcode
      */
     template <CycleOperations O>

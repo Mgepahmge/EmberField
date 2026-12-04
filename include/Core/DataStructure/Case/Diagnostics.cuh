@@ -27,10 +27,10 @@ namespace emberfield::problem {
     };
     /**
      * @struct emberfield::problem::Diagnostic
-     * @brief 单条带稳定错误码的诊断，源码位置允许缺省。
-     * @code
-     * Diagnostic d; d.code_="MATERIAL_GAP";
-     * @endcode
+     * @brief 保存单条可读且可机器识别的算例诊断。
+     *
+     * @details code_ 用于稳定识别诊断，path_ 指向逻辑字段。存在确定的网格对象或输入文件位置时，
+     * 可同时保留其标签及源位置。程序化输入可只提供语义路径。
      */
     struct Diagnostic {
         Severity severity_{Severity::Error}; //!< 严重级别。
@@ -46,10 +46,11 @@ namespace emberfield::problem {
     };
     /**
      * @struct emberfield::problem::CaseLimits
-     * @brief 控制读取和绑定的宿主资源消耗；不允许输入文件自行提高限额。
-     * @code
-     * CaseLimits limits; limits.maxBytes_=1024*1024;
-     * @endcode
+     * @brief 配置读取与语义校验使用的输入预算。
+     *
+     * @details 文件读取使用字节、值数、字符串和嵌套上限。程序化输入也受记录规模、
+     * 字符串长度与选择器深度约束。maxDiagnostics_ 控制可保留的诊断数量，
+     * 超限后的错误结论仍由 Diagnostics 跟踪。
      */
     struct CaseLimits {
         std::size_t maxBytes_{16 * 1024 * 1024}; //!< 最大配置字节数。
@@ -61,65 +62,68 @@ namespace emberfield::problem {
     };
     /**
      * @class emberfield::problem::Diagnostics
-     * @brief 限长诊断集合；截断不丢失错误状态。
-     * @code
-     * Diagnostics d(10); d.add({Severity::Error,"INVALID","/time",{}, {},"非法时间"});
+     * @brief 按限额收集诊断并独立记录错误结论。
+     *
+     * @details 保留最早加入的至多 limit 条诊断，维持插入顺序。
+     * 后续诊断更新 omitted_，若为错误仍设置 hasErrors_。
+     * 因此报告展示可遍历 entries()，流程是否失败应直接查看 hasErrors()。
+     *
+     * @par 合并和生命周期
+     * append 按来源保存顺序追加诊断，来源的省略数量一并累加，已记录的错误状态也会传递。
+     * 目标保留自己的限额。自合并使用调用前的值副本，效果与追加独立副本相同。
+     * 借用 entries() 中的元素时，后续添加可能使引用和迭代器失效。
+     * 添加或合并期间发生分配异常时，已更新的标志或已加入的记录可能保留。
+     *
+     * @code{.cpp}
+     * Diagnostics report(1);
+     * report.add({.severity_ = Severity::Warning, .code_ = "NOTICE"});
+     * report.add({.severity_ = Severity::Error, .code_ = "INVALID_VALUE", .path_ = "/time"});
+     * const bool blocked = report.hasErrors();
+     * const auto omitted = report.omitted();
+     * // blocked 为 true，omitted 为 1，entries() 仍只保存第一条警告。
      * @endcode
      */
     class Diagnostics {
     public:
         /*!
-         * @brief 创建集合。
-         * @param[in] limit 最多保存条数。
-         * @pre limit大于0，否则抛invalid_argument。
-         * @note 无返回值。
-         * @code
-         * Diagnostics d(100);
-         * @endcode
+         * @brief 创建一个初始为空的限长诊断集合。
+         * @param[in] limit 可保存的最大诊断条数，默认 100。
+         * @throws std::invalid_argument 限额为零。
          */
         explicit Diagnostics(std::size_t limit = 100);
         /*!
-         * @brief 添加诊断。
-         * @param[in] value 独立拥有的诊断。
-         * @pre 无。
-         * @note 无返回值，达到限额后仅更新状态和省略计数；分配失败抛标准异常。
-         * @code
-         * d.add(diagnostic);
-         * @endcode
+         * @brief 记录诊断结论，容量允许时保存具体条目。
+         *
+         * @details 先根据严重级别更新错误标志，再判断是否有剩余容量。
+         * 有容量时将条目移动到数组末尾，否则只增加省略计数。
+         *
+         * @param[in] value 按值交给收集器的诊断。
+         * @throws std::bad_alloc 保存条目需要分配且分配失败。错误标志可能已更新。
          */
         void add(Diagnostic value);
         /*!
-         * @brief 合并另一集合。
-         * @param[in] other 来源。
-         * @pre 允许自合并。
-         * @note 无返回值，保留来源截断错误状态。
-         * @code
-         * d.append(other);
-         * @endcode
+         * @brief 将另一集合的条目及截断状态合并到本集合。
+         *
+         * @details 先合并错误标志，再按顺序添加其保留条目，添加时服从目标限额。
+         * 最终累加来源已经省略的条数。自合并先保存副本，再执行同一流程。
+         *
+         * @param[in] other 提供条目、错误标志与省略计数的来源。
+         * @throws std::bad_alloc 复制或保存诊断时分配失败，非自合并路径可能留下部分追加结果。
          */
         void append(const Diagnostics& other);
         /*!
-         * @brief 查询是否出现错误；无参数无前提。
-         * @return 错误标志。
-         * @code
-         * if(d.hasErrors()) return;
-         * @endcode
+         * @brief 判断是否记录过错误。
+         * @return 包含已保存及超出限额的错误。
          */
         [[nodiscard]] bool hasErrors() const noexcept { return hasErrors_; }
         /*!
-         * @brief 借用诊断数组；无参数无前提。
-         * @return 受当前对象生命周期限制的引用。
-         * @code
-         * auto& entries=d.entries();
-         * @endcode
+         * @brief 借用当前保留的诊断数组。
+         * @return 按添加顺序排列的数组引用，元素引用可能在随后添加时失效。
          */
         [[nodiscard]] const std::vector<Diagnostic>& entries() const noexcept { return entries_; }
         /*!
-         * @brief 查询省略条数；无参数无前提。
-         * @return 超出限额的条数。
-         * @code
-         * auto n=d.omitted();
-         * @endcode
+         * @brief 查询因限额而省略的诊断数。
+         * @return 本集合直接省略和从来源合并的条数之和。
          */
         [[nodiscard]] std::size_t omitted() const noexcept { return omitted_; }
 

@@ -15,14 +15,26 @@
 #include <cmath>
 namespace emberfield::linalg {
     /*!
-     * @brief 提取并校验方阵的逆对角线，合并重复项。
-     * @tparam T 精度。
-     * @tparam I 索引。
-     * @param[in] matrix 输入方阵。
-     * @pre 非空方阵，对角线非零、有限且倒数有限。
-     * @return global 逆对角线向量。
-     * @code
-     * auto inverse = inverseDiagonal(a);
+     * @brief 在主机逐行计算逆对角，并在矩阵设备上返回独立向量。
+     *
+     * @details 在矩阵所属设备建立作用域，复制行偏移、列号和系数到主机。
+     * 逐行按输入顺序累加所有对角条目，再检查对角及倒数是否有限、对角是否非零。
+     * 例如同一行的对角贡献 2 与 3 对应倒数 1/5，正负贡献相消为零时拒绝。
+     * 有限负对角允许通过。对角以外的数值不参加本检查。
+     * 设矩阵有 N 行、M 个存储条目，扫描与主机暂存规模均为 O(N+M)。
+     * 结果上传后，离开作用域恢复调用前的设备。
+     *
+     * @tparam T 系数和倒数使用的实数精度。
+     * @tparam I CSR 结构索引类型。
+     * @param[in] matrix 只读的有效 CSR 方阵。
+     * @pre 调用方已同步矩阵的外部写入。
+     * @return 长度等于矩阵行数的全局设备向量。其存储独立于 matrix。
+     * @throws std::invalid_argument 矩阵为空或不是方阵，或对角缺失、为零、非有限或倒数非有限。
+     * @throws CudaError 设备切换、数据传输或设备分配失败。
+     *
+     * @code{.cpp}
+     * const auto inverse = inverseDiagonal(matrix);
+     * // inverse 可借给针对 matrix 准备的 Jacobi 运算。
      * @endcode
      */
     template <Scalar T, CsrIndex I>

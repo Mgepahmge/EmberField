@@ -13,36 +13,32 @@
 #include <optional>
 #include <string_view>
 /**
- * @brief EmberField终端观察与进度接口，不持有数值资源。 */
+ * @brief 提供算例运行与进度所需的值类型及观察接口。
+ */
 namespace emberfield::problem {
     /**
      * @class emberfield::problem::RunControl
-     * @brief 原子取消请求，仅在运行编排安全边界消费。
-     * @code
-     * RunControl control; control.requestCancel();
-     * @endcode
+     * @brief 在运行线程与控制端之间传递单向取消请求。
+     *
+     * @details 内部标志初始为 false。请求允许从另一个线程发出，
+     * 重复请求保持标志为 true。读取及设置采用 relaxed 原子操作，
+     * 用于传递取消意图。运行编排在安全边界查询标志，响应时机由编排决定。
+     * 调用方让控制对象覆盖运行和请求线程的访问期。每次独立运行可构造新的控制对象。
      */
     class RunControl {
     public:
         /*!
-         * @brief 请求取消，无参数无前提。
-         * @note 无返回，不中断CUDA操作。
-         * @code
-         * control.requestCancel();
-         * @endcode
+         * @brief 将本次运行的取消标志置为 true。
          */
         void requestCancel() noexcept { cancelled_.store(true, std::memory_order_relaxed); }
         /*!
-         * @brief 查询请求，无参数无前提。
-         * @return 是否取消。
-         * @code
-         * bool c=control.cancelled();
-         * @endcode
+         * @brief 读取当前的取消请求标志。
+         * @return 已观察到取消请求时为 true。
          */
         bool cancelled() const noexcept { return cancelled_.load(std::memory_order_relaxed); }
 
     private:
-        std::atomic<bool> cancelled_{false}; //!< 可跨线程请求；不与信号处理器共享。
+        std::atomic<bool> cancelled_{false}; //!< 跨线程传递的一次运行取消标志。
     };
     /**
      * @enum RunStage
@@ -65,23 +61,22 @@ namespace emberfield::problem {
     };
     /**
      * @enum RunEventKind
-     * @brief 事件含义，StepCommitted仅表示已发布且已接受的实际时间步。
+     * @brief 事件的逻辑类型，包括阶段更新、求解复核及结果发布。
      */
     enum class RunEventKind {
         Stage, //!< 运行阶段变化。
         Metadata, //!< 已获知算例元数据。
         StepStarted, //!< 时间步开始。
         SolveAccepted, //!< 求解结果通过复核。
-        StepCommitted, //!< 当前候选步已提交。
+        StepCommitted, //!< 已接受的结果已发布，包括稳态结果。
         Message, //!< 运行消息。
         Finished //!< 运行结束。
     };
     /**
      * @struct emberfield::problem::CaseSummary
-     * @brief 展示所需标量及借用字符串，回调返回后不可保留引用。
-     * @code
-     * CaseSummary summary;
-     * @endcode
+     * @brief 借用算例标识文本并保存运行展示所需的数值摘要。
+     *
+     * @details 字符串视图的有效期由发布者控制。需要跨回调保存时，复制为自有字符串。
      */
     struct CaseSummary {
         std::string_view name_, //!< 借用的算例名称。
@@ -91,16 +86,17 @@ namespace emberfield::problem {
         std::size_t nodes_{}, //!< 网格节点数。
             cells_{}, //!< 活动单元数。
             dofs_{}, //!< 温度自由度数。
-            nonZeros_{}; //!< 已组装系统的非零项数。
+            nonZeros_{}; //!< 已组装系统的 CSR 存储项数。
         double relativeTolerance_{}, //!< 线性求解的相对容差。
             absoluteTolerance_{}; //!< 线性求解的绝对容差。
     };
     /**
      * @struct emberfield::problem::RunEvent
-     * @brief 同步事件视图，不拥有数值资源。
-     * @code
-     * RunEvent event;
-     * @endcode
+     * @brief 保存一次同步运行事件的类型、阶段和可选数据。
+     *
+     * @details 先依据 kind_ 选择需要读取的字段。Metadata 提供摘要，Message 提供文本，
+     * Finished 提供退出码。时间步事件可附带计划计数、时刻、实际步长和接受残差。
+     * 事件及其借用字符串供同步回调读取，跨回调使用时须复制。
      */
     struct RunEvent {
         RunEventKind kind_{RunEventKind::Stage}; //!< 当前事件类型。
@@ -108,7 +104,7 @@ namespace emberfield::problem {
         std::string_view message_; //!< 临时文本，呈现端立即复制且清理控制字符。
         bool error_{}; //!< 消息是否发往标准错误；仅Message有效。
         std::optional<CaseSummary> summary_; //!< 仅Metadata有值。
-        std::size_t step_{}, //!< 实际步号，初态为零。
+        std::size_t step_{}, //!< 时间步相关事件的计数。稳态提交事件使用 1。
             totalSteps_{}; //!< 预检得到的计划步数。
         std::optional<double> time_, //!< 可用时为当前物理时刻。
             dt_, //!< 可用时为当前实际步长。
@@ -118,38 +114,45 @@ namespace emberfield::problem {
     };
     /**
      * @class emberfield::problem::RunObserver
-     * @brief 可选运行观察者，所有回调同步、无异常且不可重入。
+     * @brief 统一接收运行事件、批次进度和线性求解迭代信息。
      *
-     * @par 事件来源
-     * 统一接收加载及运行阶段、批量组装进度和迭代标量。回调在调用线程中执行，内部保存数据时复制所需字段并独立同步。
+     * @details onEvent 传送阶段、元数据、候选步及运行结果。继承的 onProgress 传送组装工作段的计数，
+     * onIteration 传送求解器迭代快照。三种回调由各自的生产路径同步调用，派生类可仅覆盖需要的入口。
      *
-     * @par 生命周期
-     * 运行入口只借用观察者。观察者及其引用的状态须覆盖本次运行，回调不得重入运行接口或向外抛异常。
+     * @par 事件时序
+     * StepStarted 标记本次尝试开始。SolveAccepted 表示数值结果通过复核。
+     * StepCommitted 在结果发布后通知，瞬态推进的已接受步从 1 开始，稳态发布时也会发出该事件。
+     * Finished 传递运行退出码。事件包含的字符串可能借用发布者存储。
+     *
+     * @par 生命周期与取消
+     * 运行入口借用观察者，观察者和它引用的状态应覆盖整个运行。
+     * 覆盖函数须满足 noexcept，跨回调保存数据时按值复制，跨线程访问派生状态时自行同步。
+     * 回调期间应避免重入运行入口。取消通过 RunControl 传递，由运行方在安全边界处理。
      *
      * @par 使用示例
      * @code{.cpp}
-     * // 包含 Frontend/Run.cuh。input、output 和 limits 是本次运行的参数。
+     * // 包含 Frontend/Run.cuh，input 和 output 是本次运行的路径。
      * struct Observer : emberfield::problem::RunObserver {
-     *     emberfield::problem::RunStage lastStage{};
+     *     std::optional<int> exitCode;
      *
      *     void onEvent(const emberfield::problem::RunEvent& event) noexcept override {
-     *         lastStage = event.stage_;
+     *         if (event.kind_ == emberfield::problem::RunEventKind::Finished) {
+     *             exitCode = event.exitCode_;
+     *         }
      *     }
-     * } observer;
-     * const int code = emberfield::problem::runCase(input, output, nullptr, limits, &observer, nullptr);
-     * // 运行返回后，可读取 observer 保存的阶段及退出码。
+     * };
+     * Observer observer;
+     * emberfield::problem::RunControl control;
+     * const int result = emberfield::problem::runCase(input, output, nullptr, {}, &observer, &control);
+     * // 运行返回后可读取 result 和 observer.exitCode。
      * @endcode
      */
     class RunObserver : public IterationObserver<double>, public ProgressObserver {
     public:
         /*!
-         * @brief 接收运行事件。
-         * @param[in] event 临时视图。
-         * @pre 不保留引用或抛异常。
-         * @note 无返回值。
-         * @code
-         * observer.onEvent(event);
-         * @endcode
+         * @brief 接收运行编排同步发布的事件。
+         * @param[in] event 当前回调期间有效的事件，含可能借用的字符串。
+         * @note 默认实现直接返回。覆盖实现须满足 noexcept 并遵守 RunObserver 的生命周期约定。
          */
         virtual void onEvent(const RunEvent& event) noexcept { (void)event; }
     };

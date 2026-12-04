@@ -3,8 +3,9 @@
  * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 实现 AMG 强图、匹配、层传输和粗矩阵计算所需的设备步骤。
  *
- * @details 文件汇集逐点、逐边或逐聚合处理的 kernel，包括权重检查、互选接收、成员整理、限制、延拓及小规模
- * LU。分阶段编排和中间存储由上层完成。
+ * @details 实现 AMG
+ * 从细矩阵到粗层求解所需的稀疏设备操作。坐标编码和解包连接上层排序及规约。强连接构造、互选匹配和单点吸收建立聚合映射，成员表支持限制和延拓。粗层
+ * LU 与三角求解在单块共享内存中完成。调用方组织各阶段的扫描、排序、同步和状态检查。
  */
 /**
  * @namespace emberfield::kernels::aggregation
@@ -20,48 +21,38 @@
 namespace emberfield::kernels::aggregation {
     using Key = unsigned long long;
     /*!
-     * @brief 将行列拼为键。
-     * @param[in] r 行。
-     * @param[in] c 列。
-     * @pre 非负。
-     * @return 键。
-     * @code
-     * key(1,2);
-     * @endcode
+     * @brief 将一对非负 32 位编号编码成行在高位的键。
+     *
+     * @details 行号占高 32 位，列号占低 32 位。该固定布局用于给无向边构造可复现的优先级输入。
+     *
+     * @param[in] r 行或起点编号。
+     * @param[in] c 列或终点编号。
+     * @return 组合后的无符号 64 位键。
      */
     __device__ Key key(int r, int c) { return (Key(unsigned(r)) << 32) | unsigned(c); }
 
     /*!
-     * @brief 压缩坐标键。
+     * @brief 按指定列位宽打包稀疏行列坐标。
      *
-     * @param[in] r 行。
+     * @details 将 r 左移 bits 位后与 c 按位或。合法键的无符号顺序等同于先行后列排序，低 bits 位供 unpack
+     * 恢复列号。行列范围相同时，去重可直接比较键。
      *
-     * @param[in] c 列。
-     *
-     * @param[in] bits 列位宽。
-     * @pre 位宽可容纳列。
-     *
-     * @return 键。
-     *
-     * @code
-     * sortKey(1,2,8);
-     * @endcode
+     * @param[in] r 非负行号。
+     * @param[in] c 非负列号，占用至多 bits 位。
+     * @param[in] bits 列字段位宽，移位及组合须在 64 位键内有效。
+     * @return 供基数排序和按键规约使用的坐标键。
      */
     __device__ Key sortKey(int r, int c, int bits) { return (Key(unsigned(r)) << bits) | unsigned(c); }
 
     /*!
-     * @brief 对称边哈希，用于匹配强度相同时的确定性选择。
-     * @param[in] i 端点。
+     * @brief 为无向边生成确定性的平局优先级。
      *
-     * @param[in] j 端点。
+     * @details
+     * 先按端点编号升序编码，再通过固定的异或移位与无符号乘法混合。两个端点以相反次序调用时得到相同的值。互选匹配先比较强度，再比较此优先级，最后比较邻点编号。
      *
-     * @pre 非负。
-     *
-     * @return 优先级。
-     *
-     * @code
-     * edgePriority(1,2);
-     * @endcode
+     * @param[in] i 非负端点编号。
+     * @param[in] j 非负端点编号。
+     * @return 可按无符号整数大小比较的优先级。
      */
     __device__ Key edgePriority(int i, int j) {
         Key h = key(min(i, j), max(i, j));
@@ -71,28 +62,26 @@ namespace emberfield::kernels::aggregation {
     }
 
     /*!
-     * @brief 逐条映射矩阵坐标，为规范化或直接 Galerkin 生成键值数组。
+     * @brief 把 CSR 条目映射为可排序的坐标键和值。
      *
-     * @details 每个线程处理一个细行，以输入 CSR
-     * 的条目槽位作为键和值的写入位置。映射为空时编码原始坐标，存在映射时用行和列的粗编号编码坐标。数值直接取自对应细条目。
+     * @details 一个线程扫描原矩阵的一行，按原条目下标写出键和值。map
+     * 非空时行列均经同一映射，条目表示粗网格中对应的一项细矩阵贡献。map
+     * 为空时保留原坐标，可用于规范化输入。索引写入位置沿用原 CSR 槽，因此不同线程无写冲突。
      *
-     * 多个输入条目可能映射到同一坐标，此内核为每个条目保留独立槽位。后续排序归约才合并重复坐标，可据此构建规范 CSR
-     * 或直接构建 Galerkin 粗算子。
+     * @par 后续组合
+     * 多个原条目可以映射到相同坐标。例如两端点属于同一聚合时，原非对角项会成为粗对角贡献。上层按键排序并求和实现 PᵀAP
+     * 中的条目合并。此核保留显式零与重复键，工作量为 O(n+nnz)。
      *
-     * @param[in] n 输入矩阵的行数。
-     * @param[in] rowOffsets 长度为 n 加一的设备 CSR 行偏移。
-     * @param[in] columnIndices 按 CSR 条目排列的细列号。
-     * @param[in] entries 与列号同序的矩阵系数。
-     * @param[in] map 可选的设备细点到粗点映射，空指针表示保留输入坐标。
-     * @param[out] keys 每个输入 CSR 条目对应的排序键。
-     * @param[out] values 每个输入 CSR 条目对应的矩阵系数。
-     * @param[in] bits 列字段位宽，应覆盖所编码的列坐标。
-     * @pre 启动覆盖 n 行，两个输出数组各有 rowOffsets[n] 个槽位，映射覆盖所有被访问的细行和细列。
-     *
-     * @note 无返回值。
-     * @code
-     * mapEntries<<<blocks,256>>>(n,rowOffsets,columnIndices,entries,map,keys,values,bits);
-     * @endcode
+     * @param[in] n 原矩阵行数。
+     * @param[in] rowOffsets 长度为 n+1 的原 CSR 偏移。
+     * @param[in] columnIndices 原 CSR 列号。
+     * @param[in] entries 与列号同序的系数。
+     * @param[in] map 可空的细编号到聚合编号映射，覆盖全部行列索引。
+     * @param[out] keys 按原 CSR 槽写出的坐标键。
+     * @param[out] values 与键同序的原始数值。
+     * @param[in] bits 目标列号所需位宽。
+     * @pre 一维网格覆盖所有要处理的项。输入索引有效，设备数组容量满足对应布局。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     __global__ void mapEntries(int n, const int* rowOffsets, const int* columnIndices, const double* entries,
                                const int* map, Key* keys, double* values, int bits) {
@@ -107,20 +96,21 @@ namespace emberfield::kernels::aggregation {
     }
 
     /*!
-     * @brief 解包唯一坐标并统计每行条目数。
-     * @param[in] nnz 输入条目数。
-     * @param[in] keys 排序坐标键。
-     * @param[in] v 归并后的数值。
-     * @param[in] counts 行条目计数。
-     * @param[in] columnIndices CSR 列索引。
-     * @param[in] entries CSR 系数。
-     * @param[in] bits 键的列位宽。
-     * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
-     * @note 无返回值。
-     * @details 行计数供后续排他扫描生成 CSR 偏移，不改变已排序条目顺序。
-     * @code
-     * unpack(nnz,keys,v,counts,columnIndices,entries,bits);
-     * @endcode
+     * @brief 解码排序规约后的条目并统计每行存储项数。
+     *
+     * @details 一个线程读取一个键，以右移得到行号，以低位掩码得到列号。列号和 v[j] 原序写出，并对所属行的 counts
+     * 原子加一。调用前清零计数区，调用后由上层做排他扫描得到 CSR
+     * 行偏移。对同一行的计数累加顺序不影响结果，列索引的最终顺序由键的输入顺序决定。
+     *
+     * @param[in] nnz 规约后的唯一条目数。
+     * @param[in] keys 按行列顺序排列的唯一坐标键。
+     * @param[in] v 与键同序的数值。
+     * @param[in,out] counts 按行的零初始化计数区，额外扫描哨兵由上层保留为零。
+     * @param[out] columnIndices 长度为 nnz 的设备列号。
+     * @param[out] entries 长度为 nnz 的设备数值。
+     * @param[in] bits 与编码时相同的列位宽。
+     * @pre 一维网格覆盖所有要处理的项。输入索引有效，设备数组容量满足对应布局。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     __global__ void unpack(int nnz, const Key* keys, const double* v, int* counts, int* columnIndices, double* entries,
                            int bits) {
@@ -134,19 +124,20 @@ namespace emberfield::kernels::aggregation {
     }
 
     /*!
-     * @brief 校验本层数值与对角倒数，同时计算行最大非对角强度。
-     * @param[in] n 本阶段工作维度。
-     * @param[in] rowOffsets CSR 行偏移。
-     * @param[in] columnIndices CSR 列索引。
-     * @param[in] a 输入矩阵或系数。
-     * @param[in] bad 错误标志。
-     * @param[in] maximum 行最大非对角强度。
-     * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
-     * @note 无返回值。
-     * @details 每行独立扫描，错误通过整数标志归并；最大强度缓存在 setup 工作区。
-     * @code
-     * validate(n,rowOffsets,columnIndices,a,bad,maximum);
-     * @endcode
+     * @brief 提取行内非对角最大幅值并检查 AMG 所需的对角。
+     *
+     * @details
+     * 每线程扫描一行，检查所有系数有限，并将对角值与非对角绝对值最大值分别记录。对角初始为零，缺失对角与显式零对角均触发失败。有负号的有限非零对角可通过，前提是其倒数仍有限。若
+     * maximum 非空，每行写出非对角绝对值最大值，空非对角集合对应零。其结果供强连接阈值归一化，失败时仍可能写出。
+     *
+     * @param[in] n 矩阵阶数。
+     * @param[in] rowOffsets 已验证的 CSR 行偏移。
+     * @param[in] columnIndices 已验证的列号。
+     * @param[in] a CSR 系数。
+     * @param[in,out] bad 预先清零的状态字，发现无效系数或对角时置 1。
+     * @param[out] maximum 可空的 n 项行幅值输出。
+     * @pre 一维网格覆盖所有要处理的项。输入索引有效，设备数组容量满足对应布局。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     __global__ void validate(int n, const int* rowOffsets, const int* columnIndices, const double* a, int* bad,
                              double* maximum) {
@@ -175,19 +166,21 @@ namespace emberfield::kernels::aggregation {
     }
 
     /*!
-     * @brief 检查 CSR 边界、索引、有限值及列有序唯一性。
-     * @param[in] n 本阶段工作维度。
-     * @param[in] nnz 输入条目数。
-     * @param[in] rowOffsets CSR 行偏移。
-     * @param[in] columnIndices CSR 列索引。
-     * @param[in] entries CSR 系数。
-     * @param[in] flags 扫描或校验标志。
-     * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
-     * @note 无返回值。
-     * @details 标志位 1 表示需要排序归并，位 2 表示非法结构或非有限系数。
-     * @code
-     * checkCanonical(n,nnz,rowOffsets,columnIndices,entries,flags);
-     * @endcode
+     * @brief 分开记录 CSR 结构或数值错误与行内重排需求。
+     *
+     * @details 每线程负责一行。先核对首尾偏移与本行区间，区间非法时原子设置值为 2
+     * 的标志位后退出本行，避免按非法偏移读取条目。区间合法时逐项检查列范围、系数有限性和严格升序。越界列或非有限系数置位
+     * 2，非递增或重复列置位
+     * 1。多个线程通过原子或合并两类标志，结果可能同时含两位。上层优先拒绝结构或数值错误，单独的顺序标志可进入排序、合并流程。
+     *
+     * @param[in] n 方阵阶数。
+     * @param[in] nnz 已分配的有效条目数。
+     * @param[in] rowOffsets 可访问的 n+1 项偏移，即使其中数值有误。
+     * @param[in] columnIndices 可访问的 nnz 项列号。
+     * @param[in] entries 可访问的 nnz 项系数。
+     * @param[in,out] flags 预先清零的设备位掩码。
+     * @pre 一维网格覆盖所有要处理的项。输入索引有效，设备数组容量满足对应布局。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     __global__ void checkCanonical(int n, int nnz, const int* rowOffsets, const int* columnIndices,
                                    const double* entries, int* flags) {
@@ -213,29 +206,37 @@ namespace emberfield::kernels::aggregation {
     }
 
     /*!
-     * @brief 计数或填充双向强边；空键指针表示计数，否则使用扫描后的行写入偏移。
+     * @brief 按行最大幅值筛选强连接，并为每个入选项生成双向边。
      *
-     * @details
-     * 按行遍历非对角条目，使用系数绝对值与行最大非对角绝对值的比值评估强度。行最大值为零时没有输出。正强度且达到阈值的条目分别产生正向和反向候选。
+     * @details 把数值矩阵的非对角耦合变为可供互选匹配读取的对称正权图。
      *
-     * 键缓冲为空时仅生成每行的输出计数，调用方对计数做排他扫描。第二次启动使用扫描后的偏移，把候选写入互不重叠的区间。对同一坐标的候选由后续归约选取最大权重。
+     * @par 强度判据
+     * 每线程扫描一行。对非对角项 A_ic，在 maximum[i]>0 时计算 w=|A_ic|/maximum[i]，仅保留 w>=threshold 且 w>0
+     * 的项。纯对角行不产生边。每个入选项生成 (i,c) 与 (c,i) 两个同权坐标。
      *
-     * @param[in] n 细层矩阵及强连接图的行数。
-     * @param[in] rowOffsets 长度为 n 加一的设备 CSR 行偏移。
-     * @param[in] columnIndices 每个 CSR 条目的细列号。
-     * @param[in] entries 与列号同序的矩阵系数。
-     * @param[in] maximum 每行的最大非对角绝对值，长度为 n。
-     * @param[in] threshold 行归一化权重的保留阈值。
-     * @param[out] keys 可空的压缩候选键数组，空时进入计数阶段。
-     * @param[out] weights 输出候选的正权重，与键同序，计数阶段不访问。
-     * @param[in,out] count 计数阶段写入各行槽数，写出阶段读取各行排他偏移。
-     * @param[in] bits 排序键的列字段位宽。
-     * @pre 启动覆盖 n 行，写出阶段已经完成排他扫描并分配足够的键及权重槽位。
+     * @par 计数、扫描与填充
+     * 第一次调用传空 keys，计算每行输出条目数并写
+     * count[i]。上层将计数排他扫描为输出起点，再用同一矩阵与阈值调用填充路径。各线程使用扫描后的区间写键和值。原矩阵的两个条目可能生成同一个强连接坐标，调用层对排序后的重复键取最大权重。例如
+     * A_12 与 A_21 都入选时，两个方向最终各保留两者中的较大归一化权重。两次遍历各为 O(n+nnz)。
      *
-     * @note 无返回值。
-     * @code
-     * strength<<<blocks,256>>>(n,rowOffsets,columnIndices,entries,maximum,threshold,keys,weights,count,bits);
-     * @endcode
+     * @par 行输出示例
+     * 若某行保留两个非对角项，该行计数为 4。若扫描后起点为 6，
+     * 该线程在槽 6、7 写出第一条边及其反向边，在槽 8、9 写出第二对。
+     * 调用方在 n 个行计数之后留一个零哨兵，对 n+1 项执行排他扫描，
+     * 以末项取得输出总数，再按该数量分配键和值。
+     *
+     * @param[in] n 原矩阵阶数。
+     * @param[in] rowOffsets 已验证的 CSR 行偏移。
+     * @param[in] columnIndices 原 CSR 列号。
+     * @param[in] entries 原矩阵系数。
+     * @param[in] maximum 每行非对角绝对值的最大值。
+     * @param[in] threshold 强度筛选阈值。
+     * @param[out] keys 空指针表示计数，非空时接收双向边键。
+     * @param[out] weights 填充路径的边权输出。
+     * @param[in,out] count 计数路径输出各行条目数，填充路径借用扫描后的行起点。
+     * @param[in] bits 图列坐标位宽。
+     * @pre 一维网格覆盖所有要处理的项。输入索引有效，设备数组容量满足对应布局。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     __global__ void strength(int n, const int* rowOffsets, const int* columnIndices, const double* entries,
                              const double* maximum, double threshold, Key* keys, double* weights, int* count,
@@ -265,19 +266,20 @@ namespace emberfield::kernels::aggregation {
     }
 
     /*!
-     * @brief 基于固定匹配快照为每个未匹配点选择最优邻居。
-     * @param[in] n 本阶段工作维度。
-     * @param[in] rowOffsets CSR 行偏移。
-     * @param[in] columnIndices CSR 列索引。
-     * @param[in] weights 强度或排序候选权重。
-     * @param[in] mate 当前配对端点。
-     * @param[in] proposal 每个细点的提议。
-     * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
-     * @note 无返回值。
-     * @details 按权重、对称边哈希降序、邻点编号升序决定唯一提议；不在本内核更新匹配。
-     * @code
-     * propose(n,rowOffsets,columnIndices,weights,mate,proposal);
-     * @endcode
+     * @brief 由未匹配顶点选择一个当前可用的最强邻点。
+     *
+     * @details 每线程从一份稳定的 mate 快照读取状态。已匹配顶点直接写
+     * -1。其余顶点遍历本行边，排除自环、已匹配邻点和非正权重。先以边权降序选择，同权再以无向边优先级降序选择，若仍相同则选更小的邻点编号。没有候选也写
+     * -1。随后须等本轮所有提议完成再提交 accept。
+     *
+     * @param[in] n 细图顶点数。
+     * @param[in] rowOffsets 强连接图行偏移。
+     * @param[in] columnIndices 邻点编号。
+     * @param[in] weights 与邻点同序的有限边权。
+     * @param[in] mate 当前对称配对表，负值表示未配对。
+     * @param[out] proposal 长度为 n 的目标提议表。
+     * @pre 一维网格覆盖所有要处理的项。输入索引有效，设备数组容量满足对应布局。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     __global__ void propose(int n, const int* rowOffsets, const int* columnIndices, const double* weights,
                             const int* mate, int* proposal) {
@@ -311,16 +313,16 @@ namespace emberfield::kernels::aggregation {
     }
 
     /*!
-     * @brief 接受互相提议的端点对。
-     * @param[in] n 本阶段工作维度。
-     * @param[in] proposal 每个细点的提议。
-     * @param[in] mate 当前配对端点。
-     * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
-     * @note 无返回值。
-     * @details 全部提议已由上一内核写完；每个线程仅写本端点，避免读写快照混用。
-     * @code
-     * accept(n,proposal,mate);
-     * @endcode
+     * @brief 接受同一轮中彼此指向的顶点对。
+     *
+     * @details 每线程读取 proposal[i]，若其非负且对应邻点也提出 i，则更新自己的
+     * mate[i]。双方各自写本顶点，不竞争同一槽。未形成互选的顶点沿用原配对。提议以只读快照使用，后续匹配轮应在本核完成后重新生成提议。
+     *
+     * @param[in] n 顶点数。
+     * @param[in] proposal 已完成的长度为 n 的提议表，目标为合法邻点或负值。
+     * @param[in,out] mate 长度为 n 的配对表。
+     * @pre 一维网格覆盖所有要处理的项。输入索引有效，设备数组容量满足对应布局。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     __global__ void accept(int n, const int* proposal, int* mate) {
         int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -334,16 +336,16 @@ namespace emberfield::kernels::aggregation {
     }
 
     /*!
-     * @brief 标记未匹配点或匹配对较小端点为根。
-     * @param[in] n 本阶段工作维度。
-     * @param[in] mate 当前配对端点。
-     * @param[in] flags 扫描或校验标志。
-     * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
-     * @note 无返回值。
-     * @details 额外尾哨兵为零，后续排他扫描同时产生连续编号和聚合总数。
-     * @code
-     * roots(n,mate,flags);
-     * @endcode
+     * @brief 标记初始聚合代表和末端扫描哨兵。
+     *
+     * @details 单点以自身为代表，互选配对以较小端点为代表。线程按点写布尔标志，并令 flags[n] 为零。对 n+1
+     * 项做排他扫描后，代表位置的前缀和给出零起始的聚合编号，末项给出总聚合数。
+     *
+     * @param[in] n 顶点数，启动范围覆盖 n+1 项。
+     * @param[in] mate 对称配对表，负值表示单点。
+     * @param[out] flags 长度为 n+1 的代表标记。
+     * @pre 一维网格覆盖所有要处理的项。输入索引有效，设备数组容量满足对应布局。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     __global__ void roots(int n, const int* mate, int* flags) {
         int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -353,17 +355,17 @@ namespace emberfield::kernels::aggregation {
     }
 
     /*!
-     * @brief 用根前缀和生成每个细点的连续聚合编号。
-     * @param[in] n 本阶段工作维度。
-     * @param[in] mate 当前配对端点。
-     * @param[in] prefix 排他前缀和。
-     * @param[in] map 细到粗聚合映射，规范化时允许为空。
-     * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
-     * @note 无返回值。
-     * @details 配对两端读取相同根编号；未匹配点读取自身编号。
-     * @code
-     * assign(n,mate,prefix,map);
-     * @endcode
+     * @brief 将单点与配对点映射到连续聚合编号。
+     *
+     * @details 每线程找到所属代表，单点取自身，配对取两端较小编号。读取代表所在位置的排他前缀和并写入
+     * map，因此两个配对端点得到相同编号。
+     *
+     * @param[in] n 顶点数。
+     * @param[in] mate 与 roots 阶段一致的配对表。
+     * @param[in] prefix 代表标志的排他前缀和。
+     * @param[out] map 长度为 n 的细点到聚合映射。
+     * @pre 一维网格覆盖所有要处理的项。输入索引有效，设备数组容量满足对应布局。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     __global__ void assign(int n, const int* mate, const int* prefix, int* map) {
         int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -373,16 +375,16 @@ namespace emberfield::kernels::aggregation {
     }
 
     /*!
-     * @brief 原地组合细到中间层和中间到粗层的映射。
-     * @param[in] n 本阶段工作维度。
-     * @param[in] map 细到粗聚合映射，规范化时允许为空。
-     * @param[in] second 中间到粗层映射。
-     * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
-     * @note 无返回值。
-     * @details 每线程只改一个细点，第二映射只读且与输出不别名。
-     * @code
-     * compose(n,map,second);
-     * @endcode
+     * @brief 原位复合两级编号映射。
+     *
+     * @details 每线程读取旧 map[i] 作为 second 的下标并覆盖 map[i]。例如旧映射为细点到旧聚合，second
+     * 为旧聚合到压缩聚合，则输出可直接定位到压缩后的编号。各线程只写自身位置，second 需保持稳定。
+     *
+     * @param[in] n 第一级映射长度。
+     * @param[in,out] map 输入细编号到中间编号，输出细编号到目标编号。
+     * @param[in] second 可覆盖全部中间编号的独立只读映射。
+     * @pre 一维网格覆盖所有要处理的项。输入索引有效，设备数组容量满足对应布局。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     __global__ void compose(int n, int* map, const int* second) {
         int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -392,28 +394,23 @@ namespace emberfield::kernels::aggregation {
     }
 
     /*!
-     * @brief 按第一阶段映射收缩图，过滤内部边，生成待最大权归并的跨聚合边。
+     * @brief 映射聚合间正权边以构造下一层强连接图。
      *
-     * @details
-     * 逐行将细层正权边的两个端点投影到聚合编号。端点属于同一聚合时跳过该边，剩余边编码为粗坐标，并保持细边的权重。
+     * @details 每线程扫描一个细图顶点的邻接行。映射两端点后，仅输出跨聚合且权重大于零的边，聚合内部边被略过。空 keys
+     * 路径计算每细行的边数，填充路径以扫描后的 offsets[i]
+     * 为输出起点。两次调用必须使用同一个图及映射。多个细边可能映射到同一聚合边，上层排序后取最大权重再形成粗图 CSR。
      *
-     * 第一次启动统计每行通过筛选的边数。调用方扫描并分配输出后再次启动，按行偏移写到压缩区间。多个细边映射到同一粗边时，后续按坐标归并并取最大权。
-     *
-     * @param[in] n 细连接图行数。
-     * @param[in] rowOffsets 长度为 n 加一的设备图行偏移。
-     * @param[in] columnIndices 每个图条目的细列号。
-     * @param[in] entries 与细列号同序的边权。
-     * @param[in] map 每个细点的聚合编号。
-     * @param[in,out] offsets 计数阶段写入各行有效边数，写出阶段读取各行排他偏移。
-     * @param[out] keys 可空的粗图坐标键，空时仅计数。
-     * @param[out] values 与粗图键同序的细边权重，计数阶段不访问。
-     * @param[in] bits 粗图排序键中列字段的位宽。
-     * @pre 启动覆盖 n 行，写出阶段已按首轮计数扫描并分配对应输出容量。
-     *
-     * @note 无返回值。
-     * @code
-     * mapGraph<<<blocks,256>>>(n,rowOffsets,columnIndices,entries,map,offsets,keys,values,bits);
-     * @endcode
+     * @param[in] n 细图点数。
+     * @param[in] rowOffsets 细图 CSR 行偏移。
+     * @param[in] columnIndices 细图邻点号。
+     * @param[in] entries 细图边权。
+     * @param[in] map 从细图点到粗聚合的映射。
+     * @param[in,out] offsets 计数路径写边数，填充路径读扫描起点。
+     * @param[out] keys 可空的粗边坐标键输出。
+     * @param[out] values 填充路径的粗边权重输出。
+     * @param[in] bits 粗图列位宽。
+     * @pre 一维网格覆盖所有要处理的项。输入索引有效，设备数组容量满足对应布局。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     __global__ void mapGraph(int n, const int* rowOffsets, const int* columnIndices, const double* entries,
                              const int* map, int* offsets, Key* keys, double* values, int bits) {
@@ -437,17 +434,18 @@ namespace emberfield::kernels::aggregation {
     }
 
     /*!
-     * @brief 按聚合编号写入最多四个成员槽。
-     * @param[in] n 本阶段工作维度。
-     * @param[in] map 细到粗聚合映射，规范化时允许为空。
-     * @param[in] sizes 各聚合成员数。
-     * @param[in] members 排序成员表。
-     * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
-     * @note 无返回值。
-     * @details 整数原子计数只决定临时槽位；随后排序保证最终成员次序确定。
-     * @code
-     * slotMembers(n,map,sizes,members);
-     * @endcode
+     * @brief 把每个细节点登记到所属聚合的四槽成员区。
+     *
+     * @details 每点用 atomicAdd 增加所属聚合的计数，返回的旧计数即该点独占的槽号。写入位置为
+     * 4*c+slot。槽序受线程执行顺序影响，后续 sortMembers
+     * 将有效成员按细编号排序。调用者保证每个聚合最多四点，因为此核直接寻址。
+     *
+     * @param[in] n 细点数。
+     * @param[in] map 长度为 n 的有效聚合编号表。
+     * @param[in,out] sizes 已清零的聚合计数区。
+     * @param[out] members 每个聚合四项的固定槽缓冲。
+     * @pre 一维网格覆盖所有要处理的项。输入索引有效，设备数组容量满足对应布局。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     __global__ void slotMembers(int n, const int* map, int* sizes, int* members) {
         int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -459,16 +457,16 @@ namespace emberfield::kernels::aggregation {
     }
 
     /*!
-     * @brief 对每个聚合的最多四个成员按细点编号排序。
-     * @param[in] n 本阶段工作维度。
-     * @param[in] sizes 各聚合成员数。
-     * @param[in] members 排序成员表。
-     * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
-     * @note 无返回值。
-     * @details 固定小容量使用插入排序，与原子填充的到达顺序无关。
-     * @code
-     * sortMembers(n,sizes,members);
-     * @endcode
+     * @brief 原位排序每个聚合的有效成员槽。
+     *
+     * @details 每线程处理一个聚合，以插入排序整理前 sizes[c]
+     * 个成员。由于每组至多四点，局部工作为常数。后续接受吸收提议和限制规约均可沿稳定的细节点编号顺序读取。
+     *
+     * @param[in] n 聚合数。
+     * @param[in] sizes 每组有效成员数，范围为 0 到 4。
+     * @param[in,out] members 每组四槽，写入只覆盖有效前缀。
+     * @pre 一维网格覆盖所有要处理的项。输入索引有效，设备数组容量满足对应布局。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     __global__ void sortMembers(int n, const int* sizes, int* members) {
         int c = blockIdx.x * blockDim.x + threadIdx.x;
@@ -487,27 +485,22 @@ namespace emberfield::kernels::aggregation {
     }
 
     /*!
-     * @brief 单点基于轮前快照向大小为二或三的聚合提议，强度相同取较小目标编号。
+     * @brief 为单点聚合挑选仍有容量的相邻聚合。
      *
-     * @details
-     * 每个线程为一个细点检查本轮开始时所属聚合。只有单成员聚合可发出提议，候选目标限于大小为二或三且有正权连边的聚合。按更大边权优先，遇到相同强度时选更小的目标编号。
+     * @details 每线程处理一个细点，通过旧 map 和 sizes 判断它是否为单点。对单点扫描正权邻边，仅考虑大小为 2 或 3
+     * 的目标聚合，优先边权较大者，同权选择较小的目标聚合编号。同一目标可能由多条邻边到达，实际得分为选中的边权。每点写一个目标和分数，无法提议则为
+     * -1 和 0。调用者在本阶段保持成员与大小快照稳定。
      *
-     * 每个细点都会写入一个目标和一个得分。无候选时目标为负一且得分为零。下一阶段据此分配目标的剩余容量，当前内核保持轮前快照可供所有线程读取。
-     *
-     * @param[in] n 细连接图的行数。
-     * @param[in] rowOffsets 细连接图的设备 CSR 偏移。
-     * @param[in] columnIndices 细连接图的邻接点编号。
-     * @param[in] weights 与邻接条目同序的正连接权重。
-     * @param[in] map 轮前细点到聚合的快照。
-     * @param[in] sizes 轮前各聚合的成员数。
-     * @param[out] proposal 每个细点选中的聚合编号或负一。
-     * @param[out] scores 对应提议的边权，没有提议时为零。
-     * @pre 启动覆盖 n 个细点，输入映射和规模属于同一轮，输出均至少有 n 个槽位。
-     *
-     * @note 无返回值。
-     * @code
-     * proposeAbsorption<<<blocks,256>>>(n,rowOffsets,columnIndices,weights,map,sizes,proposal,scores);
-     * @endcode
+     * @param[in] n 细图点数。
+     * @param[in] rowOffsets 强连接图行偏移。
+     * @param[in] columnIndices 细邻点编号。
+     * @param[in] weights 同序正边权。
+     * @param[in] map 轮开始时的细点到聚合映射。
+     * @param[in] sizes 每聚合的成员数。
+     * @param[out] proposal 每细点的目标聚合或 -1。
+     * @param[out] scores 每细点的选择分数。
+     * @pre 一维网格覆盖所有要处理的项。输入索引有效，设备数组容量满足对应布局。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     __global__ void proposeAbsorption(int n, const int* rowOffsets, const int* columnIndices, const double* weights,
                                       const int* map, const int* sizes, int* proposal, double* scores) {
@@ -535,27 +528,29 @@ namespace emberfield::kernels::aggregation {
     }
 
     /*!
-     * @brief 目标按剩余容量接收单点来源，按强度降序及细点编号升序排序，并写入新映射。
+     * @brief 在四成员容量内接受各目标聚合收到的最佳单点提议。
      *
-     * @details
-     * 为每个大小为二或三的目标聚合扫描当前成员的邻接，收集提议指向该目标的细点。去除多条边重复发现的同一细点，按提议得分降序和细点编号升序保留容量以内的候选。
+     * @details 在四成员容量内接受各目标聚合收到的最佳单点提议。
      *
-     * 每个细点至多提议一个目标，因此多个目标线程写入各自接受的细点，无需原子修改映射。调用方先令下一轮映射等于当前映射。此内核仅更新被接受的点，其他点保留已有归属。
+     * @par 候选查找
+     * 每线程负责一个大小为 2 或 3 的聚合，容量分别为 2 或 1。按其旧成员表遍历每个成员的邻接行，仅考虑 proposal
+     * 指向本聚合的细点。利用对称强连接图，从目标成员反向找到提出吸收的单点。
      *
-     * @param[in] coarse 当前粗聚合总数。
-     * @param[in] rowOffsets 细连接图的设备 CSR 偏移。
-     * @param[in] columnIndices 与细图偏移对应的邻接点数组。
-     * @param[in] sizes 轮前各聚合成员数。
-     * @param[in] members 每个聚合四个槽位的轮前成员表。
-     * @param[in] proposal 提议阶段为各细点选定的目标编号。
-     * @param[in] scores 与 proposal 同序的提议权重。
-     * @param[in,out] nextMap 初始化为轮前映射，接受后更新相应的细点条目。
-     * @pre 启动覆盖 coarse 个粗点，图为双向邻接，所有轮前数组在本次内核执行期间保持有效。
+     * @par 排序与写回
+     * 在最多两项的局部数组内按分数降序、细点编号升序挑选候选。同一细点可邻接多个目标成员，已选中的候选不重复占位。然后只把获选细点的新聚合编号写入
+     * nextMap。每个细点只提出一个目标，因此不同目标线程写入互异位置。调用方事先把旧映射复制到
+     * nextMap，随后用新映射重建大小与成员表，以便下一轮从完整快照读取。
      *
-     * @note 无返回值。
-     * @code
-     * acceptAbsorption<<<blocks,256>>>(coarse,rowOffsets,columnIndices,sizes,members,proposal,scores,nextMap);
-     * @endcode
+     * @param[in] coarse 聚合编号范围。
+     * @param[in] rowOffsets 对称细图的 CSR 行偏移。
+     * @param[in] columnIndices 细邻点号。
+     * @param[in] sizes 轮开始时的成员数。
+     * @param[in] members 按每组四槽保存的旧成员表。
+     * @param[in] proposal 已完成的每细点目标提议。
+     * @param[in] scores 与提议同序的得分。
+     * @param[in,out] nextMap 预先复制旧映射的独立目标数组。
+     * @pre 一维网格覆盖所有要处理的项。输入索引有效，设备数组容量满足对应布局。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     __global__ void acceptAbsorption(int coarse, const int* rowOffsets, const int* columnIndices, const int* sizes,
                                      const int* members, const int* proposal, const double* scores, int* nextMap) {
@@ -595,16 +590,16 @@ namespace emberfield::kernels::aggregation {
     }
 
     /*!
-     * @brief 标记非空聚合，供前缀扫描压缩空编号。
-     * @param[in] n 本阶段工作维度。
-     * @param[in] sizes 各聚合成员数。
-     * @param[in] flags 扫描或校验标志。
-     * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
-     * @note 无返回值。
-     * @details 包含额外零哨兵，不直接修改当前细到粗映射。
-     * @code
-     * occupied(n,sizes,flags);
-     * @endcode
+     * @brief 标记吸收后仍有成员的聚合。
+     *
+     * @details 对 n 个聚合按 sizes[c]>0 写标记，并把 flags[n]
+     * 设为零。排他扫描可给非空聚合分配连续编号，扫描末项为压缩后的聚合数。
+     *
+     * @param[in] n 压缩前聚合编号范围，启动覆盖 n+1 项。
+     * @param[in] sizes 当前每组成员数。
+     * @param[out] flags 长度为 n+1 的非空标记。
+     * @pre 一维网格覆盖所有要处理的项。输入索引有效，设备数组容量满足对应布局。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     __global__ void occupied(int n, const int* sizes, int* flags) {
         int c = blockIdx.x * blockDim.x + threadIdx.x;
@@ -614,25 +609,19 @@ namespace emberfield::kernels::aggregation {
     }
 
     /*!
-     * @brief 把固定四槽成员表按扫描偏移压缩为有序成员 CSR，并累计规模直方图。
+     * @brief 把各聚合的固定四槽成员压紧为 CSR 风格的列表。
      *
-     * @details
-     * 每个线程读取一个聚合的有效成员数，将四槽表中已整理的有效段复制到排他扫描确定的输出区间。此处沿用槽内成员次序。
+     * @details 每线程复制一组有效成员至 offsets 指定的连续区间，保留槽内顺序。若提供直方图，则按聚合大小 s 给
+     * histogram[s-1] 原子加一。空聚合不写成员也不计入直方图。压紧列表用于限制算子的逐聚合求和。
      *
-     * 可选统计数组按一到四个成员的聚合规模累计个数，多个聚合可更新同一统计槽，因此更新使用整数原子加。调用方先将直方图清零，之后在同一流的后继操作中读取。
-     *
-     * @param[in] coarse 粗聚合总数。
-     * @param[in] sizes 每个粗聚合的有效成员数。
-     * @param[in] slots 每个聚合四槽的设备成员表。
-     * @param[in] offsets 按成员数排他扫描获得的各聚合输出起点。
-     * @param[out] out 将成员去掉空槽后的连续设备数组。
-     * @param[in,out] histogram 可空的四槽设备直方图，使用时应在启动前清零。
-     * @pre 启动覆盖 coarse 个聚合，成员数均至多为四，输出容量覆盖所有有效成员。
-     *
-     * @note 无返回值。
-     * @code
-     * packMembers<<<blocks,256>>>(coarse,sizes,slots,offsets,out,histogram);
-     * @endcode
+     * @param[in] coarse 聚合数。
+     * @param[in] sizes 每组成员数，范围 0 到 4。
+     * @param[in] slots 每组四槽的成员表。
+     * @param[in] offsets 从成员数扫描得到的行偏移。
+     * @param[out] out 连续成员列表。
+     * @param[in,out] histogram 可空的四项直方图，统计前由调用方清零。
+     * @pre 一维网格覆盖所有要处理的项。输入索引有效，设备数组容量满足对应布局。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     __global__ void packMembers(int coarse, const int* sizes, const int* slots, const int* offsets, int* out,
                                 int* histogram) {
@@ -649,27 +638,55 @@ namespace emberfield::kernels::aggregation {
     }
 
     /*!
-     * @brief 在单线程块共享内存中执行最多 64 阶的部分主元 LU。
-     * @param[in] n 阶数。
+     * @brief 用单线程块计算设备粗层矩阵的带部分主元 LU 分解。
      *
-     * @param[in] rowOffsets CSR 偏移。
+     * @details 共享内存保存小规模粗阵，块内线程协作消元，得到可重复应用的因子。
      *
-     * @param[in] columnIndices 列号。
+     * @par 展开与选主元
+     * 用一个 64 线程块处理至多 64 阶的规范
+     * CSR。线程先清零对应的共享内存稠密行，按列号写入系数，同时记录原行最大绝对值。线程零将各行最大值合并为全矩阵固定尺度。对第
+     * k 列选择 k 到 n-1 行中幅值最大的候选，平局保留先遇到的行，并记录本次交换位置。主元非有限或幅值不超过 64*double
+     * epsilon*scale 时设置失败。
      *
-     * @param[in] a 系数。
-     * @param[out] lu 输出因子。
+     * @par 并行消元与同步
+     * 1. 所有线程同步读取主元和失败标志。失败时线程零写 bad=1，整个块一致退出。
+     * 2. 需要交换时，每个活动线程交换两行的一个列位置，包括已经写入的下三角倍乘系数。随后同步。
+     * 3. k 以下每行由一个线程计算消元倍数，并更新该行的右下子矩阵。同步后再选择下一列主元。
+     * 4.
+     * 所有列处理后，线程协作写出行主序因子，同时检查最终每项有限。严格下三角保存单位下三角的倍乘系数，对角和上三角保存
+     * U。
      *
-     * @param[in] pivots 逐步主元。
+     * @par 状态与资源
+     * 共享内存容纳固定大小的稠密阵及行尺度。标量工作量 O(n³)，输出因子占 O(n²)。线程零在分解开始时初始化 bad。失败时
+     * pivots 可能只写了一部分，最终因子的有限性检查也可能在写回期间失败，只有 bad 为零才可交给 triangular。
      *
-     * @param[in] bad 奇异或非有限标志。
-     * @pre n 在 1..64，规范 CSR，以 64 线程启动单个块。
+     * @par 分解与应用示例
+     * 调用方在首个阶段完成后读取 bad，确认成功才把完整的 LU 和主元表交给下一个阶段。
+     * 两次启动均使用一个 64 线程块，因子可用于多个独立右端。
      *
-     * @note 无返回值。
-     * @details 以矩阵最大绝对值缩放 64*epsilon 阈值。选主元、换行、消元间均块同步。
-     * 失败状态由全部线程统一读取并退出，避免同步分歧。
-     * @code
-     * factor<<<1,64>>>(n,rp,ci,a,lu,pivots,bad);
+     * @code{.cpp}
+     * // 本函数接收已准备且与当前设备相容的缓冲区。
+     * factor<<<1, 64>>>(n, rowOffsets, columnIndices, entries, lu, pivots, bad);
+     * int status = 0;
+     * if (cudaGetLastError() != cudaSuccess) {
+     *     return false;
+     * }
+     * if (cudaMemcpy(&status, bad, sizeof(status), cudaMemcpyDeviceToHost) != cudaSuccess || status != 0) {
+     *     return false;
+     * }
+     * triangular<<<1, 64>>>(n, lu, pivots, rhs, solution);
+     * return cudaGetLastError() == cudaSuccess && cudaStreamSynchronize(nullptr) == cudaSuccess;
      * @endcode
+     *
+     * @param[in] n 矩阵阶数，范围 1 到 64。
+     * @param[in] rowOffsets 规范 CSR 行偏移。
+     * @param[in] columnIndices 合法且行内严格升序的列号。
+     * @param[in] a 原矩阵系数。
+     * @param[out] lu 容纳 n*n 项的行主序因子。
+     * @param[out] pivots n 项逐步行交换表。
+     * @param[out] bad 单个设备状态字，零为成功。
+     * @pre 只启动一个一维 64 线程块。矩阵结构与数值已验证，输出存储独立。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     __global__ void factor(int n, const int* rowOffsets, const int* columnIndices, const double* a, double* lu,
                            int* pivots, int* bad) {
@@ -740,18 +757,25 @@ namespace emberfield::kernels::aggregation {
     }
 
     /*!
-     * @brief 使用缓存主元和 LU 在 GPU 上求解粗方程。
-     * @param[in] n 本阶段工作维度。
-     * @param[in] lu 缓存 LU。
-     * @param[in] pivots 逐步交换主元。
-     * @param[in] b 右端项。
-     * @param[out] x 输出近似解。
-     * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
-     * @note 无返回值。
-     * @details 单块先置换右端，再依次前后代入，共享 double 向量允许 rhs/x 别名。
-     * @code
-     * triangular(n,lu,pivots,b,x);
-     * @endcode
+     * @brief 使用设备粗层 LU 因子完成置换、前代和回代。
+     *
+     * @details 一个 64 线程块将右端读入 double 共享数组。线程零依分解时记录的顺序交换分量，得到 P*b。
+     *
+     * @par 逐列求解
+     * 1. 前代从 k=0 到 n-1。行号大于 k 的线程各自减去 L_ik*v[k]，每列完成后同步。单位 L 对角无需除法。
+     * 2. 回代从最后一列向前。第 k 个线程先除 U_kk，所有线程同步后，由行号小于 k
+     * 的线程减去该已解分量的贡献。再次同步才进入下一列。
+     * 3. 将共享解逐项转换到 T 并写入 x。内部计算保持 double，输出精度取决于
+     * T。此入口依赖成功分解的因子，求解及转换后的有限性由调用层处理。工作量 O(n²)，共享工作区固定为 64 个 double。
+     *
+     * @tparam T 满足 linalg::Scalar 的右端及输出精度。
+     * @param[in] n 已分解粗矩阵的阶数。
+     * @param[in] lu 行主序 LU 因子。
+     * @param[in] pivots 分解生成的逐步行交换表。
+     * @param[in] b 长度为 n 的设备右端。
+     * @param[out] x 长度为 n 的设备解。
+     * @pre 只启动一个一维 64 线程块，n 在 1 到 64 之间且两个因子输入来自同一次成功分解。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     template <linalg::Scalar T>
     __global__ void triangular(int n, const double* lu, const int* pivots, const T* b, T* x) {
@@ -791,18 +815,20 @@ namespace emberfield::kernels::aggregation {
     }
 
     /*!
-     * @brief 按有序成员表逐聚合求和限制细向量。
-     * @param[in] n 本阶段工作维度。
-     * @param[in] rowOffsets CSR 行偏移。
-     * @param[in] members 排序成员表。
-     * @param[in] fine 细向量。
-     * @param[in] coarse 粗层维度或粗向量。
-     * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
-     * @note 无返回值。
-     * @details 每个粗点由单线程写入，不用浮点原子操作；运算次序由成员编号确定。
-     * @code
-     * restrictKernel(n,rowOffsets,members,fine,coarse);
-     * @endcode
+     * @brief 以聚合成员为组执行 Pᵀ 限制。
+     *
+     * @details 对分片常量延拓矩阵 P，一个细点只属于一个聚合且权重为
+     * 1。因此一个粗点的限制值是所有成员的细向量值之和，成员数不同也不另行除以组大小。每线程按成员列表顺序累加到
+     * T，再覆盖该粗分量。
+     *
+     * @tparam T 满足 linalg::Scalar 的向量精度。
+     * @param[in] n 粗聚合数。
+     * @param[in] rowOffsets 长度为 n+1 的成员列表偏移。
+     * @param[in] members 按聚合压紧的细点索引。
+     * @param[in] fine 细网格输入向量。
+     * @param[out] coarse 长度为 n 的粗网格结果。
+     * @pre 一维网格覆盖所有要处理的项。输入索引有效，设备数组容量满足对应布局。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     template <linalg::Scalar T>
     __global__ void restrictKernel(int n, const int* rowOffsets, const int* members, const T* fine, T* coarse) {
@@ -817,17 +843,18 @@ namespace emberfield::kernels::aggregation {
     }
 
     /*!
-     * @brief 按细到粗映射延拓并累加粗层修正。
-     * @param[in] n 本阶段工作维度。
-     * @param[in] map 细到粗聚合映射，规范化时允许为空。
-     * @param[in] coarse 粗层维度或粗向量。
-     * @param[in] fine 细向量。
-     * @pre 当前设备正确，数组有效，维度与本阶段匹配，结构由上一阶段验证。
-     * @note 无返回值。
-     * @details 每个细点只读一个粗值并更新自身，保留细层当前近似解。
-     * @code
-     * prolongKernel(n,map,coarse,fine);
-     * @endcode
+     * @brief 将粗网格修正按聚合映射累加回细向量。
+     *
+     * @details 每个细点按 map[i] 取得所属粗聚合分量，在 fine[i]
+     * 上做原地加法。多个细点可读取相同的粗分量，但写回位置互异。该操作执行 x_f←x_f+P*x_c，保留细层已经完成的平滑结果。
+     *
+     * @tparam T 满足 linalg::Scalar 的向量精度。
+     * @param[in] n 细自由度数。
+     * @param[in] map 长度为 n 的细点到粗聚合映射。
+     * @param[in] coarse 粗层修正。
+     * @param[in,out] fine 进入时保存当前解，退出时含延拓增量。
+     * @pre 一维网格覆盖所有要处理的项。输入索引有效，设备数组容量满足对应布局。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     template <linalg::Scalar T>
     __global__ void prolongKernel(int n, const int* map, const T* coarse, T* fine) {
@@ -838,14 +865,18 @@ namespace emberfield::kernels::aggregation {
     }
 
     /*!
-     * @brief 按元素将设备数组转换为目标数值类型。
-     * @tparam A 输入元素类型。
-     * @tparam B 可从 A 转换的输出元素类型。
-     * @param[in] n 元素数。
-     * @param[in] in 长度为 n 的设备输入数组。
-     * @param[out] out 长度为 n 的设备输出数组。
-     * @pre 输入值须可安全转换为目标类型，输入输出不得部分重叠。
-     * @note 每个线程转换一个元素，无返回值。
+     * @brief 逐项将设备数组转换为目标元素类型。
+     *
+     * @details 每线程处理一个元素，以 `static_cast<B>` 转换并覆盖对应输出。转换行为遵循所用类型的 C++
+     * 规则。索引窄化、舍入及有限性由调用方按用途保证，例如转换 CSR 索引前校核其目标类型范围。
+     *
+     * @tparam A 可存入设备缓冲的输入元素类型。
+     * @tparam B 可由 A 转换且可存入设备缓冲的输出元素类型。
+     * @param[in] n 待转换条目数。
+     * @param[in] in 长度为 n 的设备输入。
+     * @param[out] out 长度为 n 的设备输出。
+     * @pre 一维网格覆盖全部元素，输入和输出独立，数值满足目标类型范围。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     template <BufferElement A, BufferElement B>
         requires std::convertible_to<A, B>

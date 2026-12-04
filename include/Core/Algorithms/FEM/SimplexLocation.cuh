@@ -14,6 +14,7 @@
 #include <vector>
 
 namespace emberfield::algorithms::fem {
+    /// 借用按原局部顺序排列的三个或四个米制顶点。
     using SimplexVertices = std::span<const std::array<double, 3>>;
     /*!
      * @brief 给点定位的米制容差加上随坐标量级变化的舍入余量。
@@ -42,13 +43,15 @@ namespace emberfield::algorithms::fem {
     std::array<double, 3> interpolateSimplexPoint(SimplexVertices vertices, const std::array<double, 4>& weights);
     /**
      * @struct emberfield::algorithms::fem::SimplexBox
-     * @brief 保存包围盒树节点和它覆盖的候选行段。
+     * @brief 描述包围盒树的一个节点及其候选行段。
      *
-     * @details
-     * low_ 和 high_ 是包含整段几何的三维轴对齐端点。first_ 与 end_
-     * 解释同一份行排列的半开区间；左右子节点索引指向同一数组，叶节点用 size_t 的最大值表示空孩子。
+     * @details low_ 与 high_ 是米制三维坐标中各轴的最小值和最大值。first_ 与 end_
+     * 界定最终行排列中的半开区间。内部节点的左右子节点分别覆盖该区间的两个子段。
+     * 叶节点以 size_t 的最大值表示无子节点。节点只保存索引和几何范围，
+     * 查询时还须借用建树所用的顶点序列和最终行排列。
      *
-     * 节点不拥有几何顶点。查询必须同时借用建树时的顶点序列和最终行排列。
+     * @see emberfield::algorithms::fem::buildSimplexTree
+     * @see emberfield::algorithms::fem::locateSimplex
      */
     struct SimplexBox {
         std::array<double, 3> low_{}, //!< 空间包围盒的低端点。
@@ -59,52 +62,73 @@ namespace emberfield::algorithms::fem {
                                                             //!< std::numeric_limits<std::size_t>::max()。
             right_{std::numeric_limits<std::size_t>::max()}; //!< 右子节点编号，空时为
                                                              //!< std::numeric_limits<std::size_t>::max()。
-    }; // ///< 包围盒、行段和子节点。
+    };
 
     /*!
-     * @brief 为三角形或四面体活动行段建立轴对齐包围盒树。
+     * @brief 为三角形或四面体候选行建立轴对齐包围盒树。
      *
-     * @details
-     * 扫描当前段顶点以确定三轴包围范围。段长超过八行时选择跨度最大的轴，按轴上顶点坐标和分割中位位置，坐标和相同用原行号决定次序。
-     * 两个子段递归写成相邻树的一部分。
+     * @details 逐行遍历当前区间的顶点，计算三个方向的坐标范围，再将节点追加到 boxes。
+     * 当区间超过八行时，沿跨度最大的坐标轴按各单元顶点坐标和做中位划分。
+     * 坐标和相同则使用原行号比较。划分改写 order 的对应区间，两个子段递归构建，
+     * 并将子节点在 boxes 中的数组下标写回父节点。
      *
-     * 节点索引引用持续增长的 boxes 数组；分割会修改 order，但 cells
-     * 中的顶点及原行编号不变。初次构建时根节点索引是构建前 boxes 的长度，查询时须使用最终行排列。
-     * @param[in] cells 按原活动行编号排列的定长单纯形顶点视图。
-     * @param[in,out] order 间接访问 cells 的行号排列。
-     * @param[in,out] boxes 附加节点的宿主存储。
-     * @param[in] first 本次子树覆盖区间的起点。
-     * @param[in] end 本次子树覆盖区间的末端。
-     * @pre first 小于 end，且 end 不超过 order 的长度。所有行有效，顶点坐标有限且使用米。
-     * @note 本函数无返回值。
+     * @par 根节点与存储
+     * 根节点下标等于调用前 boxes 的长度。节点存储的是数组下标，允许追加时发生重分配。
+     * cells 的原行序保持有效，查询时用最终 order 从叶段位置找回原行。
+     * 设候选数为 m，节点数为 O(m)。每一树层的包围范围共扫描 O(m) 个候选，
+     * 中位划分使树深为 O(log(m+1))。
      *
-     * @code{.cpp}
-     * buildSimplexTree(cells, order, boxes, 0, order.size());
-     * @endcode
+     * @param[in] cells 按原活动行保存的米制单纯形顶点视图。
+     * @param[in,out] order 有效活动行号排列，当前区间会被重排。
+     * @param[in,out] boxes 追加树节点的宿主容器。
+     * @param[in] first 当前区间起点，包含该位置。
+     * @param[in] end 当前区间终点，不包含该位置。
+     * @pre 区间非空且在 order 范围内，行号和单纯形顶点均有效。
+     * @throws std::bad_alloc 追加节点时分配失败。此时可能已经追加部分节点或重排部分行。
+     * @see emberfield::algorithms::fem::locateSimplex
      */
     void buildSimplexTree(std::span<const SimplexVertices> cells, std::vector<std::size_t>& order,
                           std::vector<SimplexBox>& boxes, std::size_t first, std::size_t end);
     /*!
-     * @brief 在包围盒树上寻找容差内行号最小的单纯形。
+     * @brief 在容差范围内选取原活动行号最小的单纯形并保存对应重心权重。
      *
-     * @details
-     * 查询以扩张后的包围盒剔除无关子树。在候选叶段上枚举单纯形的非空面，求查询点在各面仿射空间的投影并舍弃越过面边界的重心系数，再选择闭包内的最近点。
+     * @details 对每个树节点将轴对齐包围盒按容差扩张，查询点落在扩张盒外时剪去整个子树。
+     * 到达叶节点后，跳过原行号不小于当前最佳行号的候选。其余候选枚举顶点非空子集，
+     * 在每个子集张成的仿射空间上求投影，舍弃奇异子问题及含负值或非有限值的重心表示。
+     * 从有效投影中选择闭包内的最近点，再比较该点到查询点的欧氏距离与容差。
      *
-     * 若多个单元在容差内，取行号最小者。row 同时作为当前最佳上界；未找到更优行时 row 和 weights 保留传入值。
-     * 该规则适用于落在共享侧或共享顶点的监测点。
-     * @param[in] cells 建树时按原行编号排列的顶点视图。
-     * @param[in] order 建树后保留的行排列。
-     * @param[in] boxes 建树得到的节点。
+     * @par 选取规则与输出
+     * 任一单元内部用最短距离确定重心权重。多个单元都满足距离容差时，则用原行号选择单元。
+     * 因此共享边、面或顶点上的定位不依赖树遍历顺序。选中后同时更新 row 和 weights。
+     * 三角形使用前三个重心分量，余项为零。对于固定维数，每个候选最多检查 15 个非空子集，
+     * 树剪枝失效时可能检查全部候选。
+     *
+     * @param[in] cells 建树时原行顺序下的三角形或四面体顶点视图。
+     * @param[in] order 建树完成后的行排列。
+     * @param[in] boxes 建树得到的有效节点数组。
      * @param[in] index 开始搜索的节点下标。
-     * @param[in] point 米制三维坐标。
-     * @param[in] tolerance 非负米制距离容差。
-     * @param[in,out] row 当前最佳原行号，首次搜索可置为 SIZE_MAX。
-     * @param[in,out] weights 与 row 对应的四个重心槽。
-     * @pre 树、行排列和顶点必须来自同一次构建，且顶点对应非退化三角形或四面体。
-     * @note 本函数无返回值。
+     * @param[in] point 有限米制查询点。
+     * @param[in] tolerance 有限非负的米制距离容差。
+     * @param[in,out] row 已知的最佳原行号。首次搜索用 size_t 的最大值。
+     * @param[in,out] weights 与当前最佳行对应的局部重心权重。
+     * @pre 节点、行排列和顶点来自同一次构建，且候选单纯形非退化。
+     * @note 未找到更小的有效行时，row 与 weights 保留传入值。
+     * @see emberfield::algorithms::fem::simplexLocationTolerance
      *
      * @code{.cpp}
-     * locateSimplex(cells, order, boxes, 0, point, tolerance, row, weights);
+     * // order 已填入候选原行号，cells 保存非退化单纯形。
+     * std::vector<SimplexBox> boxes;
+     * if (!order.empty()) {
+     *     buildSimplexTree(cells, order, boxes, 0, order.size());
+     *     auto row = std::numeric_limits<std::size_t>::max();
+     *     std::array<double, 4> weights{};
+     *     const auto tolerance = simplexLocationTolerance(point, requestedTolerance);
+     *     locateSimplex(cells, order, boxes, 0, point, tolerance, row, weights);
+     *     if (row != std::numeric_limits<std::size_t>::max()) {
+     *         const auto actualPoint = interpolateSimplexPoint(cells[row], weights);
+     *         // actualPoint 与 weights 可供点监测复用。
+     *     }
+     * }
      * @endcode
      */
     void locateSimplex(std::span<const SimplexVertices> cells, std::span<const std::size_t> order,

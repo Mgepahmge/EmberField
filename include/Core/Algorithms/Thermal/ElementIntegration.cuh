@@ -11,120 +11,172 @@
 #include <string>
 namespace emberfield::algorithms::thermal {
     /*!
-     * @brief 计算局部贡献，保留原有扩展精度乘加及上下三角对称顺序。
+     * @brief 计算单元导热刚度矩阵。
      *
      * @details
-     * 逐点取正导热系数、物理权重和截面因子，计算每对物理基函数梯度的内积。为每一对局部自由度累加导热刚度，最后把已计算的三角部分复制到另一侧，使矩阵严格对称。
+     * 设 n 为局部自由度数、Q 为积分点数、d 为物理空间维数。
+     * 按点计算 K_ab += s*w_q*k_q*(grad N_a · grad N_b)，其中权重已经包含几何映射的测度。
+     * 每对梯度内积使用 long double 累加，单点贡献转换为 double 后再累加到矩阵。
+     * 仅计算上三角，完成后镜像至下三角，得到逐元素对称的矩阵。
      *
-     * 权重按点索引，梯度按积分点、基函数和空间分量展平。调用方提供 n×n
-     * 个按行主序排列的输出槽。积分过程检查乘加结果可表示，异常含母单元身份。
+     * 严格正的导热率采用 W/(m·K)，输出刚度单位为 W/K。计算成本为 O(Q*n²*d)，输出必须恰有 n²
+     * 项，进入时原值被清零。若所有单点贡献均为零，报告整体下溢。
      *
-     * @param[out] out 容量为局部自由度数平方的行主序刚度矩阵。
+     * @par 计算步骤与数值边界
+     * 先检验物理维数与截面尺度，再检验 k 的长度、有限性及严格正性。
+     * 校验输出长度后清零 n*n 项矩阵。对每个积分点生成 s*w_q*k_q，
+     * 对每个上三角自由度对求 d 个梯度分量乘积之和，再乘该点尺度。
+     * 单点贡献和累加结果分别经有限性检查才写入 double 存储。
+     * 任一贡献非零都会置位 nonzero，全部贡献消失时抛出单元数值异常。
+     * 最后复制上三角至下三角。线性单纯形具有常值梯度，但入口按通用积分表逐点迭代，
+     * 可消费逐积分点给定的导热率。
      *
-     * @param[in] t 有效只读物理积分视图。
-     * @param[in] s 正厚度或三维1。
-     * @pre 输入系数样本长度等于积分点数、数值范围有效；输出不交叠输入。
-     * @note 无，原地写输出；错误可能留下部分候选，不分配存储。
-     * @throws std::invalid_argument 样本、精度、厚度或输出形状非法。
-     * @throws fem::EvaluationError 浮点上溢、整体消失等不可表示数值。
-     * @code
-     * integrateConductivity(view,coefficients,1,out);
+     * @param[in] t 单元物理积分视图，含各点权重和物理梯度。
+     * @param[in] k 逐积分点的有限正导热率。
+     * @param[in] s 二维有限正厚度（m）或三维固定值 1。
+     * @param[out] out 恰有 n*n 项的行主序刚度矩阵。
+     * @pre 积分视图有效，样本长度等于积分点数，各输出与输入互不交叠。
+     * @throws std::invalid_argument 截面尺度、样本范围、精度要求或输出长度无效。
+     * @throws fem::EvaluationError 乘加非有限或全部刚度贡献消失。
+     * @note 输出在计算前清零，异常时可能保存部分积分结果。
+     *
+     * @code{.cpp}
+     * // view 和采样系数属于同一物理积分表。
+     * std::vector<double> matrix(view.dofs_ * view.dofs_);
+     * integrateConductivity(view, coefficients, sectionScale, matrix);
      * @endcode
-     * @param[in] k 逐积分点的正热导率。
      */
     void integrateConductivity(emberfield::thermal::IntegrationView t, std::span<const double> k, double s,
                                std::span<double> out);
     /*!
-     * @brief 计算局部贡献，保留原有扩展精度乘加及上下三角对称顺序。
+     * @brief 计算单元一致热容量矩阵。
      *
      * @details
-     * 使用二次精确积分规则。对每个积分点，把正体积热容、物理权重和截面因子与两个基函数值的乘积相乘，累加一致热容量矩阵。
+     * 按点累加 M_ab += s*w_q*c_q*N_a*N_b，基函数值按 q*n+a
+     * 存放。使用至少二次精确的积分规则，逐点计算上三角项并镜像到下三角，使矩阵可用于瞬态系统的容量项。
      *
-     * 输出以局部自由度编号为行列，三角复制得到对称矩阵。传入一阶精确的规则会被拒绝；调用者需从同一单元取得相容的积分表和局部映射。
+     * c 为体积热容，单位 J/(m³·K)，矩阵单位 J/K。输出从零开始构建，成本
+     * O(Q*n²)。正容量的全部单点贡献若均消失则报告下溢。
      *
-     * @param[in] c 与积分点一一对应的严格正体积热容。
-     * @param[out] out 容量为局部自由度数平方的行主序热容量矩阵。
+     * @par 一致容量的构造
+     * 首先验证维数、截面尺度、正体积热容样本和积分规则精度。
+     * 将输出清零后按积分点遍历，每点计算 s*w_q*c_q，再与两形函数值的乘积相乘。
+     * 每个上三角条目累加前后的数值均通过检查，最后镜像获得对称矩阵。
+     * 该方式保留不同局部温度自由度之间的容量耦合，矩阵可由全局 CSR 组装，
+     * 再用于后向 Euler 的左端和历史项 SpMV。若正容量的全部单点贡献都变为零，
+     * 函数抛出带单元身份的数值下溢异常。
      *
-     * @param[in] t 有效只读物理积分视图。
-     * @param[in] s 正厚度或三维1。
-     * @pre 输入系数样本长度等于积分点数、数值范围有效；输出不交叠输入。
-     * @note 无，原地写输出；错误可能留下部分候选，不分配存储。
-     * @throws std::invalid_argument 样本、精度、厚度或输出形状非法。
-     * @throws fem::EvaluationError 浮点上溢、整体消失等不可表示数值。
-     * @code
-     * integrateCapacity(view,coefficients,1,out);
+     * @param[in] t 至少二次精确的体积分视图。
+     * @param[in] c 逐积分点的有限正体积热容。
+     * @param[in] s 二维有限正厚度（m）或三维固定值 1。
+     * @param[out] out 恰有 n*n 项的行主序容量矩阵。
+     * @pre 积分视图有效，样本长度等于积分点数，各输出与输入互不交叠。
+     * @throws std::invalid_argument 截面尺度、样本范围、精度要求或输出长度无效。
+     * @throws fem::EvaluationError 乘加非有限或全部容量贡献消失。
+     * @note 输出在计算前清零，异常时可能保存部分积分结果。
+     *
+     * @code{.cpp}
+     * // view 和采样系数属于同一物理积分表。
+     * std::vector<double> matrix(view.dofs_ * view.dofs_);
+     * integrateCapacity(view, coefficients, sectionScale, matrix);
      * @endcode
      */
     void integrateCapacity(emberfield::thermal::IntegrationView t, std::span<const double> c, double s,
                            std::span<double> out);
     /*!
-     * @brief 计算局部贡献，保留原有扩展精度乘加及上下三角对称顺序。
+     * @brief 积分有符号体热源的局部右端。
      *
      * @details
-     * 按物理权重积分有符号体积热源与各基函数值的乘积，乘入截面因子，将每点贡献加到同一局部自由度。至少需要一次精确的规则。
+     * 在每个积分点对所有基函数累加 f_a +=
+     * s*w_q*source_q*N_a，正体源表示输入热量。系数可以随积分点变化，常量也应由调用者展开成逐点样本。积分规则至少一次精确。
      *
-     * 输出向量一项对应一个母元基函数。常源项也按点填充样本，多个源可在保持相同局部顺序的前提下先分别积分再累加。
+     * 输出单位 W，恰有 n 项，先清零再依点序累加。成本 O(Q*n)。允许零源及正负抵消，不要求结果整体非零。
      *
-     * @param[out] out 长度为单元局部自由度数的载荷向量。
+     * @param[in] t 至少一次精确的体积分视图。
+     * @param[in] source 逐积分点的有限有符号体源密度。
+     * @param[in] s 二维有限正厚度（m）或三维固定值 1。
+     * @param[out] out 恰有 n 项的局部载荷。
+     * @pre 积分视图有效，样本长度等于积分点数，各输出与输入互不交叠。
+     * @throws std::invalid_argument 截面尺度、样本范围、精度要求或输出长度无效。
+     * @throws fem::EvaluationError 单点贡献或累加值非有限。
+     * @note 输出在计算前清零，异常时可能保存部分积分结果。
      *
-     * @param[in] t 有效只读物理积分视图。
-     * @param[in] s 正厚度或三维1。
-     * @pre 输入系数样本长度等于积分点数、数值范围有效；输出不交叠输入。
-     * @note 无，原地写输出；错误可能留下部分候选，不分配存储。
-     * @throws std::invalid_argument 样本、精度、厚度或输出形状非法。
-     * @throws fem::EvaluationError 浮点上溢、整体消失等不可表示数值。
-     * @code
-     * integrateVolumeSource(view,coefficients,1,out);
+     * @code{.cpp}
+     * // view 和采样系数属于同一物理积分表。
+     * std::vector<double> load(view.dofs_);
+     * integrateVolumeSource(view, coefficients, sectionScale, load);
      * @endcode
-     * @param[in] source 逐积分点的有符号体源。
      */
     void integrateVolumeSource(emberfield::thermal::IntegrationView t, std::span<const double> source, double s,
                                std::span<double> out);
     /*!
-     * @brief 计算局部贡献，保留原有扩展精度乘加及上下三角对称顺序。
+     * @brief 积分规定向外热流的局部边界载荷。
      *
      * @details
-     * 对边界迹基函数积分指定的热流样本。代码以向外为正，因而将每个正向外通量的贡献以负号加入局部右端。物理权重已包含侧测度，截面因子另外乘入。
+     * 对侧迹函数计算 f_a -=
+     * s*w_q*flux_q*N_a。正通量表示热量离开计算域，因此右端贡献取负。使用至少一次精确的侧积分规则，权重已经包含侧几何测度。
      *
-     * 向量按侧迹基函数顺序填充，后续散布应使用同一侧的迹自由度。积分阶数不足或样本不匹配时拒绝计算。
+     * flux 的单位为 W/m²，输出为 W。二维模型乘入物理厚度。成本 O(Q*n)，数值错误附带母单元、局部侧和积分点信息。
      *
-     * @param[out] out 长度为迹自由度数的局部载荷向量。
+     * @param[in] t 至少一次精确的侧积分视图。
+     * @param[in] flux 逐积分点的有限有符号向外热流密度。
+     * @param[in] s 二维有限正厚度（m）或三维固定值 1。
+     * @param[out] out 恰有 n 项的迹载荷。
+     * @pre 积分视图有效，样本长度等于积分点数，各输出与输入互不交叠。
+     * @throws std::invalid_argument 截面尺度、样本范围、精度要求或输出长度无效。
+     * @throws fem::EvaluationError 单点贡献或累加值非有限。
+     * @note 输出在计算前清零，异常时可能保存部分积分结果。
      *
-     * @param[in] t 有效只读物理积分视图。
-     * @param[in] s 正厚度或三维1。
-     * @pre 输入系数样本长度等于积分点数、数值范围有效；输出不交叠输入。
-     * @note 无，原地写输出；错误可能留下部分候选，不分配存储。
-     * @throws std::invalid_argument 样本、精度、厚度或输出形状非法。
-     * @throws fem::EvaluationError 浮点上溢、整体消失等不可表示数值。
-     * @code
-     * integrateOutwardFlux(view,coefficients,1,out);
+     * @code{.cpp}
+     * // view 和采样系数属于同一物理积分表。
+     * std::vector<double> load(view.dofs_);
+     * integrateOutwardFlux(view, coefficients, sectionScale, load);
      * @endcode
-     * @param[in] flux 逐积分点的有符号向外通量。
      */
     void integrateOutwardFlux(emberfield::thermal::IntegrationView t, std::span<const double> flux, double s,
                               std::span<double> out);
     /*!
-     * @brief 计算局部贡献，保留原有扩展精度乘加及上下三角对称顺序。
+     * @brief 同时积分对流边界矩阵和环境温度载荷。
      *
      * @details
-     * 在每个侧积分点用非负换热系数构造基函数乘积，同时将换热系数乘环境绝对温度作为右端载荷的系数。矩阵使用二次精确规则，按迹基函数次序写入对称的行主序存储。
+     * 采用 h(T-T∞) 为外向功率密度，把含未知温度的部分放在左端，矩阵 H_ab += s*w_q*h_q*N_a*N_b；环境项放在右端，f_a +=
+     * s*w_q*h_q*T∞_q*N_a。两项使用相同迹积分表及至少二次精确的规则。
      *
-     * 两个输出都从零开始积分，并使用相同的物理权重及截面因子。发现不可表示数值时，调用者应丢弃整对局部结果。
+     * h 为 W/(m²·K)，T∞ 为 K。矩阵为 W/K，载荷为 W。两个输出分别清零，按积分点顺序计算并镜像矩阵上三角。成本
+     * O(Q*n²)。全零换热系数允许产生零贡献，存在正系数而全部矩阵贡献为零时报告下溢。
      *
-     * @param[out] matrix 容量为迹自由度数平方的行主序对流矩阵。
-     * @param[out] load 长度为迹自由度数的环境温度载荷。
+     * @par 左端和右端的共同积分
+     * 先验证截面尺度、h 与 ambient 的采样数及物理范围，两者均允许零。
+     * 检查积分精度至少为二并核对矩阵和向量的长度，然后清零两个输出。
+     * 对每个积分点，共同尺度为 s*w_q*h_q。
+     * 每个迹基函数 a 对应一项环境载荷，共同尺度乘 T∞_q*N_a 并累加。
+     * 对 b>=a 的各迹基函数对，共同尺度乘 N_a*N_b 并累加到矩阵上三角。
+     * 单点乘加转换到 double 时会检查有限性，侧索引随异常一同记录。
      *
-     * @param[in] t 有效只读物理积分视图。
-     * @param[in] s 正厚度或三维1。
-     * @pre 输入系数样本长度等于积分点数、数值范围有效；输出不交叠输入。
-     * @note 无，原地写输出；错误可能留下部分候选，不分配存储。
-     * @throws std::invalid_argument 样本、精度、厚度或输出形状非法。
-     * @throws fem::EvaluationError 浮点上溢、整体消失等不可表示数值。
-     * @code
-     * integrateConvection(view,h,ambient,1,matrix,load);
+     * @par 零系数与失败情况
+     * 使用 positive 跟踪任意积分点是否存在正 h，使用 nonzero 跟踪是否有非零矩阵贡献。
+     * 如果所有 h 均为零，则零矩阵和零载荷是合法输出。
+     * 如果有正 h 但矩阵全部单点贡献消失，则报告下溢。
+     * 成功时复制上三角得到对称矩阵。调用方应以相同迹自由度映射散布两项贡献，
+     * 并保证发生异常后不会单独使用其中一项已经部分写入的输出。
+     *
+     * @param[in] t 至少二次精确的侧积分视图。
+     * @param[in] h 逐积分点的有限非负换热系数。
+     * @param[in] ambient 逐积分点的有限非负环境绝对温度。
+     * @param[in] s 二维有限正厚度（m）或三维固定值 1。
+     * @param[out] matrix 恰有 n*n 项的行主序矩阵。
+     * @param[out] load 恰有 n 项的环境温度载荷。
+     * @pre 积分视图有效，样本长度等于积分点数，各输出与输入互不交叠。
+     * @throws std::invalid_argument 截面尺度、样本范围、精度要求或输出长度无效。
+     * @throws fem::EvaluationError 乘加非有限或正对流的全部矩阵贡献消失。
+     * @note 输出在计算前清零，异常时可能保存部分积分结果。
+     *
+     * @code{.cpp}
+     * // view 和采样系数属于同一物理积分表。
+     * std::vector<double> matrix(view.dofs_ * view.dofs_);
+     * std::vector<double> load(view.dofs_);
+     * integrateConvection(view, h, ambient, sectionScale, matrix, load);
      * @endcode
-     * @param[in] ambient 逐积分点的非负环境绝对温度。
-     * @param[in] h 逐积分点的非负换热系数。
      */
     void integrateConvection(emberfield::thermal::IntegrationView t, std::span<const double> h,
                              std::span<const double> ambient, double s, std::span<double> matrix,

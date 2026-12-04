@@ -14,10 +14,7 @@
 namespace emberfield::problem {
     /**
      * @struct emberfield::problem::BoundaryPower
-     * @brief 单个边界功率。
-     * @code
-     * BoundaryPower p;
-     * @endcode
+     * @brief 保存一条按外流为正约定计算的边界功率。
      */
     struct BoundaryPower {
         std::string id_; //!< 自然条件id；整体反力为空。
@@ -26,10 +23,16 @@ namespace emberfield::problem {
     };
     /**
      * @struct emberfield::problem::HeatBalanceReport
-     * @brief 热量守恒报告，缺失值不伪装成零。
-     * @code
-     * HeatBalanceReport r;
-     * @endcode
+     * @brief 保存一个状态的储能、功率分解和热平衡判定。
+     *
+     * @details 功率统一以 W 表示，边界正值表示离开活动域，体源正值表示输入，
+     * 储能功率正值表示储能增加。自然边界明细沿声明顺序排列，规定温度边界反力汇总为一项。
+     *
+     * @par 字段可用性
+     * 非初态的平衡误差为储能功率加各项外流再减体源功率。
+     * 判定将绝对误差与由 EnergyOptions 确定的容差比较，报告 passed 或 warning。
+     * 初态可以报告已知储能和自然边界功率，平衡误差和容差留空，状态为 unavailable。
+     * 关闭诊断时状态保持 disabled。空可选值表示该项未提供，数值零表示该项已计算且为零。
      */
     struct HeatBalanceReport {
         std::optional<double> storedEnergyJ_, //!< 储热量，单位 J。
@@ -45,10 +48,7 @@ namespace emberfield::problem {
     };
     /**
      * @struct emberfield::problem::MonitorValue
-     * @brief 监测长表值。
-     * @code
-     * MonitorValue v;
-     * @endcode
+     * @brief 保存有类型、量名和单位的一条监测结果。
      */
     struct MonitorValue {
         std::string id_, //!< 监测定义的标识。
@@ -59,10 +59,11 @@ namespace emberfield::problem {
     };
     /**
      * @struct emberfield::problem::ThermalFields
-     * @brief 一个接受态的完整后处理结果。
-     * @code
-     * auto r=plan.evaluate(m,t,nullptr,{},0,{});
-     * @endcode
+     * @brief 汇总一次温度场后处理调用的结果。
+     *
+     * @details minimumK_ 和 maximumK_ 描述活动域温度范围。energy_ 保存独立的热平衡报告，
+     * monitors_ 保存定义所请求的监测值。同一个区域监测可能产生多条统计记录。
+     * snapshot_ 仅在请求保存场时持有一份独立快照。
      */
     struct ThermalFields {
         std::optional<field::FieldSnapshot> snapshot_; //!< 按需拥有的独立物理场，未保存帧时为空。
@@ -73,10 +74,15 @@ namespace emberfield::problem {
     };
     /**
      * @struct emberfield::problem::StepRecord
-     * @brief 本步求解报告，与温度快照解耦。
-     * @code
-     * StepRecord r;
-     * @endcode
+     * @brief 保存一个初态、已接受求解或失败尝试的记录。
+     *
+     * @details 运行方用 kind_ 与 status_ 表达处理阶段和结果。
+     * 瞬态初态使用步号 0 和物理起始时刻，推进步从 1 开始。稳态记录使用步号 0。
+     * time_ 和 dt_ 仅在对应量有意义时填入。
+     *
+     * @par 求解与接受
+     * solve_ 保留实际求解的原始报告。acceptedResidual_ 只在规定温度投影及结果复核得到残差时填写。
+     * 上层可通过 failedAttempt、状态和 errorCode_ 区分失败阶段。准备、求解、后处理耗时各自以秒计。
      */
     struct StepRecord {
         std::uint64_t step_{}; //!< 初态/稳态0，推进从1。
@@ -93,10 +99,7 @@ namespace emberfield::problem {
     };
     /**
      * @struct emberfield::problem::ResolvedNode
-     * @brief 已定位节点。
-     * @code
-     * ResolvedNode node{tag,dof};
-     * @endcode
+     * @brief 将原网格节点标签关联到全局温度自由度。
      */
     struct ResolvedNode {
         std::uint64_t nodeTag_, //!< 原网格节点标签。
@@ -104,10 +107,7 @@ namespace emberfield::problem {
     };
     /**
      * @struct emberfield::problem::ResolvedPoint
-     * @brief 已定位点及实际采样位置。
-     * @code
-     * ResolvedPoint point{};
-     * @endcode
+     * @brief 保存测点定位到的活动单元及实际采样位置。
      */
     struct ResolvedPoint {
         std::size_t cellRow_; //!< 活动单元行。
@@ -117,21 +117,15 @@ namespace emberfield::problem {
     };
     /**
      * @struct emberfield::problem::ResolvedRegion
-     * @brief 已定位区域。
-     * @code
-     * ResolvedRegion region{count,volume};
-     * @endcode
+     * @brief 保存活动域与选定区域相交后参与统计的单元数及物理体积。
      */
     struct ResolvedRegion {
-        std::size_t cellCount_; //!< 本快照的单元数。
-        double volumeM3_; //!< 交集单元数和体积。
+        std::size_t cellCount_; //!< 绑定后参与区域统计的活动单元数。
+        double volumeM3_; //!< 区域物理体积，单位 m³，二维已计入厚度。
     };
     /**
      * @struct emberfield::problem::MonitorLocation
-     * @brief 监测身份和类型化定位结果。
-     * @code
-     * auto location=plan.monitorLocations()[0];
-     * @endcode
+     * @brief 保存与监测定义标识对应的已绑定定位信息。
      */
     struct MonitorLocation {
         std::string id_; //!< 定义中的监测ID。

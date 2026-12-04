@@ -1,81 +1,114 @@
 /**
  * @file include/Core/DataStructure/Solver/IterationObserver.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 表示迭代残差事件并定义观察者接口。
+ * @brief 定义同步迭代事件与观察者接口。
  *
- * @details 回调接收步数、数值残差及其来源，便于上层呈现进度。快照按调用有效，观察者所有权与求解状态独立。
+ * @details 事件传递算法已计算的标量，包括残差估计、停止阈值和终态。
+ * Backend 借用观察者，供调用方记录进度、收集历史或消费最终报告。
  */
 #pragma once
 #include <Core/DataStructure/Solver/SolveResult.cuh>
 #include <optional>
-/**
- * @brief EmberField终端观察与进度接口，不持有数值资源。 */
 namespace emberfield {
     /**
      * @enum IterationKind
-     * @brief 遥测位置，Final不代表又完成一次迭代。
+     * @brief 标识报告在一次求解中的位置。
+     *
+     * @details 初始和最终事件可具有相同轮号，例如初始解已满足停止阈值。
+     * 递推提前中断时，最终事件也可能是某一轮首次发出的事件。
      */
     enum class IterationKind {
-        Initial, //!< 初始残差评估。
-        Iteration, //!< 算法报告一个迭代位置。
-        Final //!< 最终真实残差及终止报告。
+        Initial, //!< 在初始近似解上计算真实残差，轮号为零。
+        Iteration, //!< 算法报告一处迭代进展，残差来源见 ResidualKind。
+        Final //!< 使用退出时的真实残差报告终止状态。
     };
     /**
      * @enum ResidualKind
-     * @brief 已有残差的计算来源。
+     * @brief 区分递推残差和直接重算的真实残差。
+     *
+     * @details CG 和 BiCGStab 的普通迭代可报告递推残差，周期性刷新与收敛复核使用真实残差。
+     * Richardson 每轮直接重算残差。当前求解算法的初始事件与最终事件均使用真实残差。
      */
     enum class ResidualKind {
-        Recursive, //!< 由迭代公式更新得到的残差。
-        True //!< 根据当前解直接重算的残差。
+        Recursive, //!< 迭代公式递推得到的残差。
+        True //!< 使用当前解和系数矩阵直接计算的 b - A*x。
     };
     /**
      * @struct emberfield::IterationInfo
-     * @brief 单次回调标量快照。
-     * @code
-     * IterationInfo<double> info;
-     * @endcode
+     * @brief 表示一次观察回调携带的标量快照。
+     *
+     * @details kind_ 标识初始、迭代或最终位置。residualKind_ 标识该范数的来源，
+     * 共享的 tolerance_ 是当前求解用于确认收敛的绝对阈值。判断终止原因时读取最终事件的 status_。
+     *
+     * @tparam T 与被观察求解一致的实数类型，支持 float 和 double。
      */
     template <linalg::Scalar T>
     struct IterationInfo {
-        int iteration_{}; //!< 已有求解器报告的迭代编号。
-        T residualNorm_{}; //!< 当前已有残差范数。
-        T tolerance_{}; //!< 本次apply的真实停止阈值。
-        IterationKind kind_{IterationKind::Initial}; //!< 回调位置。
-        ResidualKind residualKind_{ResidualKind::True}; //!< 残差来源。
-        std::optional<SolveStatus> status_; //!< 仅Final携带终止状态。
+        int iteration_{}; //!< 算法报告的轮号，初始事件为零。
+        T residualNorm_{}; //!< 按 residualKind_ 指定来源计算的残差二范数。
+        T tolerance_{}; //!< 当前求解的停止阈值，与残差范数同量纲。
+        IterationKind kind_{IterationKind::Initial}; //!< 报告位置，默认 Initial。
+        ResidualKind residualKind_{ResidualKind::True}; //!< 范数来源，默认 True。
+        std::optional<SolveStatus> status_; //!< 最终事件中的数值终止原因，其余事件为空。
     };
     /**
      * @class emberfield::IterationObserver
-     * @brief 同步借用的无异常观察者，不得重入或改动求解器。
-     * @tparam T 与求解器一致的实数标量类型。
+     * @brief 接收同一求解调用中的同步残差事件。
+     *
+     * @details 具体观察者可通过覆写 onIteration() 累计迭代统计、更新显示或保存终态，
+     * 基类提供空回调。求解器仅传递已计算的标量。CG 与 BiCGStab 的迭代事件可能来自递推数组，
+     * 更新进度时可通过 residualKind_ 识别来源。最终事件与返回的 SolveResult 对应，
+     * 包含终止状态和当前近似解的真实残差。
+     *
+     * @par 借用与回调约束
+     * 通过 Solver::setObserver 安装借用指针，或用 IterationSubscription 在退出作用域时恢复原订阅。
+     * 观察者在订阅期间保持有效。回调发生在求解调用内，返回前可复制需要保留的字段。
+     * 回调应遵守 noexcept，避免重入求解器或修改该次求解关联的矩阵、向量和执行资源。
+     *
+     * @par 事件顺序
+     * 正常返回时先报告初始事件，再报告零个或多个迭代事件，最后发送带状态的最终事件。
+     * 初值达标时，初始与最终事件均可具有轮号零。底层操作抛出异常时，求解调用可能在最终通知前退出。
+     *
+     * @tparam T 与所观察求解一致的实数类型，支持 float 和 double。
+     *
      * @par 使用示例
+     * 示例接收已完成 setup 的求解器。临时订阅覆盖 apply 调用，并先于观察者销毁。
      * @code{.cpp}
-     * // solver 已成功 setup。订阅的作用域在 observer 和 solver 的生命周期内。
-     * struct ResidualObserver : emberfield::IterationObserver<double> {
-     *     double lastResidual{};
-     *     void onIteration(const emberfield::IterationInfo<double>& info) noexcept override {
-     *         lastResidual = info.residualNorm_;
+     * #include <Backend/Solver/Shared/IterationSubscription.cuh>
+     *
+     * std::optional<double> observeFinalResidual(emberfield::Solver<double>& solver,
+     *                                            const emberfield::Vector<double>& rhs,
+     *                                            emberfield::Vector<double>& x) {
+     *     struct FinalObserver : emberfield::IterationObserver<double> {
+     *         std::optional<double> lastResidual;
+     *
+     *         void onIteration(const emberfield::IterationInfo<double>& info) noexcept override {
+     *             if (info.kind_ == emberfield::IterationKind::Final) {
+     *                 lastResidual = info.residualNorm_;
+     *             }
+     *         }
+     *     };
+     *
+     *     FinalObserver observer;
+     *     {
+     *         const emberfield::IterationSubscription<double> subscription(solver, &observer);
+     *         solver.apply(rhs, x);
      *     }
-     * } observer;
-     * {
-     *     emberfield::IterationSubscription<double> subscription(solver, &observer);
-     *     const auto result = solver.apply(rhs, x);
-     *     // 此处可读取 observer.lastResidual 和 result.status_。
+     *     return observer.lastResidual;
      * }
      * @endcode
      */
     template <linalg::Scalar T>
     class IterationObserver {
     public:
-        virtual ~IterationObserver() = default; //!< 多态释放，无参数无前提无返回。
+        virtual ~IterationObserver() = default; //!< 通过基类指针析构具体观察者。
         /*!
-         * @brief 接收已有标量。
-         * @param[in] info 临时快照。
-         * @pre 不抛异常，不保留引用，不访问求解器。
-         * @note 无返回值。
-         * @code
-         * observer.onIteration(info);
-         * @endcode
+         * @brief 在求解调用内处理一次标量快照。
+         *
+         * @details 基类默认忽略事件。覆写时可保存所需字段的值，或使用快照更新外部统计。
+         *
+         * @param[in] info 本次调用期间有效的事件快照。
+         * @pre 覆写遵守 noexcept，避免重入求解器，并在返回前结束对快照的借用。
          */
         virtual void onIteration(const IterationInfo<T>& info) noexcept { (void)info; }
     };

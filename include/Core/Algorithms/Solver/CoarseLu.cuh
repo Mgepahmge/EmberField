@@ -17,31 +17,31 @@
 
 namespace emberfield::algorithms::solver {
     /*!
-     * @brief 用部分主元 LU 原位分解主机粗层矩阵。
+     * @brief 将主机 CSR 粗层矩阵转换为带部分主元的紧凑 LU 因子。
      *
      * @details
-     * 先把 CSR
-     * 条目累加到行主序矩阵，同一行的重复列仍计入系数。以矩阵最大绝对值作为主元的参考尺度，每一步交换最大主元所在行并执行消元，
-     * 将下三角倍乘系数写在对角线下方。
+     * 首先遍历各行，将 CSR 系数累加到预先清零的 n×n
+     * 行主序数组。重复列的系数参与累加，因此得到与原稀疏矩阵对应的稠密表示。随后取稠密矩阵所有元素绝对值的最大值作为固定参考尺度。
      *
-     * 输入数值需要有限且主元相对于参考尺度充分大。分解为 O(n³) 时间和 O(n²) 因子存储，适宜由调用方限制阶数的小粗层。
-     * 异常时不得用本次部分写入的因子求解。
+     * 从第 k 列开始，在 k 至 n-1
+     * 行中选择绝对值最大的主元，记录行交换位置并交换完整稠密行。若主元绝对值与参考尺度之比不超过
+     * std::numeric_limits<T>::epsilon()，则认为当前矩阵数值奇异。消元时将倍乘系数原位存入严格下三角部分，并更新右下方剩余子矩阵。最终数组的严格下三角表示单位下三角
+     * L，对角线及上三角表示 U，主元表记录每一步的交换顺序。分解结束后检查全部因子是否有限。
      *
-     * @tparam T 实数标量类型，满足 linalg::Scalar 约束。
-     * @tparam I 有符号 CSR 行偏移和列索引类型，满足 CsrIndex。
-     * @param[in] n 正的粗矩阵阶数。
-     * @param[in] offsets 长度 n+1 的合法 CSR 行偏移。
-     * @param[in] columns 每一项对应的合法列。
-     * @param[in] values 与列数组一一对应的系数。
-     * @param[in,out] lu 进入前置零、长度 n*n 的行主序存储。
-     * @param[out] pivots 接收 n 次逐步行交换位置。
-     * @pre CSR 索引可读，且各数组在输入和输出之间不交叠。
-     * @note 本函数无返回值。
-     * @throws std::invalid_argument 参考尺度无效、主元数值奇异或因子出现非有限值。
+     * 稀疏转稠密的遍历成本为 O(nnz)，分解为 O(n³)，调用方需准备 O(n²) 因子存储和 O(n)
+     * 主元存储。本入口面向主机端小规模粗层矩阵，可将成功得到的因子交给 solveCoarseLu 多次使用。
      *
-     * @code{.cpp}
-     * factorCoarseLu<double, int>(n, offsets, columns, values, lu, pivots);
-     * @endcode
+     * @tparam T 实数标量类型。
+     * @tparam I 满足 CsrIndex 的有符号索引类型。
+     * @param[in] n 正的矩阵阶数。
+     * @param[in] offsets 长度 n+1 的 CSR 行偏移。
+     * @param[in] columns 每个非零条目的合法列下标。
+     * @param[in] values 与 columns 对应的系数。
+     * @param[in,out] lu 长度 n*n 且初始全部为零的行主序数组，退出时保存紧凑 LU 因子。
+     * @param[out] pivots 长度 n 的逐步主元交换位置表。
+     * @pre 输入 CSR 合法、数值有限，各数组有效且输入输出不交叠。
+     * @throws std::invalid_argument 参考尺度为零或非有限、主元数值奇异、最终因子非有限。
+     * @warning 异常发生时因子及主元可能已部分写入，须重新准备后才能再次分解。
      */
     template <linalg::Scalar T, CsrIndex I>
     void factorCoarseLu(std::size_t n, std::span<const I> offsets, std::span<const I> columns,
@@ -89,25 +89,22 @@ namespace emberfield::algorithms::solver {
     }
 
     /*!
-     * @brief 对主机右端应用已分解粗矩阵的 LU。
+     * @brief 使用既有部分主元 LU 因子原位求解主机右端项。
      *
      * @details
-     * 先按逐次主元交换重排右端，再以单位对角的 L 前代，最后用 U 回代。rhs
-     * 在求解过程中同时保存排列后的右端、中间解和最终解，因子与主元表仅被读取。
+     * 按分解时记录的先后顺序对 rhs 执行行交换，将原右端转换为排列后的向量。随后从首行向末行执行单位下三角 L
+     * 的前代，在每一行减去已求得的前序分量贡献。最后从末行向首行执行 U 的回代，减去后续分量贡献并除以上三角对角系数。
      *
-     * 计算量为 O(n²)，不需要另分配长度 n 的工作数组。可在同一因子上处理多个独立右端，调用方决定结果如何写回设备。
+     * 整个过程在 rhs 内覆盖排列后的右端、中间解及最终解，无需额外分配向量。LU
+     * 和主元表保持只读，可在同一矩阵的多个独立右端上复用。时间复杂度为 O(n²)，额外空间为 O(1)。
      *
-     * @tparam T 实数标量类型，满足 linalg::Scalar 约束。
-     * @param[in] n 与分解一致的矩阵阶数。
-     * @param[in] lu 已通过检查的行主序 LU 因子。
-     * @param[in] pivots 分解生成的逐步行交换表。
-     * @param[in,out] rhs 长度 n 的输入右端，退出时保存解。
-     * @pre 因子与主元来自同一次成功的 factorCoarseLu，且 rhs 不与其共享存储。
-     * @note 本函数无返回值。
-     *
-     * @code{.cpp}
-     * solveCoarseLu<double>(n, lu, pivots, rhs);
-     * @endcode
+     * @tparam T 实数标量类型。
+     * @param[in] n 分解时使用的矩阵阶数。
+     * @param[in] lu 长度 n*n 的紧凑行主序 LU 因子。
+     * @param[in] pivots 长度 n 的逐步主元交换位置表。
+     * @param[in,out] rhs 长度 n 的原始右端，退出时保存求得的解。
+     * @pre 因子与主元表来自同一次成功的 factorCoarseLu，rhs 与两者不交叠。
+     * @note 本入口直接执行三角求解，由调用方根据业务需要检查解的有限性和残差。
      */
     template <linalg::Scalar T>
     void solveCoarseLu(std::size_t n, std::span<const T> lu, std::span<const std::size_t> pivots, std::span<T> rhs) {

@@ -21,10 +21,6 @@ namespace emberfield::execution {
      * @param[in] status 运行时操作的返回值。
      * @param[in] operation 用于定位失败操作的名称。
      * @throws CudaError 状态不是 cudaSuccess。
-     *
-     * @code{.cpp}
-     * check(cudaGetDevice(&device), "cudaGetDevice");
-     * @endcode
      */
     inline void check(cudaError_t status, const char* operation) {
         if (status != cudaSuccess) {
@@ -37,10 +33,6 @@ namespace emberfield::execution {
      * @param[in] status cuBLAS 操作的返回值。
      * @param[in] operation 用于定位失败操作的名称。
      * @throws std::runtime_error 状态不是 CUBLAS_STATUS_SUCCESS。
-     *
-     * @code{.cpp}
-     * check(cublasCreate(&handle), "cublasCreate");
-     * @endcode
      */
     inline void check(cublasStatus_t status, const char* operation) {
         if (status != CUBLAS_STATUS_SUCCESS) {
@@ -53,10 +45,6 @@ namespace emberfield::execution {
      * @param[in] status cuSPARSE 操作的返回值。
      * @param[in] operation 用于定位失败操作的名称。
      * @throws std::runtime_error 状态不是 CUSPARSE_STATUS_SUCCESS。
-     *
-     * @code{.cpp}
-     * check(cusparseCreate(&handle), "cusparseCreate");
-     * @endcode
      */
     inline void check(cusparseStatus_t status, const char* operation) {
         if (status != CUSPARSE_STATUS_SUCCESS) {
@@ -66,23 +54,27 @@ namespace emberfield::execution {
 
     /**
      * @class emberfield::execution::LibraryResource
-     * @brief 独占与 CUDA 设备关联的库句柄或描述符。
+     * @brief 独占一个在指定 CUDA 设备上创建的库句柄或描述符。
      *
-     * @details
-     * 默认构造记录当前设备，等待库的创建调用通过 address() 填入句柄。外层具体资源类型负责调用对应 create
-     * 并核对状态；若后续配置失败， 已获得的句柄仍由成员析构接管。
+     * @details 构造时记录当前线程的设备编号，内部句柄槽初始为空。具体资源创建者
+     * 在同一设备上通过 address() 取得槽地址，调用与 T 对应的创建函数并检查状态。
+     * 成功后使用 get() 借用句柄。资源不可复制，借用方在每次使用期间保持所有者存活。
      *
-     * 析构在原创建设备上尽力销毁对象，再由设备作用域恢复进入析构时的设备。没有句柄时无需销毁。禁止复制，借用方必须等设备操作完成后再让资源退出其使用周期。
+     * @par 释放与失败路径
+     * 析构仅处理非空句柄，先进入创建设备作用域，再调用 Destroy。
+     * 设备切换失败时跳过销毁，销毁返回值由析构忽略。成功进入设备作用域后，
+     * 退出时尽力恢复析构线程原设备。所有者退出前应结束依赖该句柄的设备操作。
+     * 若创建完成后的配置步骤抛出异常，已构造的成员在展开时释放已取得的资源。
      *
-     * @tparam T 由模板声明约束的 T 类型。
-     * @tparam Destroy 与资源句柄类型匹配的 CUDA 库销毁函数。
+     * @tparam T 库句柄或描述符的指针类型。
+     * @tparam Destroy 可用 T 调用的库销毁函数。
      *
      * @par 使用示例
-     *
      * @code{.cpp}
      * LibraryResource<cusparseMatDescr_t, cusparseDestroyMatDescr> resource;
      * check(cusparseCreateMatDescr(resource.address()), "cusparseCreateMatDescr");
      * const auto descriptor = resource.get();
+     * // descriptor 的使用在 resource 退出作用域前结束。
      * @endcode
      */
     template <class T, auto Destroy>
@@ -90,26 +82,20 @@ namespace emberfield::execution {
     class LibraryResource {
     public:
         /*!
-         * @brief 记录当前设备并建立尚未绑定句柄的资源槽。
-         *
-         * @details
-         * 构造查询线程当前 CUDA 设备，为后续创建调用和析构释放记录位置。句柄初始为空；初始化后将 address() 传给与 T 和
-         * Destroy 匹配的库创建函数。
-         *
-         * 库创建失败后仍可以让该所有者正常析构。调用者不应将已含有效句柄的槽再次传给创建函数。
-         * @throws CudaError 无法查询当前设备。
+         * @brief 记录当前 CUDA 设备，准备一个空的资源槽。
+         * @throws CudaError 查询当前设备失败。
          */
         LibraryResource() { check(cudaGetDevice(&device_), "cudaGetDevice"); }
-        LibraryResource(const LibraryResource&) = delete;
-        LibraryResource& operator=(const LibraryResource&) = delete;
+        LibraryResource(const LibraryResource&) = delete; //!< 禁止复制资源所有权。
+        LibraryResource& operator=(const LibraryResource&) = delete; //!< 禁止复制赋值。
 
         /*!
-         * @brief 在资源创建设备上尝试销毁句柄或描述符。
+         * @brief 在创建设备上尽力销毁已取得的资源。
          *
-         * @details
-         * 资源已绑定时进入其设备作用域并调用模板指定的销毁函数。恢复线程切入前设备由作用域析构完成。未绑定资源无需发出销毁请求。
+         * @details 空槽直接结束。非空槽进入创建设备作用域后调用 Destroy。
+         * 设备切换错误由析构捕获，销毁返回状态被忽略。
          *
-         * 析构为 noexcept，设备选择或释放失败不向调用者传播。外部异步任务必须在资源进入析构前停止使用句柄。
+         * @pre 所有使用借用句柄的设备操作已经完成。
          */
         ~LibraryResource() noexcept {
             if (value_) {
@@ -122,56 +108,52 @@ namespace emberfield::execution {
             }
         }
         /*!
-         * @brief 取得供库创建函数一次性填入的句柄槽。
-         * @pre 该槽必须为空，且只交给与资源类型对应的库创建调用。
-         * @return 指向所有者内的句柄槽，所有者生命周期覆盖本次创建调用。
+         * @brief 借出供对应库创建函数写入的句柄槽。
+         * @pre 句柄槽为空，当前设备与构造时一致。
+         * @return 指向内部句柄槽的可写指针，所有者须覆盖创建调用。
          */
         T* address() noexcept { return &value_; }
         /*!
-         * @brief 借用当前存放的库句柄或描述符。
-         * @return 底层指针；尚未创建时为空。返回值不携带所有权，其有效期由本资源覆盖。
+         * @brief 借用库句柄或描述符。
+         * @return 当前存放的句柄，尚未创建时为空。
          */
         T get() const noexcept { return value_; }
 
     private:
-        T value_{};
-        int device_{};
+        T value_{}; //!< 由对应 CUDA 库创建函数填入的独占句柄。
+        int device_{}; //!< 构造时记录的设备，供析构选择。
     };
 
     /**
      * @class emberfield::execution::BlasHandle
-     * @brief 创建并持有一个与当前设备绑定的 cuBLAS 句柄。
+     * @brief 在当前 CUDA 设备创建并持有可复用的 cuBLAS 句柄。
      *
-     * @details
-     * 构造先调用 cuBLAS 创建，随后按选项设置 pedantic
-     * 计算模式。设置失败时成员资源自动销毁已创建的句柄。资源随持有对象析构， 在创建设备上释放并恢复原线程设备。
+     * @details 构造创建句柄，按需启用 CUBLAS_PEDANTIC_MATH。后续配置失败时，
+     * 内部 LibraryResource 负责释放已创建的句柄。对象持有期间可顺序用于多次 BLAS 运算。
      *
-     * 调用者可以在多个同设备计算步骤顺序复用句柄，借用迭代视图时应让 SparseView 的原所有者和本对象同时存活。cuBLAS
-     * 原始句柄只在 Core 运算侧使用。
+     * @par 组合执行资源
+     * borrow 将该句柄和已有 SparseView 组成迭代视图，供 IterationOperations 同时执行
+     * 矩阵乘法和向量运算。调用者保证两类资源属于同一设备，库句柄采用主机指针模式，
+     * 关联流满足运算约定。视图的有效期同时受矩阵、SpMV 资源和本对象约束。
+     * 同一可写描述符的重绑及各项运算按序执行，资源释放前完成设备工作。
      *
      * @par 使用示例
-     *
      * @code{.cpp}
+     * // spmvResources、x 和 y 已在当前设备准备。
      * BlasHandle blas(true);
-     * auto iteration = blas.borrow(spmvResources.view());
+     * const auto view = blas.borrow(spmvResources.view());
+     * emberfield::operators::IterationOperations operations(view);
+     * operations.multiply(x, y);
+     * // 同步乘法返回后可继续使用 y。
      * @endcode
      */
     class BlasHandle {
     public:
         /*!
-         * @brief 在当前设备创建并配置 cuBLAS 句柄。
-         *
-         * @details
-         * 先把句柄写入设备绑定的 RAII 所有者，再根据配置设置 cuBLAS 的运算模式。若设置失败，构造展开会释放已分配句柄。
-         *
-         * 为迭代上下文创建时可启用 pedantic 模式；创建后，本类不负责决定输入输出或配置其他执行状态。
-         * @param[in] pedantic 为 true 时选择 CUBLAS_PEDANTIC_MATH。
-         * @throws CudaError CUDA 设备查询失败。
-         * @throws std::runtime_error cuBLAS 创建或配置失败。
-         *
-         * @code{.cpp}
-         * BlasHandle blas(true);
-         * @endcode
+         * @brief 创建 cuBLAS 句柄并按需启用 pedantic 模式。
+         * @param[in] pedantic 为真时设置 CUBLAS_PEDANTIC_MATH，默认沿用库配置。
+         * @throws CudaError 查询当前设备失败。
+         * @throws std::runtime_error cuBLAS 创建或模式设置失败。
          */
         explicit BlasHandle(bool pedantic = false) {
             check(cublasCreate(handle_.address()), "cublasCreate");
@@ -186,22 +168,15 @@ namespace emberfield::execution {
         cublasHandle_t get() const noexcept { return handle_.get(); }
 
         /*!
-         * @brief 将给定稀疏资源与本 BLAS 句柄组合为迭代视图。
+         * @brief 组合现有 SpMV 视图和本对象持有的 BLAS 句柄。
          *
-         * @details
-         * 创建过程只复制执行视图和库指针，复用原 SpMV 描述符及 BLAS 上下文。这一步不分配向量、工作区或新的句柄。
+         * @details 只复制视图和句柄值。调用者负责配置一致的设备及流，并让源矩阵和资源所有者
+         * 覆盖借用期。针对同一资源的视图副本共享可重绑描述符和工作区。
          *
-         * 算法使用视图期间，原 SpMV 资源和 cuBLAS 所有者都应保持有效。同一可写描述符不能被多个调用并发重绑。
-         *
-         * @tparam T 实数标量类型，满足 linalg::Scalar 约束。
-         * @tparam I 有符号 CSR 行偏移和列索引类型，满足 CsrIndex。
-         * @param[in] sparse 与当前 BLAS 资源绑定同一执行设备的稀疏资源借用。
-         * @pre 调用方保证两类资源由同一设备使用，并按视图契约串行访问。
-         * @return 只用于访问 Core 迭代原语的非拥有视图。
-         *
-         * @code{.cpp}
-         * auto view = blas.borrow(spmvResources.view());
-         * @endcode
+         * @tparam T 矩阵与向量的实数精度。
+         * @tparam I CSR 结构索引类型。
+         * @param[in] sparse 已经准备的同设备 SpMV 借用视图。
+         * @return 可交给 IterationOperations 的迭代视图。
          */
         template <linalg::Scalar T, CsrIndex I>
         IterationView<T, I> borrow(SparseView<T, I> sparse) const noexcept {
@@ -209,36 +184,35 @@ namespace emberfield::execution {
         }
 
     private:
-        LibraryResource<cublasHandle_t, cublasDestroy> handle_;
+        LibraryResource<cublasHandle_t, cublasDestroy> handle_; //!< 持有库句柄并负责销毁。
     };
 
     /**
      * @class emberfield::execution::SparseHandle
-     * @brief 创建并拥有独立的 cuSPARSE 上下文。
+     * @brief 在当前 CUDA 设备创建并持有 cuSPARSE 句柄。
      *
-     * @details
-     * 构造将当前设备及成功创建的句柄交给 RAII
-     * 成员。矩阵或向量描述符可以与这一句柄配合使用，但它们由各自独立的所有者管理。
-     *
-     * 持有者负责使调用在所属设备上进行，并让需要该上下文的操作先完成，再退出资源作用域。析构在创建设备上尽力销毁，只读借用不能改变对象寿命。
+     * @details 内部 LibraryResource 记录设备并负责销毁。句柄可配合独立保存的矩阵、
+     * 向量描述符和暂存空间使用。调用者按运算阶段管理这些资源，确保它们与句柄的设备及流相容。
+     * 一次性稀疏运算可在调用作用域内持有句柄，重复 SpMV 可由资源所有者持有并逐次借出。
      *
      * @par 使用示例
-     *
      * @code{.cpp}
+     * // 包含 Core/Operators/Sparse/LibraryPhases.cuh。
+     * // matrix、input、output 为已绑定的双精度描述符，alpha 和 beta 是主机标量。
      * SparseHandle sparse;
-     * const auto handle = sparse.get();
+     * std::size_t bytes{};
+     * const auto status = emberfield::operators::sparse::spmvSize(
+     *     sparse.get(), CUSPARSE_OPERATION_NON_TRANSPOSE, &alpha, matrix, input, &beta,
+     *     output, CUDA_R_64F, CUSPARSE_SPMV_ALG_DEFAULT, &bytes);
+     * check(status, "cusparseSpMV_bufferSize");
+     * // 后续可分配 bytes 字节的工作区，继续借用句柄执行 SpMV。
      * @endcode
      */
     class SparseHandle {
     public:
         /*!
-         * @brief 在当前 CUDA 设备创建 cuSPARSE 资源。
-         *
-         * @details
-         * 当前设备先由成员所有者记录，随后将新句柄写入该资源槽并检查返回状态。若库返回错误，构造中已得到的非空资源由成员的析构负责清理。
-         *
-         * 调用者可为重复 SpMV 持有同一实例，也可在一次性稀疏加法或转置中使用调用内临时实例。
-         * @throws CudaError 无法取得当前设备。
+         * @brief 在当前设备建立 cuSPARSE 句柄并交给内部所有者。
+         * @throws CudaError 查询当前设备失败。
          * @throws std::runtime_error cuSPARSE 创建失败。
          */
         SparseHandle() { check(cusparseCreate(handle_.address()), "cusparseCreate"); }
@@ -249,13 +223,18 @@ namespace emberfield::execution {
         cusparseHandle_t get() const noexcept { return handle_.get(); }
 
     private:
-        LibraryResource<cusparseHandle_t, cusparseDestroy> handle_;
+        LibraryResource<cusparseHandle_t, cusparseDestroy> handle_; //!< 持有库句柄并负责销毁。
     };
 
+    /// 稀疏矩阵描述符的所有者。
     using SparseDescriptor = LibraryResource<cusparseSpMatDescr_t, cusparseDestroySpMat>;
+    /// 稠密向量描述符的所有者。
     using VectorDescriptor = LibraryResource<cusparseDnVecDescr_t, cusparseDestroyDnVec>;
+    /// 稠密矩阵描述符的所有者。
     using DenseDescriptor = LibraryResource<cusparseDnMatDescr_t, cusparseDestroyDnMat>;
+    /// 传统稀疏矩阵描述符的所有者，供 GEAM2 等接口使用。
     using LegacyDescriptor = LibraryResource<cusparseMatDescr_t, cusparseDestroyMatDescr>;
+    /// SpGEMM 各阶段共享的过程描述符所有者。
     using ProductDescriptor = LibraryResource<cusparseSpGEMMDescr_t, cusparseSpGEMM_destroyDescr>;
 
     /*!
@@ -270,25 +249,19 @@ namespace emberfield::execution {
     }
 
     /*!
-     * @brief 用已有设备 CSR 数组建立 cuSPARSE 描述符。
+     * @brief 用现有设备 CSR 数组建立零基 cuSPARSE 描述符。
      *
-     * @details
-     * 按结构索引宽度和数值精度选择 CUDA 库的索引和标量表示，然后绑定尺寸及底层行偏移、列索引和系数地址。此操作不复制
-     * CSR 数组， 不转移这些缓冲的所有权。
+     * @details 根据 I 的宽度选择 32 位或 64 位索引，并用 T 选择 CUDA 数值类型。
+     * 随后将矩阵行列数、存储项数以及三个数组地址绑定到描述符。
+     * 输出所有者管理描述符，矩阵继续持有设备数组。数组地址或矩阵形状变化后，
+     * 须在继续使用前重新建立匹配的描述符。
      *
-     * 描述符活跃期间矩阵对象须保持其存储地址稳定。调用方应在释放矩阵缓冲前释放描述符，并按对应运算要求完成挂起操作。
-     *
-     * @tparam T 实数标量类型，满足 linalg::Scalar 约束。
-     * @tparam I 有符号 CSR 行偏移和列索引类型，满足 CsrIndex。
-     * @param[in,out] descriptor 由调用者持有的空稀疏描述符所有者。
-     * @param[in] matrix 设备上的 CSR，提供可借用地址及尺寸。
-     * @pre 矩阵及描述符属于当前设备，descriptor 未绑定其他句柄。
-     * @note 本函数无返回值。
-     * @throws std::runtime_error cuSPARSE 拒绝描述符创建。
-     *
-     * @code{.cpp}
-     * createSparse(descriptor, matrix);
-     * @endcode
+     * @tparam T 矩阵系数的实数精度。
+     * @tparam I CSR 行偏移与列索引类型。
+     * @param[in,out] descriptor 当前设备上的空描述符槽，成功后拥有描述符。
+     * @param[in] matrix 提供 CSR 结构、系数地址与尺寸的设备矩阵。
+     * @pre 当前设备与矩阵及所有者一致。矩阵存储覆盖描述符使用期，释放前结束依赖操作。
+     * @throws std::runtime_error cuSPARSE 创建描述符失败。
      */
     template <linalg::Scalar T, CsrIndex I>
     void createSparse(SparseDescriptor& descriptor, const CsrMatrix<T, I>& matrix) {

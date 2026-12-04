@@ -5,6 +5,8 @@
  *
  * @details 接口按实数精度派发向量缩放、点积、范数、矩阵转置和乘法，并使用传入或所属的流完成同步检查。逻辑存储布局与
  * CUDA 库约定在各操作说明。
+ * 调用者保持设备数组和句柄有效，句柄使用主机指针模式并与传入流绑定一致。
+ * 每次库调用成功后同步该流，失败时可写缓冲区可能已被修改。
  */
 #pragma once
 #include <Core/DataStructure/Execution/LibraryResources.cuh>
@@ -12,27 +14,27 @@
 #include <Core/DataStructure/Scalar.cuh>
 #include <Core/DataStructure/Storage/Memory.cuh>
 #include <cublas_v2.h>
+/**
+ * @namespace emberfield::operators::dense
+ * @brief 提供在借用的 cuBLAS 句柄上执行的稠密和向量原语。
+ * @details 封装精度派发、行主序矩阵的库视图及调用完成后的流同步。
+ */
 namespace emberfield::operators::dense {
     /*!
-     * @brief 执行借用句柄上的原位数学运算。
+     * @brief 原位缩放连续设备向量。
      *
-     * @details 把 alpha 作为主机标量传给与 T 对应的 cuBLAS
-     * 缩放入口。以单位步长遍历当前设备上的完整输入向量，乘积直接覆盖其元素。
+     * @details 以单位步长执行 values[i]←alpha*values[i]。按 T 选择单精度或双精度的 SCAL。alpha
+     * 通过主机地址传给库，结果直接覆盖输入，调用方可在流同步成功后复用向量。
      *
-     * 句柄须使用主机指针模式，且由调用方保持有效。函数检查库状态并同步该句柄对应的流，供调用方随后复用数值。
-     *
-     * @param[in,out] values 含 count 个连续设备元素的原位输入输出。
-     *
-     * @tparam T 实数精度。
-     * @param[in,out] handle 借用句柄，主机标量模式。
-     * @param[in] stream 与句柄绑定一致的流，返回前同步。
-     * @pre 尺寸非负，数组当前设备可访问，形状、布局及别名符合对应BLAS公式。
-     * @note 标量运算返回结果，原位运算返回void；CUDA或库失败抛异常。
-     * @code
-     * // Backend持有handle和数组，调用本接口执行运算。
-     * @endcode
-     * @param[in] alpha 有限缩放系数。
-     * @param[in] count 非负向量长度。
+     * @tparam T 满足 linalg::Scalar 的实数精度。
+     * @param[in] handle 借用的 cuBLAS 句柄。
+     * @param[in] count 连续向量的元素数。
+     * @param[in] alpha 缩放系数，通过主机指针传入。
+     * @param[in,out] values 长度至少为 count 的设备向量。
+     * @param[in] stream 与句柄绑定相同的流，正常返回前已完成同步。
+     * @pre 当前设备可访问所有缓冲区，count 非负，数组容量满足元素数，写入区遵循该库运算的别名约定。
+     * @throws std::runtime_error cuBLAS 调用失败。
+     * @throws CudaError 流同步失败。
      */
     template <linalg::Scalar T>
     void blasScale(cublasHandle_t handle, int count, T alpha, T* values, cudaStream_t stream) {
@@ -46,26 +48,21 @@ namespace emberfield::operators::dense {
         execution::check(cudaStreamSynchronize(stream), "cuBLAS synchronize");
     }
     /*!
-     * @brief 执行借用句柄上的原位数学运算。
+     * @brief 将缩放后的输入向量累加到目标。
      *
-     * @details 以单位步长执行 y 加 alpha 倍的 x。两个缓冲区长度均至少为 count，x 的每个元素与 y 的同序位置对应。
+     * @details 按 T 选择 SAXPY 或 DAXPY，以单位步长执行 y[i]←y[i]+alpha*x[i]。y 的旧值参与计算，x
+     * 在调用期间只读。两个向量的分量一一对应。
      *
-     * 调用者安排设备地址、句柄和流的关联。成功返回后 y
-     * 中的新值可用于下一阶段；若发生库或流错误，调用者不能依赖输出完整。
-     *
-     * @param[in,out] y 按同序位置累加结果的连续设备向量。
-     *
-     * @tparam T 实数精度。
-     * @param[in,out] handle 借用句柄，主机标量模式。
-     * @param[in] stream 与句柄绑定一致的流，返回前同步。
-     * @pre 尺寸非负，数组当前设备可访问，形状、布局及别名符合对应BLAS公式。
-     * @note 标量运算返回结果，原位运算返回void；CUDA或库失败抛异常。
-     * @code
-     * // Backend持有handle和数组，调用本接口执行运算。
-     * @endcode
-     * @param[in] alpha 有限缩放系数。
-     * @param[in] count 非负向量长度。
-     * @param[in] x 借用只读向量。
+     * @tparam T 满足 linalg::Scalar 的实数精度。
+     * @param[in] handle 借用的 cuBLAS 句柄。
+     * @param[in] count 两个向量参与计算的元素数。
+     * @param[in] alpha 主机缩放系数。
+     * @param[in] x 连续设备输入。
+     * @param[in,out] y 连续设备累加目标。
+     * @param[in] stream 与句柄绑定相同的流，正常返回前已完成同步。
+     * @pre 当前设备可访问所有缓冲区，count 非负，数组容量满足元素数，写入区遵循该库运算的别名约定。
+     * @throws std::runtime_error cuBLAS 调用失败。
+     * @throws CudaError 流同步失败。
      */
     template <linalg::Scalar T>
     void blasAxpy(cublasHandle_t handle, int count, T alpha, const T* x, T* y, cudaStream_t stream) {
@@ -79,25 +76,21 @@ namespace emberfield::operators::dense {
         execution::check(cudaStreamSynchronize(stream), "cuBLAS synchronize");
     }
     /*!
-     * @brief 执行借用句柄上的原位数学运算。
+     * @brief 计算两个连续设备向量的实数内积。
      *
-     * @details 将两个设备向量的对应元素相乘并归约，标量按句柄的主机模式写入本地变量。选用与 T
-     * 对应的单精度或双精度入口，两个向量步长均为一。
+     * @details 计算 Σ_i x[i]*y[i]，单精度与双精度分别传给对应的 DOT
+     * 入口。结果通过主机指针模式写入局部标量，流同步后返回，可直接用于 Krylov 递推。
      *
-     * 返回前同步流，所得主机标量可以直接参与 Krylov 递推系数计算。调用者保证所有元素在读取期间保持有效。
-     *
-     * @param[in] y 右侧连续设备向量，长度至少为 count。
-     * @return 主机上的实数内积。
-     *
-     * @tparam T 实数精度。
-     * @param[in,out] handle 借用句柄，主机标量模式。
-     * @param[in] stream 与句柄绑定一致的流，返回前同步。
-     * @pre 尺寸非负，数组当前设备可访问，形状、布局及别名符合对应BLAS公式。
-     * @code
-     * // Backend持有handle和数组，调用本接口执行运算。
-     * @endcode
-     * @param[in] count 非负向量长度。
-     * @param[in] x 借用只读向量。
+     * @tparam T 满足 linalg::Scalar 的实数精度。
+     * @param[in] handle 借用的 cuBLAS 句柄。
+     * @param[in] count 两个向量参与内积的元素数。
+     * @param[in] x 左设备向量。
+     * @param[in] y 右设备向量，可与 x 指向同一输入。
+     * @param[in] stream 与句柄绑定相同的流，正常返回前已完成同步。
+     * @pre 当前设备可访问所有缓冲区，count 非负，数组容量满足元素数，写入区遵循该库运算的别名约定。
+     * @return 主机上的内积，精度为 T。
+     * @throws std::runtime_error cuBLAS 调用失败。
+     * @throws CudaError 流同步失败。
      */
     template <linalg::Scalar T>
     T blasDot(cublasHandle_t handle, int count, const T* x, const T* y, cudaStream_t stream) {
@@ -113,25 +106,21 @@ namespace emberfield::operators::dense {
         return result;
     }
     /*!
-     * @brief 执行借用句柄上的原位数学运算。
+     * @brief 计算连续设备向量的一范数或二范数。
      *
-     * @details oneNorm
-     * 为真时调用绝对值求和入口，否则调用欧几里得范数入口。两个路径均以单位步长读取设备向量，使用主机标量模式得到结果。
+     * @details oneNorm 为真时调用 ASUM，计算绝对值之和。否则使用 NRM2
+     * 计算欧几里得范数。两条路径均采用单位步长，把标量结果写到主机，再同步句柄关联的流。
      *
-     * 返回前同步流。上层可据此判断残差或累加量，输入资源在整个调用中只读。
-     *
-     * @return 同步得到的主机一范数或二范数。
-     *
-     * @tparam T 实数精度。
-     * @param[in,out] handle 借用句柄，主机标量模式。
-     * @param[in] stream 与句柄绑定一致的流，返回前同步。
-     * @pre 尺寸非负，数组当前设备可访问，形状、布局及别名符合对应BLAS公式。
-     * @code
-     * // Backend持有handle和数组，调用本接口执行运算。
-     * @endcode
-     * @param[in] count 非负向量长度。
-     * @param[in] oneNorm true计算一范数，否则计算二范数。
-     * @param[in] x 借用只读向量。
+     * @tparam T 满足 linalg::Scalar 的实数精度。
+     * @param[in] handle 借用的 cuBLAS 句柄。
+     * @param[in] count 参与规约的元素数。
+     * @param[in] x 连续设备向量。
+     * @param[in] oneNorm 为真时选择一范数，否则选择二范数。
+     * @param[in] stream 与句柄绑定相同的流，正常返回前已完成同步。
+     * @pre 当前设备可访问所有缓冲区，count 非负，数组容量满足元素数，写入区遵循该库运算的别名约定。
+     * @return 主机上的范数，精度为 T。
+     * @throws std::runtime_error cuBLAS 调用失败。
+     * @throws CudaError 流同步失败。
      */
     template <linalg::Scalar T>
     T blasNorm(cublasHandle_t handle, int count, const T* x, bool oneNorm, cudaStream_t stream) {
@@ -151,26 +140,28 @@ namespace emberfield::operators::dense {
         return result;
     }
     /*!
-     * @brief 执行借用句柄上的原位数学运算。
+     * @brief 将行主序设备矩阵转置至独立矩阵。
      *
-     * @details 将行主序输入视为同一存储的列主序转置，通过 GEAM 的转置操作写入独立结果缓冲区。传入的 rows 和 columns
-     * 是原矩阵的维度，结果的行列数互换。
+     * @details 直接借用行主序存储执行 cuBLAS 运算。
      *
-     * 计算以单位输入系数和零第二项系数执行，输入输出不可重叠。返回前同步流，之后可直接消费行主序结果。
+     * @par 布局转换
+     * 行主序 rows×columns 输入的线性存储与列主序 columns×rows 转置视图相同。将此视图以列主维距 columns 传给 GEAM
+     * 并指定转置，得到列主序 rows×columns 输出，列主维距为 rows。将该输出解释为行主序时，形状为 columns×rows，坐标满足
+     * output[j*rows+i]=input[i*columns+j]。
      *
-     * @param[in] rows 输入矩阵的行数。
-     * @param[in] columns 输入矩阵的列数。
+     * @par 写回约定
+     * GEAM 取 alpha=1、beta=0，复用输入地址作为第二个描述参数，独立写出全部转置结果。无需创建布局转换缓冲。
      *
-     * @tparam T 实数精度。
-     * @param[in,out] handle 借用句柄，主机标量模式。
-     * @param[in] stream 与句柄绑定一致的流，返回前同步。
-     * @pre 尺寸非负，数组当前设备可访问，形状、布局及别名符合对应BLAS公式。
-     * @note 标量运算返回结果，原位运算返回void；CUDA或库失败抛异常。
-     * @code
-     * // Backend持有handle和数组，调用本接口执行运算。
-     * @endcode
-     * @param[in] input 借用行主序输入矩阵。
-     * @param[out] output 借用行主序输出区域。
+     * @tparam T 满足 linalg::Scalar 的实数精度。
+     * @param[in] handle 借用的 cuBLAS 句柄。
+     * @param[in] rows 原矩阵的行数。
+     * @param[in] columns 原矩阵的列数。
+     * @param[in] input 行主序设备输入。
+     * @param[out] output 容纳 rows*columns 项的独立设备缓冲。
+     * @param[in] stream 与句柄绑定相同的流，正常返回前已完成同步。
+     * @pre 当前设备可访问所有缓冲区，形状及维距符合对应 cuBLAS 入口要求，输出与输入不重叠。
+     * @throws std::runtime_error cuBLAS 调用失败。
+     * @throws CudaError 流同步失败。
      */
     template <linalg::Scalar T>
     void blasTranspose(cublasHandle_t handle, int rows, int columns, const T* input, T* output, cudaStream_t stream) {
@@ -189,27 +180,28 @@ namespace emberfield::operators::dense {
         execution::check(cudaStreamSynchronize(stream), "cuBLAS synchronize");
     }
     /*!
-     * @brief 执行借用句柄上的原位数学运算。
+     * @brief 计算行主序稠密矩阵与向量的乘积。
      *
-     * @details 行主序矩阵直接借用为列主序的转置视图。cuBLAS
-     * 用转置标记还原逻辑方向，将每一行与长度等于列数的设备向量相乘并求和。
+     * @details 直接借用行主序存储执行 cuBLAS 运算。
      *
-     * 结果长度为矩阵行数，以零旧值系数覆盖 y。调用者负责避免别名，输出在流同步成功后有效。
+     * @par 库视图
+     * 输入 A 的逻辑形状为 rows×columns。将其线性存储视为列主序 Aᵀ，维度为 columns×rows，列主维距为 columns。GEMV
+     * 使用转置操作恢复 A，所以 x 的长度为 columns，结果长度为 rows。
      *
-     * @param[in] rows 输入矩阵的行数和输出向量长度。
-     * @param[in] columns 输入矩阵的列数和输入向量长度。
-     * @param[in] matrix 行主序只读设备矩阵。
-     * @param[out] y 接收 rows 个元素的设备输出向量。
+     * @par 数值写回
+     * 设 alpha=1、beta=0，两个向量均使用单位步长。目标收到 y=A*x，无需预填初值。输出与输入使用独立存储。
      *
-     * @tparam T 实数精度。
-     * @param[in,out] handle 借用句柄，主机标量模式。
-     * @param[in] stream 与句柄绑定一致的流，返回前同步。
-     * @pre 尺寸非负，数组当前设备可访问，形状、布局及别名符合对应BLAS公式。
-     * @note 标量运算返回结果，原位运算返回void；CUDA或库失败抛异常。
-     * @code
-     * // Backend持有handle和数组，调用本接口执行运算。
-     * @endcode
-     * @param[in] x 借用只读向量。
+     * @tparam T 满足 linalg::Scalar 的实数精度。
+     * @param[in] handle 借用的 cuBLAS 句柄。
+     * @param[in] rows 原矩阵行数，亦为结果长度。
+     * @param[in] columns 原矩阵列数，亦为输入向量长度。
+     * @param[in] matrix 紧凑行主序设备矩阵。
+     * @param[in] x 长度至少为 columns 的设备输入。
+     * @param[out] y 长度至少为 rows 的设备输出。
+     * @param[in] stream 与句柄绑定相同的流，正常返回前已完成同步。
+     * @pre 当前设备可访问所有缓冲区，形状及维距符合对应 cuBLAS 入口要求，输出与输入不重叠。
+     * @throws std::runtime_error cuBLAS 调用失败。
+     * @throws CudaError 流同步失败。
      */
     template <linalg::Scalar T>
     void blasGemv(cublasHandle_t handle, int rows, int columns, const T* matrix, const T* x, T* y,
@@ -229,29 +221,38 @@ namespace emberfield::operators::dense {
         execution::check(cudaStreamSynchronize(stream), "cuBLAS synchronize");
     }
     /*!
-     * @brief 执行借用句柄上的原位数学运算。
+     * @brief 计算两个行主序稠密设备矩阵的乘积。
      *
-     * @details 将两份行主序输入视为其列主序转置，按照右操作数、左操作数的次序提交
-     * GEMM，以获得积的转置存储解释。输出缓冲区按行主序读取时即逻辑乘积。
+     * @details 直接借用行主序存储执行 cuBLAS 运算。
      *
-     * 左矩阵为 rows×inner，右矩阵为 inner×columns，结果为
-     * rows×columns。原有输出系数为零，三个数组不能重叠，流同步后结果可用于后续原语。
+     * @par 从行主序到库调用
+     * A 为 rows×inner，B 为 inner×columns。其线性存储分别对应列主序 Aᵀ、Bᵀ。利用 (AB)ᵀ=BᵀAᵀ，以 B 在前、A
+     * 在后的顺序提交列主序 GEMM，两份操作数均使用非转置标记。
      *
-     * @param[out] c 容纳 rows×columns 个设备元素的行主序结果。
+     * @par 形状与数值
+     * 传给库的三个维度为 columns、rows、inner，Bᵀ、Aᵀ 和输出的列主维距分别为
+     * columns、inner、columns。alpha=1、beta=0，因此输出覆盖全部逻辑乘积。将列主序 columns×rows 结果解释为行主序时得到
+     * rows×columns。对于 2×3 乘 3×4，库实际处理 4×3 乘 3×2 的视图，输出仍按 2×4 行主序读取。
      *
-     * @tparam T 实数精度。
-     * @param[in,out] handle 借用句柄，主机标量模式。
-     * @param[in] stream 与句柄绑定一致的流，返回前同步。
-     * @pre 尺寸非负，数组当前设备可访问，形状、布局及别名符合对应BLAS公式。
-     * @note 标量运算返回结果，原位运算返回void；CUDA或库失败抛异常。
-     * @code
-     * // Backend持有handle和数组，调用本接口执行运算。
+     * @tparam T 满足 linalg::Scalar 的实数精度。
+     * @param[in] handle 借用的 cuBLAS 句柄。
+     * @param[in] rows 左矩阵和结果的行数。
+     * @param[in] columns 右矩阵和结果的列数。
+     * @param[in] inner 左矩阵列数及右矩阵行数。
+     * @param[in] a 紧凑行主序左矩阵。
+     * @param[in] b 紧凑行主序右矩阵。
+     * @param[out] c 容纳 rows*columns 项的行主序设备结果。
+     * @param[in] stream 与句柄绑定相同的流，正常返回前已完成同步。
+     * @pre 当前设备可访问所有缓冲区，形状及维距符合对应 cuBLAS 入口要求，输出与输入不重叠。
+     * @throws std::runtime_error cuBLAS 调用失败。
+     * @throws CudaError 流同步失败。
+     *
+     * @code{.cpp}
+     * // a、b、c 分别指向 2×3、3×4、2×4 的紧凑设备矩阵。
+     * emberfield::execution::BlasHandle blas;
+     * blasGemm(blas.get(), 2, 4, 3, a, b, c, nullptr);
+     * // 返回后可按 2×4 行主序读取 c。
      * @endcode
-     * @param[in] a 借用行主序左矩阵。
-     * @param[in] b 借用行主序右矩阵。
-     * @param[in] columns 非负输出列数。
-     * @param[in] inner 非负乘法内维度。
-     * @param[in] rows 非负输出行数。
      */
     template <linalg::Scalar T>
     void blasGemm(cublasHandle_t handle, int rows, int columns, int inner, const T* a, const T* b, T* c,

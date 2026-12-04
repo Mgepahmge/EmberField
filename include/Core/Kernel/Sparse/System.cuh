@@ -3,8 +3,8 @@
  * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 实现热系统数值检查、组合和 Dirichlet 消元 kernel。
  *
- * @details 各个 kernel 对 CSR
- * 行、数值槽或向量逐项检查与更新。组合与消元保留针对原结构分配的数组，由上层验证维度和状态。
+ * @details 提供热系统设备检查、后向 Euler 数值组合及规定温度消元。各算子借用已有 CSR
+ * 和向量存储，组合与消元沿用原稀疏槽布局。调用方负责结构验证、缓冲区管理和错误标志回读。
  */
 /**
  * @namespace emberfield::kernels::system
@@ -21,25 +21,16 @@
 namespace emberfield::kernels::system {
 
     /*!
-     * @brief 写入互不重复的规定温度。
+     * @brief 在设备温度向量上原位施加离散规定温度。
      *
-     * @details 由每个约束槽读取全局自由度并写入规定温度，未出现在索引中的温度位置保持原值。
+     * @details 线程以网格步长遍历约束列表，将 g[i] 写入
+     * x[ids[i]]。约束列表的顺序与温度向量的全局顺序无关。未列出的温度分量保持原值。
      *
-     * 索引由上层验证，多个约束槽须对应不同自由度。
-     *
-     * @param[in] count 数量。
-     *
-     * @param[in] ids 编号。
-     *
-     * @param[in] g 值。
-     * @param[in,out] x 目标。
-     *
-     * @pre 数组合法且无重复。
-     *
-     * @note 写副本，无返回。
-     * @code
-     * project<<<grid,128>>>(count, ids, g, x);
-     * @endcode
+     * @param[in] count 约束条目数。
+     * @param[in] ids 互异且有效的全局温度自由度。
+     * @param[in] g 与 ids 同序的规定值，单位 K。
+     * @param[in,out] x 被投影的设备温度向量。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     __global__ void project(std::size_t count, const std::uint64_t* ids, const double* g, double* x) {
         for (std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x; i < count;
@@ -49,29 +40,20 @@ namespace emberfield::kernels::system {
     }
 
     /*!
-     * @brief 检查温度场物理范围与规定值。
+     * @brief 并行检查全场绝对温度及稀疏规定值的一致性。
      *
-     * @details 遍历设备温度分量检查有限性与非负性，同时按索引检查规定值是否实际满足。
+     * @details 网格步长循环遍历全部 n 个温度分量，任何非有限值或负数都使设备标志置 1。索引 i 小于 count 时，额外对第 i
+     * 条约束执行 x[dofs[i]] 与 values[i]
+     * 的精确比较。于是同一次启动同时检查全场物理范围和规定位置的历史温度，无需生成完整掩码。count
+     * 为零时只执行全场检查。
      *
-     * 状态由调用方清零，非零结果表明温度或约束检查失败。
-     *
-     * @param[in] n 维度。
-     *
-     * @param[in] x 场。
-     *
-     * @param[in] count 约束数。
-     * @param[in] dofs 约束。
-     *
-     * @param[in] values 规定值。
-     *
-     * @param[in,out] flag 状态。
-     *
-     * @pre 数组有效。
-     * @note 写状态，无返回。
-     *
-     * @code
-     * temperature<<<grid,128>>>(n, x, count, dofs, values, flag);
-     * @endcode
+     * @param[in] n 温度向量长度。
+     * @param[in] x 设备绝对温度，单位 K。
+     * @param[in] count 稀疏约束数，范围 0 到 n。
+     * @param[in] dofs 长度为 count 的有效温度索引。
+     * @param[in] values 同序的有限非负规定温度。
+     * @param[in,out] flag 已清零的设备状态字。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     __global__ void temperature(std::size_t n, const double* x, std::size_t count, const std::uint64_t* dofs,
                                 const double* values, int* flag) {
@@ -87,27 +69,18 @@ namespace emberfield::kernels::system {
     }
 
     /*!
-     * @brief 检查行内严格列序、对角与有限数值。
+     * @brief 检查热系统 CSR 的列顺序、显式对角及系数有限性。
      *
-     * @details 按行检查列索引严格递增，存在本行对角项，且矩阵系数有限。
+     * @details 每线程按网格步长处理全局行。在合法 CSR
+     * 行区间内扫描列号与数值，对相邻列要求严格递增，防止排序错误和重复列。每行包括等于行号的列槽，供施加规定温度时写入单位对角。显式零对角在此检查中合法。偏移单调和列号有效性由存储层预先验证，kernel
+     * 以这些结构直接读取数组。
      *
-     * 调用方提供可安全遍历的 CSR 偏移及足够的列索引和系数容量。状态由调用方清零。
-     *
-     * @param[in] n 行数。
-     *
-     * @param[in] rp 偏移。
-     * @param[in] ci 列。
-     *
-     * @param[in] v 值。
-     *
-     * @param[in,out] flag 错误状态。
-     *
-     * @pre CSR基础结构有效。
-     * @note 写状态，无返回。
-     *
-     * @code
-     * canonical<<<grid,128>>>(n, rp, ci, v, flag);
-     * @endcode
+     * @param[in] n 矩阵阶数。
+     * @param[in] rp 已验证的 n+1 项 CSR 行偏移。
+     * @param[in] ci 已验证范围的原 CSR 列号。
+     * @param[in] v 原 CSR 系数。
+     * @param[in,out] flag 检查前清零，任一行失败时置 1。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     __global__ void canonical(std::size_t n, const std::int64_t* rp, const std::int64_t* ci, const double* v,
                               int* flag) {
@@ -127,24 +100,14 @@ namespace emberfield::kernels::system {
     }
 
     /*!
-     * @brief 校验向量数值。
+     * @brief 检查设备热系统向量的每个分量是否有限。
      *
-     * @details 每个线程检查若干向量分量的有限性，任一失败使用原子标志通知调用方。
+     * @details 线程按网格步长遍历全向量，发现 NaN 或无穷时原子置位。全部线程继续扫描，共用状态字，向量内容保持可读。
      *
-     * 有效并且已清零的状态字由调用方提供。
-     *
-     * @param[in] n 数量。
-     *
-     * @param[in] x 向量。
-     *
-     * @param[in,out] flag 状态。
-     * @pre 数组有效。
-     *
-     * @note 写状态，无返回。
-     *
-     * @code
-     * finiteVector<<<grid,128>>>(n, x, flag);
-     * @endcode
+     * @param[in] n 分量数。
+     * @param[in] x 设备向量。
+     * @param[in,out] flag 检查前清零，失败时置 1。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     __global__ void finiteVector(std::size_t n, const double* x, int* flag) {
         for (std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x; i < n;
@@ -156,26 +119,16 @@ namespace emberfield::kernels::system {
     }
 
     /*!
-     * @brief 比较同长结构数组。
+     * @brief 逐项比较同长度的 64 位 CSR 结构数组。
      *
-     * @details 逐项比较两个等长索引数组，常用于检查空间矩阵与热容量矩阵的行偏移和列索引是否一致。
+     * @details 行偏移和列号可以分两次启动并共享同一状态字，只要任一位置不同就会置
+     * 1。上层在调用前核对长度，并在两次比较完成后读取状态。
      *
-     * 在比较之前清零状态；可以连续比较两对缓冲区，并在最后统一读取错误标志。
-     *
-     * @param[in] n 长度。
-     *
-     * @param[in] a 左数组。
-     *
-     * @param[in] b 右数组。
-     * @param[in,out] flag 状态。
-     *
-     * @pre 同设备。
-     *
-     * @note 写状态，无返回。
-     *
-     * @code
-     * equalPattern<<<grid,128>>>(n, a, b, flag);
-     * @endcode
+     * @param[in] n 待比较条目数。
+     * @param[in] a 第一份设备结构数组。
+     * @param[in] b 第二份设备结构数组。
+     * @param[in,out] flag 比较前由调用方初始化，可跨同一次检查的两次启动累计。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     __global__ void equalPattern(std::size_t n, const std::int64_t* a, const std::int64_t* b, int* flag) {
         for (std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x; i < n;
@@ -187,29 +140,27 @@ namespace emberfield::kernels::system {
     }
 
     /*!
-     * @brief 逐项组合空间与质量系数。
+     * @brief 逐槽构造后向 Euler 左端与供历史项乘法使用的缩放容量。
      *
-     * @details 遍历共享 CSR 模式的数值槽位，将容量原位除以步长，并将缩放后的容量与空间系数相加写入系统矩阵。
+     * @details 在一次设备遍历中生成左端数值和历史项所需的容量系数。
      *
-     * 输入和输出须提供完整槽位，调用方清零状态并在读取数值前确认未发生下溢或非有限结果。
+     * @par 数值写回
+     * 各线程按网格步长访问存储槽。先保存旧容量 M_j，再计算 scaled=M_j/dt，将 spatial[j]+scaled 写入 out[j]，并把 scaled
+     * 写回 mass[j]。两个目标的结构均由外部按照相同 CSR 模式准备。调用结束后可用 mass 计算旧温度的历史项，用 out
+     * 建立本步左端。
      *
-     * @param[in] n 非零数。
+     * @par 状态与复用
+     * 缩放或相加非有限时置位。原容量非零而缩放结果为零也报告失败。所有写回已经发生，错误状态出现后应丢弃这些候选值。更换
+     * dt 后须由上层从原始容量重算，避免对已经缩放的值再次除以 dt。工作量 O(n)，只访问数值数组。
      *
-     * @param[in] spatial S。
-     * @param[in,out] mass 输入输出M/dt。
-     *
-     * @param[in] dt 步长。
-     *
-     * @param[out] out A。
-     *
-     * @param[in,out] flag 状态。
-     * @pre 输入有限。
-     *
-     * @note 写候选，无返回。
-     *
-     * @code
-     * combine<<<grid,128>>>(n, spatial, mass, dt, out, flag);
-     * @endcode
+     * @param[in] n CSR 数值槽数。
+     * @param[in] spatial 已准备的未消元空间系数。
+     * @param[in,out] mass 进入时保存原始容量，退出时保存容量除以步长。
+     * @param[in] dt 有限严格为正的实际时间步长。
+     * @param[out] out 接收同结构的空间和缩放容量系数之和。
+     * @param[in,out] flag 清零的设备状态字。
+     * @pre 三个矩阵具有逐槽相同的稀疏结构，且数值存储互相独立。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     __global__ void combine(std::size_t n, const double* spatial, double* mass, double dt, double* out, int* flag) {
         for (std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x; i < n;
@@ -224,26 +175,16 @@ namespace emberfield::kernels::system {
     }
 
     /*!
-     * @brief 相加历史项和外载荷。
+     * @brief 把当前外载原位叠加到后向 Euler 历史右端。
      *
-     * @details 将外载荷逐项加到已含历史项的右端，检查结果有限性。
+     * @details 线程以网格步长遍历自由度，执行
+     * rhs[i]+=load[i]，随后检查写入结果有限。该步骤之后，原始完整右端可供约束消元。
      *
-     * 调用方清零状态字并保留两个向量的设备存储，直到写入完成。
-     *
-     * @param[in] n 维度。
-     *
-     * @param[in] load 外载荷。
-     *
-     * @param[in,out] rhs 输入历史项及输出。
-     * @param[in,out] flag 状态。
-     *
-     * @pre 同形。
-     *
-     * @note 写候选，无返回。
-     *
-     * @code
-     * addLoad<<<grid,128>>>(n, load, rhs, flag);
-     * @endcode
+     * @param[in] n 自由度数。
+     * @param[in] load 当前时间步的全局外载。
+     * @param[in,out] rhs 输入为历史项，输出为未消元完整右端。
+     * @param[in,out] flag 预先清零的设备状态，非有限时置 1。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     __global__ void addLoad(std::size_t n, const double* load, double* rhs, int* flag) {
         for (std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x; i < n;
@@ -256,36 +197,51 @@ namespace emberfield::kernels::system {
     }
 
     /*!
-     * @brief 用原矩阵同时执行规定值消元。
+     * @brief 按原 CSR 槽逐行执行规定温度消元，并写出右端。
      *
-     * @details 规定温度行替换为单位行，自由行的约束列贡献从右端扣除。输出矩阵指针为空时仅计算右端。
+     * @details 根据掩码将已知温度贡献移到自由行右端，并在指定时同步改写矩阵数值。
      *
-     * 矩阵模式由调用者预先验证。约束掩码和温度按全局自由度排列；错误标志在调用前清零。
+     * @par 约束行与自由行
+     * 用 mask 的非零字节标记受约束的自由度。线程按网格步长处理矩阵行，并在原来行区间内顺序遍历系数。
+     * 1. 受约束行的矩阵目标对角写 1，其余槽写 0，右端最终写 g[r]。
+     * 2. 自由行遇到受约束列 c 时计算 A_rc*g[c] 并从当前 b 扣除，该矩阵槽同时置零。
+     * 3. 自由行遇到自由列时保留原系数。右端写入逐项校正后的 b。
      *
-     * @param[in] n 维度。
+     * @par 可选矩阵写出及状态
+     * out
+     * 为空时仍完成全部右端处理，可用于复用同一约束布局下已消元的左端。自由行扣除规定值始终使用原始矩阵系数。例如某自由行原右端为
+     * 10、约束列系数为 -2 且规定值为 3，则校正后为 16。对称原阵中的两侧耦合均归零，现有 CSR 结构保留以供复用。
+     * 非有限校正、累计值或最终右端均置位，已写槽可能包含失效数据。上层在检查成功后才消费输出。工作量 O(n+nnz)。
      *
-     * @param[in] rp 偏移。
+     * @par 调用示例
+     * 矩阵目标已按原 CSR 预分配时，可以与右端同时写出。
+     * 后续步若保持同一个左端和掩码，可以用空矩阵目标只生成新右端。
      *
-     * @param[in] ci 列。
-     * @param[in] old 原矩阵。
-     *
-     * @param[in] oldRhs 原右端。
-     *
-     * @param[in] mask 已知掩码。
-     *
-     * @param[in] g 已知值。
-     * @param[out] out 新矩阵。
-     *
-     * @param[out] rhs 新右端。
-     *
-     * @param[in,out] flag 状态。
-     *
-     * @pre 规范图含全对角。
-     * @note 写候选，无返回。
-     *
-     * @code
-     * eliminate<<<grid,128>>>(n, rp, ci, old, oldRhs, mask, g, out, rhs, flag);
+     * @code{.cpp}
+     * // 状态初始化与本次消元在同一默认流中按序执行。
+     * if (cudaMemset(flag, 0, sizeof(int)) != cudaSuccess) {
+     *     return false;
+     * }
+     * eliminate<<<blocks, 128>>>(n, rp, ci, original, load, mask, prescribed, nullptr, rhs, flag);
+     * if (cudaGetLastError() != cudaSuccess) {
+     *     return false;
+     * }
+     * int status = 0;
+     * return cudaMemcpy(&status, flag, sizeof(status), cudaMemcpyDeviceToHost) == cudaSuccess && status == 0;
      * @endcode
+     *
+     * @param[in] n 矩阵阶数。
+     * @param[in] rp 原 CSR 偏移。
+     * @param[in] ci 原 CSR 列号。
+     * @param[in] old 未消元矩阵数值。
+     * @param[in] oldRhs 未消元的全局右端。
+     * @param[in] mask 长度为 n 的约束掩码。
+     * @param[in] g 按全局行定位的设备规定值。
+     * @param[out] out 可空的消元矩阵数值输出，保留原 CSR 槽布局。
+     * @param[out] rhs 长度为 n 的消元右端。
+     * @param[in,out] flag 预先清零的设备数值状态。
+     * @pre 原输入为带全对角的规范 CSR，相关索引有效，写入区与输入独立。
+     * @note 调用方按依赖顺序提交后续操作，主机访问输出前须等待设备工作完成。
      */
     __global__ void eliminate(std::size_t n, const std::int64_t* rp, const std::int64_t* ci, const double* old,
                               const double* oldRhs, const unsigned char* mask, const double* g, double* out,

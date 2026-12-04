@@ -14,10 +14,11 @@ namespace emberfield::assembly {
     using DofList = std::vector<std::uint64_t>; //!< 一个局部模板的有序全局编号。
     /**
      * @struct emberfield::assembly::AssemblyLimits
-     * @brief 控制符号展开规模的计数预算。
-     * @code
-     * AssemblyLimits limits; limits.maxDofs_=10000;
-     * @endcode
+     * @brief 为符号组装设置结构规模上限。
+     *
+     * @details 四个上限均为正整数，单位为条目数。局部展开量为各模板自由度数的平方之和，
+     * 在合并重复全局坐标前检查。规范 CSR 的预算包括组装补齐的对角槽，
+     * 以及后续数值为零的结构槽。两个条目预算分别约束展开和最终结构。
      */
     struct AssemblyLimits {
         std::size_t maxDofs_{10000000}; //!< 全局未知量上限。

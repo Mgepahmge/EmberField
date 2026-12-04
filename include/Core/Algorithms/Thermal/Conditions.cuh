@@ -16,21 +16,54 @@
 #include <tuple>
 
 namespace emberfield::algorithms::thermal {
+    /**
+     * @struct emberfield::algorithms::thermal::PrescribedTemperature
+     * @brief 记录一个边界侧对全局温度自由度提出的约束候选。
+     *
+     * @details value_ 保存准备时刻的绝对温度，definition_ 可用于重新取得完整时变温度场。
+     * use_ 保留网格侧身份，使多个边界在共享节点提出不同条件时能够定位冲突。
+     * 一个自由度可以具有多个候选，归并算法负责排序、比较场函数并生成唯一约束与来源关联。
+     */
     struct PrescribedTemperature {
-        std::uint64_t dof_; //!< 全局编号。
-        double value_; //!< 规范化K值。
-        std::size_t definition_; //!< 来源定义。
-        emberfield::mesh::FacetUse use_; //!< 来源侧。
+        std::uint64_t dof_; //!< 活动有限元空间的全局自由度编号。
+        double value_; //!< 准备时刻的绝对温度，单位 K。
+        std::size_t definition_; //!< 算例边界定义数组中的下标。
+        emberfield::mesh::FacetUse use_; //!< 提出约束的母单元和局部侧。
     };
 
     /*!
-     * @brief 归并同一自由度的规定温度并保留来源。
+     * @brief 归并活动空间的规定温度候选并检查来源场等价。
      *
      * @details
-     * 候选按自由度、边界定义和母元侧排序。每个组的首项作为参考温度和首个场，随后用算例的比较时间窗核对其他来源。每组保存唯一自由度、温度和有序去重的来源列表。
+     * 先按全局自由度、边界定义编号、母单元引用及局部侧编号排序。每个连续自由度组以第一项为参考，追加唯一自由度和参考温度。逐项取得规定温度标量场，使用
+     * equivalentFields 在瞬态起止区间或稳态零时刻进行比较，发现冲突时调用 conflict 并继续。
      *
-     * 发现冲突仍继续遍历以便调用方收集有界诊断。函数返回 false 时输出是部分或带冲突的候选，Backend
-     * 只应发布通过检查的结果。
+     * 来源编号随组内顺序去重后追加至 sourceIndices，每组结束追加当前索引总长度到 sourceOffsets。排序成本 O(P log
+     * P)，另有各场的比较成本。返回 false 时仍可能形成完整的候选关联，但温度值不能视为一致；调用者负责后续发布判断。
+     *
+     * @par 候选的来源身份
+     * 同一活动自由度可能由于共享边、共享面或边界定义重叠而出现多个候选。
+     * 每项既保存准备时刻的数值和全局编号，也保存定义下标与提出条件的网格侧。
+     * 排序键使用 dof_、definition_、use_.cell_、use_.localSide_，
+     * 使同一自由度形成连续组，同一定义的多侧来源也相邻。
+     *
+     * @par 逐组验证与输出
+     * 1. 找出当前连续组的结束位置，以排序后首项作为参考并追加 dof_ 和 value_。
+     * 2. 从 definition 中读取参考场及当前候选对应的 TemperatureBoundary 字段。
+     *    若定义含 time_，比较整个起止区间。稳态则比较 0 s。
+     *    equivalentFields 检查双方定义节点形成的联合分段，并兼顾保持前值曲线的左极限。
+     *    因此初始值相同而后续曲线不同的两个来源仍会被报告为冲突。
+     * 3. 每发现一次不等价就将 consistent置为 false 并调用 conflict(first,p)，
+     *    后续候选仍继续检查，回调可以利用双方的母元侧身份记录诊断。
+     * 4. 当前组内沿定义编号去重，追加唯一来源至 sourceIndices。
+     *    组完成后追加来源数组当前总长度至 sourceOffsets。
+     *
+     * @par 压缩关联及后续使用
+     * 例如自由度 7 来自定义 1、1、3，且三个候选均一致，则输出温度只占一项，
+     * 来源段保存 {1,3}。同一全局约束的定义来源可在每个时刻重新采样，
+     * 再由 resolveThermalConstraints 检查当时的样本是否一致。
+     * 输出容器使用追加语义，首次调用通常从空 dofs、temperatures、sourceIndices
+     * 和仅含零的 sourceOffsets 开始。冲突或回调异常时输出可能已经写入部分候选。
      *
      * @tparam Conflict 接收同一自由度两个候选的冲突处理类型。
      * @param[in,out] proposals 将按自由度和边界来源重新排序的候选表。
@@ -44,8 +77,19 @@ namespace emberfield::algorithms::thermal {
      * @return 全部组一致时返回 true；出现冲突则为 false。
      *
      * @code{.cpp}
-     * const bool valid = mergePrescribedTemperatures(proposals, definition, dofs, values, offsets, sources,
-     * onConflict);
+     * std::vector<std::uint64_t> dofs;
+     * std::vector<double> values;
+     * std::vector<std::size_t> offsets{0};
+     * std::vector<std::size_t> sources;
+     * auto onConflict = [](const PrescribedTemperature& first,
+     *                      const PrescribedTemperature& other) {
+     *     // 利用 first 和 other 的来源身份记录诊断。
+     * };
+     * const bool valid =
+     *     mergePrescribedTemperatures(proposals, definition, dofs, values, offsets, sources, onConflict);
+     * if (valid) {
+     *     // dofs 和 values 可用于建立本阶段的约束布局，offsets 和 sources 保留运行期关联。
+     * }
      * @endcode
      */
     template <class Conflict>
@@ -93,10 +137,26 @@ namespace emberfield::algorithms::thermal {
     }
 
     /*!
-     * @brief 将逐单元初温归并到唯一全局自由度。
-     * @details 按活动行顺序采样每个单元，再访问其全局自由度。第一次遇到自由度时记录来源行及温度。
-     * 后续值以首次写入为准作精确比较，发现冲突时报告两行和值，保留首次写入并继续扫描。
-     * 最后按自由度索引报告全部未覆盖位置。临时来源表的长度等于自由度数。
+     * @brief 将活动单元初温归并至全局节点温度候选。
+     *
+     * @details
+     * 创建与输出温度等长的 optional
+     * 来源行表。按活动单元行序读取初温及局部自由度，首次访问某全局编号时保存来源行和初温；后续访问使用精确数值比较，冲突时传入首行、当前行及两个温度调用回调，继续保留首次写入。
+     *
+     * 遍历完成后扫描来源行表，对未覆盖编号调用
+     * uncovered，未覆盖槽保留原内容。返回值同时反映一致性及完整覆盖。时间成本与局部自由度访问总数及全局自由度数线性相关，额外空间为每全局自由度一个可选来源行。越界立即抛出
+     * logic_error，回调异常直接传播。
+     *
+     * @par 全局归并与诊断
+     * firstCell 以全局自由度编号索引，初始时每个可选来源行均为空。
+     * 若某个节点尚未出现，则写入其单元行和当前单元的初温。
+     * 若已出现，则保留首次写入值，并在不相等时报告自由度、首行、当前行和两个初温。
+     * 因此两个相邻单元可以共享温度未知量，但必须给共享节点一致的初始状态。
+     * 所有单元扫描后，对从未出现的自由度逐项调用 uncovered。
+     * 本函数不会自动填充这些节点，调用方需要处理缺失定义。
+     * 回调按值传入，可捕获上层诊断收集器。非法自由度索引立即中断扫描，
+     * 正常返回 false 时仍保留已经建立的首值和来源诊断。
+     *
      * @tparam CellDofs 以活动行号返回全局自由度范围的可调用类型。
      * @tparam CellTemperature 以活动行号返回初温值的可调用类型。
      * @tparam Conflict 接收自由度、首个来源行、冲突行及对应温度的回调类型。

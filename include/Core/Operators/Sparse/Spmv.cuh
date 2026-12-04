@@ -13,6 +13,12 @@
 #include <Core/Operators/Utilities.cuh>
 namespace emberfield::operators {
     namespace detail {
+        /*!
+         * @brief 检查 CUDA 或 cuSPARSE 在 SpMV 路径返回的状态。
+         * @tparam S CUDA 运行时或 cuSPARSE 状态类型。
+         * @param[in] status 待检查的状态，零表示成功。
+         * @throws std::runtime_error 状态非零，异常含状态整数。
+         */
         template <class S>
             requires std::same_as<S, cudaError_t> || std::same_as<S, cusparseStatus_t>
         void checkSpmv(S status) {
@@ -23,17 +29,34 @@ namespace emberfield::operators {
     } // namespace detail
 
     /*!
-     * @brief 同步写y=A*x，不分配描述符或临时空间。
-     * @tparam T 实数。
-     * @tparam I 索引。
-     * @param[in] resource 已准备资源。
-     * @param[in] x 只读输入。
-     * @param[out] y 在乘法成功后保存结果的设备向量。
-     * @pre x长为矩阵列数，y长为行数，同设备global且无重叠。
-     * @note 无；库异常传播，失败后不得使用本次输出。
-     * @code
-     * multiply(plan.view(),x,y);
-     * @endcode
+     * @brief 使用已准备的稀疏资源同步覆盖 y=A*x。
+     *
+     * @details 每次调用借用同一 CSR、描述符及工作区，只为实际输入、输出重新绑定向量地址。
+     *
+     * @par 设备校验与计算
+     * 1. 核对 x 长度为矩阵列数、y 长度为行数。要求 Global 存储、
+     *    非空向量属于资源设备且输入输出不交叠。
+     * 2. 进入资源所属设备。若矩阵描述符为空，在默认流清零 y 并等待完成。
+     * 3. 否则将两个向量描述符绑定到本次设备地址，以非转置方向和默认算法提交
+     *    cuSPARSE SpMV。alpha=1、beta=0，旧输出无需初始化。
+     * 4. 等待资源流完成后返回，保留 y 的分配。调用失败时描述符可能已经重绑，
+     *    输出可能已有部分写入。
+     *
+     * @par 复用条件
+     * 稀疏描述符持续引用同一份 CSR 数据，输入和输出描述符逐次重绑，
+     * 工作区按相同矩阵和默认算法查询得到。矩阵形状、底层数组地址或执行配置变化时，
+     * 资源持有方须重新确认原描述符与暂存仍适用。空模式沿用输出向量的现有存储。
+     *
+     * @tparam T 矩阵与向量的实数精度。
+     * @tparam I CSR 行偏移与列索引类型。
+     * @param[in] resource 已准备的矩阵、执行流、描述符及工作区视图。
+     * @param[in] x 矩阵列空间中的设备输入。
+     * @param[out] y 矩阵行空间中的独立设备输出。
+     * @pre 借用资源覆盖本次调用，生产端已完成或已建立执行依赖。
+     * 句柄使用主机指针模式并与执行流绑定一致，同一组可写描述符串行使用。
+     * @throws std::invalid_argument 形状、设备、存储策略或别名校验失败。
+     * @throws std::runtime_error 描述符重绑、计算或同步失败。
+     * @throws CudaError 设备作用域切换或空模式清零失败。
      */
     template <linalg::Scalar T, CsrIndex I>
     void multiply(execution::SparseView<T, I> resource, const Vector<T>& x, Vector<T>& y) {
@@ -59,24 +82,18 @@ namespace emberfield::operators {
         detail::checkSpmv(cudaStreamSynchronize(resource.stream_));
     }
     /*!
-     * @brief 查询绑定矩阵和向量描述符所需的临时字节数。
+     * @brief 查询描述符组合所需的默认 SpMV 暂存容量。
      *
-     * @details
-     * 对空模式返回零。其余情况用规范
-     * CSR、已绑定的输入输出占位数据、固定乘法系数以及后续乘法采用的默认算法查询缓冲区容量。
+     * @details 空矩阵描述符直接返回零。其余情况以绑定有效地址的向量描述符，
+     * 按非转置、alpha=1、beta=0 及模板精度查询默认算法。
+     * 这些配置与实际乘法一致，工作区由资源持有方根据结果分配。
      *
-     * 视图保留借用关系。调用方根据查询结果分配设备工作区，执行乘法期间保持工作区和描述符有效。
-     *
-     * @tparam T 实数。
-     * @tparam I 索引。
-     * @param[in] r 已绑定矩阵和合法占位数据的只读视图。
-     * @pre 调用线程当前设备与视图创建时一致。
-     * @return SpMV 所需的工作区字节数。
-     * @throws std::runtime_error cuSPARSE 工作区查询失败。
-     *
-     * @code{.cpp}
-     * auto bytes = spmvWorkspaceSize(resource);
-     * @endcode
+     * @tparam T 与描述符一致的实数精度。
+     * @tparam I CSR 结构索引类型。
+     * @param[in] r 同设备的准备视图，向量可绑定合法占位地址。
+     * @pre 当前设备与视图一致，句柄采用主机指针模式。
+     * @return 本次配置所需的设备暂存字节数。
+     * @throws std::runtime_error cuSPARSE 查询失败。
      */
     template <linalg::Scalar T, CsrIndex I>
     std::size_t spmvWorkspaceSize(execution::SparseView<T, I> r) {

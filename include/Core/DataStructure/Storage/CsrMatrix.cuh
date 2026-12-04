@@ -1,10 +1,9 @@
 /**
  * @file include/Core/DataStructure/Storage/CsrMatrix.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 拥有稀疏矩阵的 CSR 结构与数值存储。
+ * @brief 定义独占 CSR 结构与系数存储的稀疏矩阵。
  *
- * @details 矩阵分别管理行偏移、列号和系数缓冲区，结构与维度在构造时验证。通用 CSR
- * 可含重复或无序项，需要规范结构的操作先通过对应入口处理。
+ * @details CsrMatrix 将形状与三个缓冲区共同管理。主机构造逐项校验结构，设备工厂验证后接管已有缓冲区。
  */
 #pragma once
 
@@ -21,27 +20,44 @@ namespace emberfield {
 
     /**
      * @class emberfield::CsrMatrix
-     * @brief 使用独立缓冲区保存行偏移、列索引与非零元素的 CSR 矩阵。
-     * @tparam T 满足 BufferElement 的元素类型。
+     * @brief 拥有零基压缩稀疏行布局的形状、结构与数值。
      *
-     * @tparam Index 满足 CsrIndex 的索引类型。
-     * @details 构造时检查 CSR 结构；允许未排序的列索引、重复列索引及显式零元素。
-     * 索引接口只读以保护结构，数值可单独更新。三个缓冲区始终具有相同内存策略。
-     * 默认及移动后对象为无存储的 0×0 空矩阵；正常构造的行偏移长度为行数加一。
+     * @details 行 r 的条目位于 [rowOffsets[r], rowOffsets[r + 1])。每个位置的列索引与数值成对，
+     * 空行由相等的相邻偏移表示。结构化构造总是保留 rows + 1 个行偏移，末项等于存储条目数。
+     * 允许未排序列、重复列和显式零，nonZeroCount() 统计实际存储条目。需要有序且无重复结构的操作
+     * 通过相应的规范化入口获取独立快照，并使用与该快照匹配的执行计划。
      *
-     * @par 表示与后续规范化
-     * 行偏移给出各行条目的闭开区间，列号和数值在对应位置配对。通用矩阵表示允许重复项与未排序项。迭代求解和复用计划可在
-     Backend 准备独立的规范快照，调用方应使用该快照对应的计划。
+     * @par 构造与更新
+     * 主机输入构造先验证结构，再复制三个数组。设备全局缓冲区可由 makeDeviceCsr() 验证后移入，
+     * 供设备侧已生成的 CSR 结果使用。行偏移与列索引通过只读缓冲区接口访问。数值可用主机复制或
+     * 可写设备地址独立更新，更新数组应沿用原有条目顺序。
      *
-     * @par 内存与设备
-     * 三个缓冲区的长度和设备关系须满足结构契约。运算前同步外部写入。由矩阵借出的数组只在该存储有效的期间可用。
+     * @par 设备和生命周期
+     * 三组缓冲区采用同一策略，非空分配关联同一设备。默认构造与移动后的来源为 0 × 0 空对象，
+     * 此时也没有行偏移分配。深复制分别复制结构和数值。迁移策略时三个缓冲区一并提交，
+     * 成功后重新借用地址，并重新绑定依赖旧地址的描述符。释放存储前须结束对它的异步访问。
+     *
+     * @tparam T 满足 BufferElement 的系数类型。
+     * @tparam Index 32 位或 64 位有符号索引，默认 std::int32_t。
      *
      * @par 使用示例
-     * @code
-     * const int offsets[]{0, 1, 2};
-     * const int columns[]{0, 1};
-     * const double entries[]{2.0, 3.0};
-     * emberfield::CsrMatrix<double> matrix(2, 2, offsets, columns, entries);
+     * 构造一个含空行的矩阵，在同一稀疏结构上更新系数，再导出数值。
+     * @code{.cpp}
+     * #include <Core/DataStructure/Storage/CsrMatrix.cuh>
+     * #include <array>
+     *
+     * std::array<double, 3> replaceCsrCoefficients() {
+     *     const std::array<std::int32_t, 4> offsets{0, 2, 2, 3};
+     *     const std::array<std::int32_t, 3> columns{0, 2, 1};
+     *     const std::array entries{4.0, -1.0, 5.0};
+     *     emberfield::CsrMatrix<double> matrix(3, 3, offsets, columns, entries);
+     *
+     *     const std::array updated{8.0, -2.0, 10.0};
+     *     matrix.copyValuesFromHost(updated);
+     *     std::array<double, 3> output{};
+     *     matrix.values().copyToHost(output);
+     *     return output;
+     * }
      * @endcode
      */
     template <BufferElement T, CsrIndex Index = std::int32_t>
@@ -49,29 +65,28 @@ namespace emberfield {
     public:
         using ValueType = T; //!< 非零元素类型。
         /*!
-         * @brief 创建无存储的空矩阵，无参数、无额外约束。
-         * @note 无返回值。
-         * @code
-         * emberfield::CsrMatrix<double> matrix;
-         * @endcode
+         * @brief 构造无分配的 0 × 0 矩阵。
          */
         CsrMatrix() = default;
         template <BufferElement U, CsrIndex J>
         friend CsrMatrix<U, J> makeDeviceCsr(std::size_t, std::size_t, CudaBuffer<J>&&, CudaBuffer<J>&&,
                                              CudaBuffer<U>&&);
         /*!
-         * @brief 校验主机 CSR 数据并按策略复制到内部存储。
-         * @param[in] rows 行数。
-         * @param[in] columns 列数。
-         * @param[in] rowOffsets 行偏移数组。
-         * @param[in] columnIndices 列索引数组。
-         * @param[in] values 非零元素数组。
-         * @param[in] strategy 内存策略。
-         * @pre 偏移从 0 开始单调不减且末项等于非零数，列索引合法，尺寸可由 Index 表示。
-         * @note 无返回值。
-         * @code
-         * emberfield::CsrMatrix<double> matrix(2, 2, offsets, columns, entries);
-         * @endcode
+         * @brief 验证主机 CSR 数据并复制到三个自有缓冲区。
+         *
+         * @details 验证维度、数组关系及各索引后，在当前设备按同一策略分配并复制结构和系数。
+         * 输入可在构造返回后释放。任何后续分配或复制失败时，已获得的成员缓冲区由析构清理。
+         *
+         * @param[in] rows 矩阵逻辑行数。
+         * @param[in] columns 矩阵逻辑列数。
+         * @param[in] rowOffsets 长度为 rows + 1 的行偏移。
+         * @param[in] columnIndices 与系数一一对应的零基列索引。
+         * @param[in] values 按 CSR 条目排列的全部数值。
+         * @param[in] strategy 三组存储采用的内存策略，默认 Global。
+         * @throws std::length_error 维度或条目数超出索引类型，或所需长度与字节数无法表示。
+         * @throws std::invalid_argument CSR 偏移、数组长度或列索引非法。
+         * @throws CudaError 设备查询、分配或传输失败。
+         * @throws std::runtime_error 选择 Mapped 且当前设备不支持映射。
          */
         CsrMatrix(std::size_t rows, std::size_t columns, std::span<const Index> rowOffsets,
                   std::span<const Index> columnIndices, std::span<const T> values,
@@ -82,33 +97,29 @@ namespace emberfield {
             values_ = CudaBuffer<T>(values, strategy);
         }
         /*!
-         * @brief 深拷贝全部数据及策略。
-         * @param[in] other 来源。
-         * @pre 异步访问已结束。
-         * @note 无返回值。
-         * @code
-         * auto copy = matrix;
-         * @endcode
+         * @brief 在来源设备上深复制存储与策略。
+         * @param[in] other 来源对象。
+         * @pre 调用方已完成可能与本操作冲突的外部异步访问。
+         * @throws CudaError 设备切换、分配或复制失败。
+         * @throws std::runtime_error 复制 Mapped 分配时所属设备不支持映射。
          */
         CsrMatrix(const CsrMatrix& other) = default;
         /*!
-         * @brief 接管来源并清空其维度。
-         * @param[in] other 来源。
-         * @pre 无额外约束。
-         * @note 无返回值。
-         * @code
-         * auto moved = std::move(matrix);
-         * @endcode
+         * @brief 接管来源存储的所有权。
+         * @param[in,out] other 来源对象，转移后恢复为默认空矩阵。
          */
         CsrMatrix(CsrMatrix&& other) noexcept { swap(other); }
         /*!
-         * @brief 以强异常保证复制结构、数值及策略。
-         * @param[in] other 来源。
-         * @pre 异步访问已结束。
+         * @brief 以来源副本替换当前存储。
+         *
+         * @details 先完整复制，再通过交换提交。分配或复制临时对象失败时，原内容仍可用。
+         * 成功替换后应重新获取目标的地址或视图。自赋值直接返回。
+         *
+         * @param[in] other 来源对象。
          * @return 当前对象。
-         * @code
-         * target = source;
-         * @endcode
+         * @pre 调用方已完成可能与本操作冲突的外部异步访问。
+         * @throws CudaError 设备切换或 CUDA 复制失败。
+         * @throws std::runtime_error 需要建立 Mapped 分配且目标设备不支持映射。
          */
         CsrMatrix& operator=(const CsrMatrix& other) {
             if (this != &other) {
@@ -118,13 +129,10 @@ namespace emberfield {
             return *this;
         }
         /*!
-         * @brief 接管来源并释放旧存储。
-         * @param[in] other 来源。
-         * @pre 异步访问已结束。
+         * @brief 接管来源并释放当前存储。
+         * @param[in,out] other 所有权来源，自移动时保留当前内容。
          * @return 当前对象。
-         * @code
-         * target = std::move(source);
-         * @endcode
+         * @pre 释放目标旧存储前，其外部异步访问已结束。
          */
         CsrMatrix& operator=(CsrMatrix&& other) noexcept {
             if (this != &other) {
@@ -134,13 +142,9 @@ namespace emberfield {
             return *this;
         }
         /*!
-         * @brief 交换维度、策略及三个缓冲区。
-         * @param[in] other 交换对象。
-         * @pre 无额外约束。
-         * @note 无返回值。
-         * @code
-         * target.swap(source);
-         * @endcode
+         * @brief 交换完整存储状态和所有权。
+         * @param[in,out] other 参与交换的对象。
+         * @note 已借出的地址随原分配转移到另一个所有者。
          */
         void swap(CsrMatrix& other) noexcept {
             std::swap(rowCount_, other.rowCount_);
@@ -150,21 +154,16 @@ namespace emberfield {
             values_.swap(other.values_);
         }
         /*!
-         * @brief 保留矩阵内容并原地转换全部缓冲区，失败不改变原对象。
+         * @brief 迁移 CSR 的三个缓冲区并统一提交。
          *
-         * @details
-         * 通过临时矩阵拷贝原结构和值，再分别转换行偏移、列索引及系数的存储策略。三者转换完成后统一替换原对象，保持稀疏结构与设备身份相容。
+         * @details 类型相同直接返回。类型不同时先深复制矩阵，在临时副本中逐个迁移行偏移、
+         * 列索引和系数，全部成功后交换。任一中间分配或复制失败时，原矩阵和旧地址仍可用。
+         * 调用方应在成功后更新依赖旧地址的稀疏描述符或借用视图。
          *
-         * 转换过程中任一分配或复制失败，原矩阵仍完整。成功切换后，重新借出设备或主机地址；原有执行描述符也需要重新绑定。
-         *
-         * @throws CudaError 临时矩阵构造、设备切换或复制失败。
-         *
-         * @param[in] strategy 新策略。
-         * @pre 异步访问已结束。
-         * @note 无返回值。
-         * @code
-         * matrix.changeMemoryType(emberfield::PinnedMemory{});
-         * @endcode
+         * @param[in] strategy 三组缓冲区共同采用的目标策略。
+         * @pre 调用方已完成可能与本操作冲突的外部异步访问。
+         * @throws CudaError 设备切换或 CUDA 复制失败。
+         * @throws std::runtime_error 需要建立 Mapped 分配且目标设备不支持映射。
          */
         void changeMemoryType(MemoryStrategy strategy) {
             if (values_.memoryStrategy().index() == strategy.index()) {
@@ -177,103 +176,81 @@ namespace emberfield {
             swap(temporary);
         }
         /*!
-         * @brief 从主机更新非零元素，保持稀疏结构不变。
-         * @param[in] values 新数值。
-         * @pre 数量等于非零数且异步访问已结束。
-         * @note 无返回值。
-         * @code
-         * matrix.copyValuesFromHost(entries);
-         * @endcode
+         * @brief 按现有 CSR 条目顺序更新全部系数。
+         *
+         * @details 复制沿用已有数值地址及行列结构。存在重复列或显式零时仍按实际存储条目提供系数。
+         *
+         * @param[in] values 长度等于 nonZeroCount() 的主机数值范围。
+         * @pre 调用方已完成可能与本操作冲突的外部异步访问。
+         * @throws std::invalid_argument 长度不匹配，或非空范围的主机地址为空。
+         * @throws std::length_error 主机范围换算为字节时溢出。
+         * @throws CudaError 设备切换或 CUDA 复制失败。
          */
         void copyValuesFromHost(std::span<const T> values) { values_.copyFromHost(values); }
         /*!
-         * @brief 查询行数，无参数、无额外约束。
-         * @return 行数。
-         * @code
-         * const auto rows = matrix.rowCount();
-         * @endcode
+         * @brief 查询矩阵行数。
+         * @return 逻辑行数。
          */
         [[nodiscard]] std::size_t rowCount() const noexcept { return rowCount_; }
         /*!
-         * @brief 查询列数，无参数、无额外约束。
-         * @return 列数。
-         * @code
-         * const auto columns = matrix.columnCount();
-         * @endcode
+         * @brief 查询矩阵列数。
+         * @return 逻辑列数。
          */
         [[nodiscard]] std::size_t columnCount() const noexcept { return columnCount_; }
         /*!
-         * @brief 查询存储的非零数，无参数、无额外约束。
-         * @return 非零数，含显式零。
-         * @code
-         * const auto count = matrix.nonZeroCount();
-         * @endcode
+         * @brief 查询存储条目数。
+         * @return 数值缓冲区长度，每个重复或显式零条目各计一次。
          */
         [[nodiscard]] std::size_t nonZeroCount() const noexcept { return values_.size(); }
         /*!
-         * @brief 查询类型，无参数、无额外约束。
-         * @return 三个缓冲区共同的内存类别。
-         * @code
-         * const auto type = matrix.memoryType();
-         * @endcode
+         * @brief 查询分配策略的类别。
+         * @return 当前 MemoryType，空存储也保留类别。
          */
         [[nodiscard]] MemoryType memoryType() const noexcept { return values_.memoryType(); }
         /*!
-         * @brief 获取只读行偏移接口，无参数、无额外约束。
-         * @return 行偏移缓冲区常量引用。
-         * @code
-         * const auto* offsets = matrix.rowOffsets().deviceData();
-         * @endcode
+         * @brief 借用行偏移存储。
+         * @return 行起点与末端偏移的缓冲区常量引用。
          */
         [[nodiscard]] const CudaBuffer<Index>& rowOffsets() const noexcept { return rowOffsets_; }
         /*!
-         * @brief 获取只读列索引接口，无参数、无额外约束。
-         * @return 列索引缓冲区常量引用。
-         * @code
-         * const auto* columns = matrix.columnIndices().deviceData();
-         * @endcode
+         * @brief 借用列索引存储。
+         * @return 按存储条目排列的零基列索引缓冲区常量引用。
          */
         [[nodiscard]] const CudaBuffer<Index>& columnIndices() const noexcept { return columnIndices_; }
         /*!
-         * @brief 获取只读数值接口，无参数、无额外约束。
-         * @return 数值缓冲区常量引用。
-         * @code
-         * matrix.values().copyToHost(entries);
-         * @endcode
+         * @brief 借用系数存储。
+         * @return 按存储条目排列的系数缓冲区常量引用。
          */
         [[nodiscard]] const CudaBuffer<T>& values() const noexcept { return values_; }
         /*!
-         * @brief 获取可写设备数值地址，无参数。
-         * @pre 非空 pinned 不可调用，使用所属设备。
-         * @return 设备数值地址。
-         * @code
-         * auto* entries = matrix.deviceValues();
-         * @endcode
+         * @brief 借用分配所属设备可访问的地址。
+         * @return 可写设备地址，空存储返回 nullptr。
+         * @throws std::logic_error 非空 Pinned 存储。
+         * @throws CudaError Mapped 地址查询或设备切换失败。
          */
         [[nodiscard]] T* deviceValues() { return values_.deviceData(); }
         /*!
-         * @brief 获取只读设备数值地址，无参数。
-         * @pre 同可写版本。
-         * @return 只读设备地址。
-         * @code
-         * const auto* entries = std::as_const(matrix).deviceValues();
-         * @endcode
+         * @brief 借用分配所属设备可访问的地址。
+         * @return 只读设备地址，空存储返回 nullptr。
+         * @throws std::logic_error 非空 Pinned 存储。
+         * @throws CudaError Mapped 地址查询或设备切换失败。
          */
         [[nodiscard]] const T* deviceValues() const { return values_.deviceData(); }
 
     private:
         /*!
-         * @brief 在分配前检查主机 CSR 输入。
-         * @param[in] rows 行数。
-         * @param[in] columns 列数。
-         * @param[in] offsets 行偏移。
-         * @param[in] indices 列索引。
-         * @param[in] count 非零数。
-         * @pre 无额外约束，非法输入抛异常。
-         * @note 无返回值。
-         * @code
-         * validate(2, 2, offsets, columns, 2);
-         * @endcode
+         * @brief 在分配前验证主机 CSR 的尺寸和索引。
+         *
+         * @details 依次检查索引类型的表示范围、数组长度与首尾偏移，再扫描所有行偏移与列索引。
+         * 相邻偏移可相等，偏移须单调且不超过条目数。检查耗时随行数和存储条目数线性增长。
+         *
+         * @param[in] rows 矩阵行数。
+         * @param[in] columns 矩阵列数。
+         * @param[in] offsets 行偏移数组。
+         * @param[in] indices 列索引数组。
+         * @param[in] count 系数条目数。
+         * @throws std::length_error 维度、条目数或行偏移长度无法表示。
+         * @throws std::invalid_argument 数组长度、偏移或列索引无效。
          */
         static void validate(std::size_t rows, std::size_t columns, std::span<const Index> offsets,
                              std::span<const Index> indices, std::size_t count) {

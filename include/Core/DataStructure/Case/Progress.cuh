@@ -8,7 +8,8 @@
 #pragma once
 #include <cstddef>
 /**
- * @brief EmberField终端观察与进度接口，不持有数值资源。 */
+ * @brief 提供算例运行与进度所需的值类型及观察接口。
+ */
 namespace emberfield::problem {
     /**
      * @enum ProgressWork
@@ -23,10 +24,10 @@ namespace emberfield::problem {
     };
     /**
      * @struct emberfield::problem::ProgressInfo
-     * @brief 已完成批的有界计数。
-     * @code
-     * ProgressInfo p;
-     * @endcode
+     * @brief 保存一个组装工作段的进度计数。
+     *
+     * @details determinate_ 为真时，completed_ 和 total_ 属于同一工作段。
+     * 为假时呈现端应按不确定进度处理。不同工作段的计数各自独立。
      */
     struct ProgressInfo {
         ProgressWork work_{ProgressWork::Cells}; //!< 当前工作类别。
@@ -36,30 +37,36 @@ namespace emberfield::problem {
     };
     /**
      * @class emberfield::problem::ProgressObserver
-     * @brief 同步观察批边界，借用期内须有效。
+     * @brief 同步接收批量组装和热载荷准备的进度事件。
+     *
+     * @details 调用者借用观察者并在提交进度的线程内调用 onProgress。
+     * 事件反映当前工作段，例如单元组装、自然边界或体源贡献，生产者可先发送零进度，
+     * 再在完成各批后更新。determinate_ 为假时可呈现活动状态。
+     * 派生类覆盖回调以读取事件，默认实现直接返回。回调须为 noexcept，
+     * 持久化进度时应复制所需字段，观察者实例须活到本次调用结束。
+     *
      * @par 使用示例
      * @code{.cpp}
-     * // plan 是已准备并可组装的热模型计划。
+     * // 包含 Backend/Case/Assembly.cuh，plan 是已准备的热组装计划。
      * struct BatchObserver : emberfield::problem::ProgressObserver {
-     *     std::size_t completed{};
+     *     std::optional<emberfield::problem::ProgressInfo> last;
+     *
      *     void onProgress(const emberfield::problem::ProgressInfo& info) noexcept override {
-     *         completed = info.completed_;
+     *         last = info;
      *     }
-     * } observer;
+     * };
+     * BatchObserver observer;
      * const auto model = emberfield::problem::assembleThermalModel(plan, &observer);
+     * // observer.last 有值时保存最后一次进度快照。
      * @endcode
      */
     class ProgressObserver {
     public:
         virtual ~ProgressObserver() = default; //!< 多态释放。
         /*!
-         * @brief 接收已有计数。
-         * @param[in] info 本段快照。
-         * @pre 不抛异常或保留引用。
-         * @note 无返回值。
-         * @code
-         * observer.onProgress(info);
-         * @endcode
+         * @brief 接收一个工作段的同步进度快照。
+         * @param[in] info 本次回调期间有效的进度信息。需保留时按值复制。
+         * @note 默认实现直接返回。覆盖实现须满足 noexcept。
          */
         virtual void onProgress(const ProgressInfo& info) noexcept { (void)info; }
     };

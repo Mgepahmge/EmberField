@@ -13,7 +13,9 @@
 #include <algorithm>
 #include <cmath>
 /**
- * @brief 不拥有执行资源的领域算法。 */
+ * @namespace emberfield::algorithms
+ * @brief 组织借用计算原语和工作区的领域算法。
+ */
 namespace emberfield::algorithms {
     /**
      * @struct emberfield::algorithms::CgWorkspace
@@ -42,7 +44,9 @@ namespace emberfield::algorithms {
      *
      * @tparam T 与运算接口和所有向量一致的实数标量类型。
      *
-     * @code
+     * @par 使用示例
+     *
+     * @code{.cpp}
      * // operations 已绑定矩阵，precondition 已准备，observe 为无异常观察回调。
      * // 以下六个设备向量已经分配在同一设备，且各自使用不同的存储。
      * emberfield::algorithms::CgWorkspace<double> work{rhs, x, r, z, p, product};
@@ -53,43 +57,56 @@ namespace emberfield::algorithms {
      */
     template <linalg::Scalar T>
     struct CgWorkspace {
-        const Vector<T>& rhs_; //!< 借用rhs向量，不拥有存储。
-        Vector<T>& x_; //!< 借用x向量，不拥有存储。
-        Vector<T>& r_; //!< 借用r向量，不拥有存储。
-        Vector<T>& z_; //!< 借用z向量，不拥有存储。
-        Vector<T>& p_; //!< 借用p向量，不拥有存储。
-        Vector<T>& product_; //!< 借用product向量，不拥有存储。
+        const Vector<T>& rhs_; //!< 本次迭代的只读右端。
+        Vector<T>& x_; //!< 输入初值及原地更新的解。
+        Vector<T>& r_; //!< 递推残差或重新计算的真实残差。
+        Vector<T>& z_; //!< 预条件残差。
+        Vector<T>& p_; //!< 当前搜索方向。
+        Vector<T>& product_; //!< 矩阵作用于搜索方向的乘积。
     };
     /*!
-     * @brief 在调用方提供的存储上执行Cg，最终重新验证真实残差。
+     * @brief 在借用的向量上执行预条件共轭梯度迭代。
      *
-     * @details 从 x
-     * 的初值直接计算真实残差，并以绝对容限和相对容限乘右端二范数的较大者为阈值。初值达标时报告零次迭代。迭代预算为零时仍给出初始及最终真实残差。
+     * @details 首先计算右端二范数和真实残差 r=b-Ax，以 max(atol,rtol*||b||₂) 为停止阈值。
+     * 初值达标时直接返回零步。预算为零时仍进行初始和最终残差检查。
      *
-     * 每步对残差应用预条件，计算 rho = r·z。首步及重启后以 z 初始化方向，其余步按新旧 rho
-     * 的比值更新方向。随后计算矩阵与方向的乘积，以 rho 除以方向曲率得到步长，原地更新解和递推残差。rho
-     * 或曲率非正时进入终止复核，非有限标量报告数值失败。
+     * @par 方向与步长
+     * 每轮应用预条件得到 z，计算 rho=r·z。rho 必须有限且为正。
+     * 首轮或重启后令 p=z，否则令 beta=rho/previousRho 并更新 p=z+beta*p。
+     * 计算 q=A*p，检查曲率 p·q 为有限正值，再取 alpha=rho/(p·q)。
+     * 原位更新 x+=alpha*p 和 r-=alpha*q。此递推要求 A 和固定线性预条件动作均对称正定。
      *
-     * 递推残差触发候选收敛或达到刷新周期时，直接重算
-     * b−Ax。尚未收敛时从新残差重启方向。所有退出路径最后复算真实残差，并向观察器区分初始、递推、刷新和最终事件。普通一步包含一次矩阵向量乘和一次预条件动作，其余工作随向量长度线性增长。
+     * @par 残差刷新与终止
+     * 递推残差达标或步数命中刷新周期时重算 b-Ax。仍需继续时标记 fresh，
+     * 下一轮重新以 z 建立方向。非正内积或曲率进入 Breakdown，非有限标量进入 NonFinite。
+     * 任何正常返回路径均重算真实残差。最终有限且达标时以 Converged 为准，
+     * 非有限时以 NonFinite 为准，否则保留预算耗尽或递推中断状态。
+     * 观察事件区分真实残差和递推残差。循环内异常终止的计数包含当前尝试轮次。
      *
-     * 工作区视图的所有向量由调用方持有。算法原地写解与缓存；算子异常直接传播，此时调用者应丢弃本次部分更新的候选。
+     * @par 资源与计算开销
+     * 设 n 为矩阵阶数，m 为 CSR 条目数。普通轮除预条件成本外为 O(m+n)，
+     * 另有刷新和最终检查所需的 SpMV。调用方保持六个全长向量独立，重复求解可复用存储。
      *
-     * @param[in,out] s 借用只读右端、包含初值并接收近似解的向量，以及互不重叠的工作向量。
-     * @return 终止状态、迭代计数和最终真实残差。右端范数为零时，相对残差字段取绝对残差。
-     *
-     * @tparam T 实数。
-     * @tparam Operations 满足KrylovOperations的借用执行接口。
-     * @tparam Precondition 固定线性预条件动作；CG另要求对称正定。
-     * @tparam Observer 无异常标量观察回调。
-     * @param[in] options 有效容差/迭代/刷新配置。
-     * @param[in] operations 已绑定矩阵的执行接口。
+     * @tparam T 实数精度。
+     * @tparam Operations 满足 KrylovOperations 的运算类型。
+     * @tparam Precondition 满足 PreconditionAction 的固定线性对称正定动作。
+     * @tparam Observer 满足 IterationSink 的观察回调。
+     * @param[in] options 已校验的非负迭代预算和容差、正刷新周期。
+     * @param[in,out] operations 已绑定同一矩阵的运算资源。
      * @param[in,out] precondition 已准备的预条件动作。
-     * @param[in] observe 同步观察回调，不保留引用、不重入。
-     * @pre 同设备global、形状匹配，无交叠，资源覆盖调用；数学前提由调用方保证。
-     * @code
-     * auto report = cg(options,operations,precondition,work,observe);
+     * @param[in,out] s 只读右端、原地解与四个可写工作向量。
+     * @param[in,out] observe 同步无异常回调。
+     * @pre 矩阵及预条件动作满足数学契约，向量等长、同设备、全局存储且互不重叠。
+     * @return 最终状态、迭代计数和真实残差。零右端时相对残差字段取绝对残差。
+     * @note 运算异常传播，可写向量可能已部分更新。
+     *
+     * @code{.cpp}
+     * const auto report = cg(options, operations, precondition, work, observe);
+     * if (report.status_ == SolveStatus::Converged) {
+     *     // work.x_ 保存满足阈值的近似解。
+     * }
      * @endcode
+     * @see emberfield::algorithms::CgWorkspace
      */
     template <linalg::Scalar T, class Operations, class Precondition, class Observer>
         requires KrylovOperations<Operations, T> && PreconditionAction<Precondition, T> && IterationSink<Observer, T>

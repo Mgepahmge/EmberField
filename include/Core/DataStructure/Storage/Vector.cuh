@@ -1,10 +1,9 @@
 /**
  * @file include/Core/DataStructure/Storage/Vector.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 拥有线性代数向量及其 CUDA 存储。
+ * @brief 定义拥有连续元素存储的一维向量。
  *
- * @details
- * 向量封装一维元素数和缓冲区，复制、移动和内存策略转换按资源类型管理。计算接口可在保证设备和长度匹配后借用底层存储。
+ * @details Vector 通过 CudaBuffer 统一管理分配及传输，为线性代数算法提供长度、设备归属和借用地址。
  */
 #pragma once
 
@@ -13,26 +12,35 @@
 namespace emberfield {
     /**
      * @class emberfield::Vector
-     * @brief 以连续存储表示一维向量，通过组合管理 CUDA Buffer。
-     * @tparam T 满足 BufferElement 的元素类型。
-     * @details 向量拥有一个 CudaBuffer，长度直接由存储决定，不重复维护维度状态。
-     * 不继承 Buffer，也不提供隐式转换；跨抽象边界时显式使用只读 values()。
-     * 复制深拷贝并采用来源策略；移动接管来源存储且来源变为空向量。
-     * copyDataFrom 只复制等长数据，保留目标地址及策略；changeMemoryType 可能使指针失效。
-     * 所有同步、设备归属和异常保证遵循 CudaBuffer；新分配元素未初始化。
-     * 此处仅定义存储语义，数值运算由 LinearAlgebra 层提供。
+     * @brief 拥有线性代数向量或工作向量所使用的连续一维存储。
      *
-     * @par 形状和所有权
-     * 向量长度来自唯一的缓冲区。同步导入要求输入长度与已分配长度相同。copyDataFrom
-     * 改写现有元素并保留目标存储，拷贝构造创建独立存储。
+     * @details 长度由底层缓冲区决定。指定长度构造预留未初始化元素，从主机范围构造则同时准备初值。
+     * 向量元素按零基下标连续存放。向量间的计算由借用设备地址的算子执行，调用方遵守算子对尺寸和设备的要求。
+     * values() 借出只读缓冲区对象，读取数据时仍应根据策略选择适用的访问或传输接口。
      *
-     * @par 设备与同步
-     * 向量按缓冲区策略暴露主机或设备访问地址。外部读写要在改变存储策略、复制或释放前同步。
+     * @par 工作区复用
+     * 复制构造和赋值获得独立分配，适合需要保留副本的场景。长度固定时，可反复调用 copyDataFrom()
+     * 覆盖现有工作区。策略迁移会替换底层分配，应在迁移成功后重新获取指针。外部异步操作应在读取、
+     * 覆盖或释放它使用的地址之前完成。
+     *
+     * @tparam T 满足 BufferElement 的元素类型。具体算子可以进一步约束其接受的类型。
      *
      * @par 使用示例
-     * @code
-     * emberfield::Vector<double> vector(10, emberfield::GlobalMemory{});
-     * vector.changeMemoryType(emberfield::PinnedMemory{});
+     * 在同一设备上预建工作向量，复制一组主机初值后，将工作向量导回主机。
+     * @code{.cpp}
+     * #include <Core/DataStructure/Storage/Vector.cuh>
+     * #include <array>
+     *
+     * std::array<double, 3> copyIntoWorkspace() {
+     *     const std::array input{2.0, 4.0, 8.0};
+     *     const emberfield::Vector<double> rhs(input);
+     *     emberfield::Vector<double> workspace(rhs.size());
+     *     workspace.copyDataFrom(rhs);
+     *
+     *     std::array<double, 3> output{};
+     *     workspace.copyToHost(output);
+     *     return output;
+     * }
      * @endcode
      */
     template <BufferElement T>
@@ -41,255 +49,211 @@ namespace emberfield {
         using ValueType = T; //!< 向量元素类型。
         /*!
          * @brief 创建空向量。
-         * @param[in] strategy 策略。
-         * @pre 无额外约束。
-         * @note 无返回值。
-         * @code
-         * Vector<double> x;
-         * @endcode
+         * @param[in] strategy 空向量记录的内存策略，默认 Global。
          */
         explicit Vector(MemoryStrategy strategy = GlobalMemory{}) noexcept : values_(strategy) {}
         /*!
-         * @brief 分配未初始化元素。
-         * @param[in] count 长度。
-         * @param[in] strategy 策略。
-         * @pre 字节数不溢出，非空分配需要 CUDA。
-         * @note 无返回值。
-         * @code
-         * Vector<double> x(10);
-         * @endcode
+         * @brief 为指定长度分配未初始化向量。
+         *
+         * @details 非空向量在当前设备分配。首次读取前，应由主机复制或设备算子写入需要使用的元素。
+         *
+         * @param[in] count 向量元素数。
+         * @param[in] strategy 分配策略，默认 Global。
+         * @throws std::length_error 所需元素数或总字节数超出 std::size_t 范围。
+         * @throws CudaError 设备查询、分配或复制失败。
+         * @throws std::runtime_error 选择 Mapped 且当前设备不支持映射。
          */
         explicit Vector(std::size_t count, MemoryStrategy strategy = GlobalMemory{}) : values_(count, strategy) {}
         /*!
-         * @brief 从主机构造向量。
-         * @param[in] values 输入。
-         * @param[in] strategy 策略。
-         * @pre 主机数组有效，非空分配需要 CUDA。
-         * @note 无返回值。
-         * @code
-         * Vector<double> x(input);
-         * @endcode
+         * @brief 复制主机范围并创建拥有初值的向量。
+         *
+         * @details 按输入长度分配并复制全部元素。完成后输入范围和向量各自独立，
+         * 构造失败时清理本次的所有分配。
+         *
+         * @param[in] values 用于初始化的主机元素范围。
+         * @param[in] strategy 分配策略，默认 Global。
+         * @throws std::length_error 所需元素数或总字节数超出 std::size_t 范围。
+         * @throws CudaError 设备查询、分配或复制失败。
+         * @throws std::runtime_error 选择 Mapped 且当前设备不支持映射。
          */
         explicit Vector(std::span<const T> values, MemoryStrategy strategy = GlobalMemory{}) :
             values_(values, strategy) {}
         /*!
-         * @brief 深拷贝存储及策略。
-         * @param[in] other 来源。
-         * @pre 外部访问已同步。
-         * @note 无返回值。
-         * @code
-         * auto y = x;
-         * @endcode
+         * @brief 在来源设备上深复制存储与策略。
+         * @param[in] other 来源对象。
+         * @pre 调用方已完成可能与本操作冲突的外部异步访问。
+         * @throws CudaError 设备切换、分配或复制失败。
+         * @throws std::runtime_error 复制 Mapped 分配时所属设备不支持映射。
          */
         Vector(const Vector& other) = default;
         /*!
-         * @brief 接管存储并清空来源。
-         * @param[in] other 来源。
-         * @pre 外部访问已同步。
-         * @note 无返回值。
-         * @code
-         * auto y = std::move(x);
-         * @endcode
+         * @brief 接管来源存储的所有权。
+         * @param[in,out] other 来源对象，转移后为空并保留其内存策略。
          */
         Vector(Vector&& other) noexcept = default;
         /*!
-         * @brief 深拷贝并采用来源策略，失败不改变目标。
-         * @param[in] other 来源。
-         * @pre 外部访问已同步。
+         * @brief 以来源副本替换当前存储。
+         *
+         * @details 先完整复制，再通过交换提交。分配或复制临时对象失败时，原内容仍可用。
+         * 成功替换后应重新获取目标的地址或视图。自赋值直接返回。
+         *
+         * @param[in] other 来源对象。
          * @return 当前对象。
-         * @code
-         * y = x;
-         * @endcode
+         * @pre 调用方已完成可能与本操作冲突的外部异步访问。
+         * @throws CudaError 设备切换或 CUDA 复制失败。
+         * @throws std::runtime_error 需要建立 Mapped 分配且目标设备不支持映射。
          */
         Vector& operator=(const Vector& other) = default;
         /*!
-         * @brief 接管来源并释放旧存储。
-         * @param[in] other 来源。
-         * @pre 外部访问已同步。
+         * @brief 接管来源并释放当前存储。
+         * @param[in,out] other 所有权来源，自移动时保留当前内容。
          * @return 当前对象。
-         * @code
-         * y = std::move(x);
-         * @endcode
+         * @pre 释放目标旧存储前，其外部异步访问已结束。
          */
         Vector& operator=(Vector&& other) noexcept = default;
         /*!
-         * @brief 自动释放存储，无参数。
-         * @pre 外部访问已同步。
-         * @note 无返回值。
-         * @code
-         * { Vector<double> x(3); }
-         * @endcode
+         * @brief 释放向量的元素分配。
+         * @pre 使用向量地址的外部异步操作已结束。
          */
         ~Vector() = default;
         /*!
-         * @brief 复制向量数据并保留目标存储。
-         * @param[in] other 来源。
-         * @pre 等长、同设备且外部访问已同步。
-         * @note 无返回值。
-         * @code
-         * y.copyDataFrom(x);
-         * @endcode
+         * @brief 将来源向量完整复制到现有工作区。
+         *
+         * @details 复用当前分配用于同长度向量的反复更新，返回后原目标地址仍可使用。
+         *
+         * @param[in] other 待复制的向量。
+         * @pre 调用方已完成可能与本操作冲突的外部异步访问。
+         * @throws std::invalid_argument 元素数不同，或非空向量分属不同设备。
+         * @throws CudaError 设备切换或 CUDA 复制失败。
          */
         void copyDataFrom(const Vector& other) { values_.copyDataFrom(other.values_); }
         /*!
-         * @brief 显式导入 Buffer 数据并保留目标存储。
-         * @param[in] other 来源。
-         * @pre 等长、同设备且外部访问已同步。
-         * @note 无返回值。
-         * @code
-         * x.copyDataFrom(buffer);
-         * @endcode
+         * @brief 将类型化缓冲区完整复制到当前向量。
+         *
+         * @details 按连续元素顺序复制，沿用目标向量的长度、地址和策略。
+         *
+         * @param[in] other 提供全部元素的缓冲区。
+         * @pre 调用方已完成可能与本操作冲突的外部异步访问。
+         * @throws std::invalid_argument 元素数不同，或非空存储分属不同设备。
+         * @throws CudaError 设备切换或 CUDA 复制失败。
          */
         void copyDataFrom(const CudaBuffer<T>& other) { values_.copyDataFrom(other); }
         /*!
-         * @brief 保留数据并转换策略，失败不改变对象。
-         * @param[in] strategy 策略。
-         * @pre 外部访问已同步。
-         * @note 无返回值。
-         * @code
-         * x.changeMemoryType(PinnedMemory{});
-         * @endcode
+         * @brief 迁移向量至指定内存策略。
+         *
+         * @details 同类别请求直接返回。非空时在原设备创建新存储并复制，完成后提交。
+         * 出现分配或复制错误时原存储仍可用。成功迁移后应重新获取借用地址。
+         * 空存储切换后仍为空。
+         *
+         * @param[in] strategy 目标内存策略。
+         * @pre 调用方已完成可能与本操作冲突的外部异步访问。
+         * @throws CudaError 设备切换或 CUDA 复制失败。
+         * @throws std::runtime_error 需要建立 Mapped 分配且目标设备不支持映射。
          */
         void changeMemoryType(MemoryStrategy strategy) { values_.changeMemoryType(strategy); }
         /*!
-         * @brief 从主机同步导入。
-         * @param[in] values 输入。
-         * @pre 等长，外部访问已同步。
-         * @note 无返回值。
-         * @code
-         * x.copyFromHost(input);
-         * @endcode
+         * @brief 导入向量的全部元素。
+         *
+         * @details 全局内存使用主机到设备的 CUDA 复制。
+         * 其余策略通过主机地址复制。传输要求输入长度与当前存储相等，零长度直接返回。
+         *
+         * @param[in] values 包含全部输入的主机范围。
+         * @pre 调用方已完成可能与本操作冲突的外部异步访问。
+         * @throws std::invalid_argument 主机范围长度不匹配，或非空范围的地址为空。
+         * @throws CudaError 设备切换或 CUDA 复制失败。
+         * @throws std::length_error 主机范围换算为字节时溢出。
          */
         void copyFromHost(std::span<const T> values) { values_.copyFromHost(values); }
         /*!
-         * @brief 同步导出至主机。
-         * @param[out] values 输出。
-         * @pre 等长，外部访问已同步。
-         * @note 无返回值。
-         * @code
-         * x.copyToHost(output);
-         * @endcode
+         * @brief 导出向量的全部元素。
+         *
+         * @details 全局内存使用设备到主机的 CUDA 复制。
+         * 其余策略通过主机地址复制。传输要求输出长度与当前存储相等，零长度直接返回。
+         *
+         * @param[out] values 用于接收全部输出的主机范围。
+         * @pre 调用方已完成可能与本操作冲突的外部异步访问。
+         * @throws std::invalid_argument 主机范围长度不匹配，或非空范围的地址为空。
+         * @throws CudaError 设备切换或 CUDA 复制失败。
+         * @throws std::length_error 主机范围换算为字节时溢出。
          */
         void copyToHost(std::span<T> values) const { values_.copyToHost(values); }
         /*!
-         * @brief 交换所有权与策略。
-         * @param[in] other 另一向量。
-         * @pre 无额外约束。
-         * @note 无返回值。
-         * @code
-         * x.swap(y);
-         * @endcode
+         * @brief 交换完整存储状态和所有权。
+         * @param[in,out] other 参与交换的对象。
+         * @note 已借出的地址随原分配转移到另一个所有者。
          */
         void swap(Vector& other) noexcept { values_.swap(other.values_); }
         /*!
-         * @brief 查询长度，无参数、无额外约束。
-         * @return 长度。
-         * @code
-         * auto n = x.size();
-         * @endcode
+         * @brief 查询逻辑元素数。
+         * @return 当前元素数，单位为个。
          */
         [[nodiscard]] std::size_t size() const noexcept { return values_.size(); }
         /*!
-         * @brief 查询空状态，无参数、无额外约束。
-         * @return 是否为空。
-         * @code
-         * bool empty = x.empty();
-         * @endcode
+         * @brief 判断是否没有元素。
+         * @return 元素数为零时返回 true。
          */
         [[nodiscard]] bool empty() const noexcept { return values_.empty(); }
         /*!
-         * @brief 查询字节数，无参数、无额外约束。
-         * @return 字节数。
-         * @code
-         * auto bytes = x.sizeBytes();
-         * @endcode
+         * @brief 查询元素存储的字节数。
+         * @return 当前载荷大小，单位为字节。
          */
         [[nodiscard]] std::size_t sizeBytes() const noexcept { return values_.sizeBytes(); }
         /*!
-         * @brief 查询所属设备，无参数、无额外约束。
-         * @return 设备编号，空时为 -1。
-         * @code
-         * auto d = x.deviceId();
-         * @endcode
+         * @brief 查询分配所属的 CUDA 设备。
+         * @return CUDA 设备编号，空存储为 -1。
          */
         [[nodiscard]] int deviceId() const noexcept { return values_.deviceId(); }
         /*!
-         * @brief 查询内存类型，无参数、无额外约束。
-         * @return 类型。
-         * @code
-         * auto t = x.memoryType();
-         * @endcode
+         * @brief 查询分配策略的类别。
+         * @return 当前 MemoryType，空存储也保留类别。
          */
         [[nodiscard]] MemoryType memoryType() const noexcept { return values_.memoryType(); }
         /*!
-         * @brief 查询内存策略，无参数、无额外约束。
-         * @return 只读策略。
-         * @code
-         * auto p = x.memoryStrategy();
-         * @endcode
+         * @brief 借用当前内存策略。
+         * @return 对象内部的策略常量引用。
          */
         [[nodiscard]] const MemoryStrategy& memoryStrategy() const noexcept { return values_.memoryStrategy(); }
         /*!
-         * @brief 显式访问只读存储，无参数。
-         * @pre 引用仅在向量存活期间有效。
-         * @return 内部 Buffer，只读接口禁止外部替换长度及策略。
-         * @code
-         * auto n = x.values().size();
-         * @endcode
+         * @brief 借用向量的存储接口。
+         * @return 内部缓冲区的常量引用。
          */
         [[nodiscard]] const CudaBuffer<T>& values() const noexcept { return values_; }
         /*!
-         * @brief 获取原始地址，无参数。
-         * @pre 按内存策略在正确一端使用。
-         * @return 原始地址。
-         * @code
-         * auto* p = x.data();
-         * @endcode
+         * @brief 借用分配返回的原始地址。
+         * @return 可写原始地址，空存储返回 nullptr。按当前策略解释地址。
          */
         [[nodiscard]] T* data() noexcept { return values_.data(); }
         /*!
-         * @brief 获取只读原始地址，无参数。
-         * @pre 按内存策略使用。
-         * @return 只读地址。
-         * @code
-         * auto* p = std::as_const(x).data();
-         * @endcode
+         * @brief 借用分配返回的原始地址。
+         * @return 只读原始地址，空存储返回 nullptr。按当前策略解释地址。
          */
         [[nodiscard]] const T* data() const noexcept { return values_.data(); }
         /*!
-         * @brief 获取主机地址，无参数。
-         * @pre 非空 global 不可调用，外部访问已同步。
-         * @return 主机地址。
-         * @code
-         * auto* p = x.hostData();
-         * @endcode
+         * @brief 借用主机可访问的地址。
+         * @return 可写主机地址，空存储返回 nullptr。
+         * @pre 主机解引用前须完成外部异步访问。
+         * @throws std::logic_error 非空 Global 存储。
          */
         [[nodiscard]] T* hostData() { return values_.hostData(); }
         /*!
-         * @brief 获取只读主机地址，无参数。
-         * @pre 同 hostData()。
-         * @return 只读地址。
-         * @code
-         * auto* p = std::as_const(x).hostData();
-         * @endcode
+         * @brief 借用主机可访问的地址。
+         * @return 只读主机地址，空存储返回 nullptr。
+         * @pre 主机解引用前须完成外部异步访问。
+         * @throws std::logic_error 非空 Global 存储。
          */
         [[nodiscard]] const T* hostData() const { return values_.hostData(); }
         /*!
-         * @brief 获取设备地址，无参数。
-         * @pre 非空 pinned 不可调用，使用所属设备。
-         * @return 设备地址。
-         * @code
-         * auto* p = x.deviceData();
-         * @endcode
+         * @brief 借用分配所属设备可访问的地址。
+         * @return 可写设备地址，空存储返回 nullptr。
+         * @throws std::logic_error 非空 Pinned 存储。
+         * @throws CudaError Mapped 地址查询或设备切换失败。
          */
         [[nodiscard]] T* deviceData() { return values_.deviceData(); }
         /*!
-         * @brief 获取只读设备地址，无参数。
-         * @pre 同 deviceData()。
-         * @return 只读地址。
-         * @code
-         * auto* p = std::as_const(x).deviceData();
-         * @endcode
+         * @brief 借用分配所属设备可访问的地址。
+         * @return 只读设备地址，空存储返回 nullptr。
+         * @throws std::logic_error 非空 Pinned 存储。
+         * @throws CudaError Mapped 地址查询或设备切换失败。
          */
         [[nodiscard]] const T* deviceData() const { return values_.deviceData(); }
 

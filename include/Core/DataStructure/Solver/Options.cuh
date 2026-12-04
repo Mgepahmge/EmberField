@@ -1,34 +1,51 @@
 /**
  * @file include/Core/DataStructure/Solver/Options.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 定义 CG 与 BiCGStab 迭代选项。
+ * @brief 定义 PCG、BiCGStab 与预条件 Richardson 的外层迭代配置。
  *
- * @details 选项包含迭代预算、相对和绝对容差及真实残差刷新配置。具体求解器准备时检查选项，再由 Core 算法采用相应阈值。
+ * @details 三者共用迭代预算和基于右端二范数的停止阈值。Krylov 迭代另设真实残差刷新周期，
+ * Richardson 配置外层校正的权重。Backend 的各求解器构造函数校验所属选项。
  */
 #pragma once
 #include <Core/DataStructure/Scalar.cuh>
 namespace emberfield {
     /**
      * @struct emberfield::PcgSolverOptions
-     * @brief 保存 CG 的收敛容差、迭代上限及残差刷新周期。
+     * @brief 配置预条件共轭梯度的迭代预算、停止阈值与残差刷新。
+     *
+     * @details 对右端 b，停止阈值取绝对容差与相对容差乘以右端二范数两者中的较大值。
+     * 当 b 为零时使用绝对容差。PCG 在递推残差达到阈值或到达刷新周期时计算 b - A*x，
+     * 使用真实残差确认是否停止。刷新后继续迭代时，从刷新后的残差重新建立搜索方向。
+     *
+     * @tparam T 矩阵与向量的实数类型，支持 float 和 double。
+     * @see emberfield::algorithms::cg
      */
     template <linalg::Scalar T>
     struct PcgSolverOptions {
-        int maxIterations_{1000}; //!< 最大迭代数，零表示仅检查初值。
-        T relativeTolerance_{std::same_as<T, float> ? T(1e-5) : T(1e-8)}; //!< 相对右端项范数的容差。
-        T absoluteTolerance_{0}; //!< 绝对残差容差。
-        int residualRefreshInterval_{50}; //!< 真实残差刷新并重启方向的周期，必须为正。
+        int maxIterations_{1000}; //!< 非负，默认 1000。为零时只评估初值。
+        T relativeTolerance_{
+            std::same_as<T, float> ? T(1e-5) : T(1e-8)}; //!< 有限且在 [0, 1) 内，默认 float 为 1e-5，double 为 1e-8。
+        T absoluteTolerance_{0}; //!< 与残差二范数同量纲的非负有限值，默认 0。
+        int residualRefreshInterval_{50}; //!< 正整数，默认每 50 轮刷新一次真实残差。
     };
     /**
      * @struct emberfield::BiCgStabSolverOptions
-     * @brief 保存 BiCGStab 的收敛容差、迭代上限及残差刷新周期。
+     * @brief 配置右预条件 BiCGStab 的预算、停止阈值与递推刷新。
+     *
+     * @details 阈值与 PcgSolverOptions 相同。BiCGStab 在周期刷新或递推残差提示收敛时
+     * 用 b - A*x 复核，其中包括同一轮第一段解更新后可能提前达标的情况。若复核后继续迭代，
+     * 从真实残差重建影子残差并重启递推。
+     *
+     * @tparam T 矩阵与向量的实数类型，支持 float 和 double。
+     * @see emberfield::algorithms::biCgStab
      */
     template <linalg::Scalar T>
     struct BiCgStabSolverOptions {
-        int maxIterations_{1000}; //!< 最大迭代数，零表示仅检查初值。
-        T relativeTolerance_{std::same_as<T, float> ? T(1e-5) : T(1e-8)}; //!< 相对右端项二范数的容差。
-        T absoluteTolerance_{0}; //!< 绝对残差容差。
-        int residualRefreshInterval_{50}; //!< 真实残差刷新并重启递推的间隔。
+        int maxIterations_{1000}; //!< 非负，默认 1000。为零时只评估初值。
+        T relativeTolerance_{
+            std::same_as<T, float> ? T(1e-5) : T(1e-8)}; //!< 有限且在 [0, 1) 内，默认 float 为 1e-5，double 为 1e-8。
+        T absoluteTolerance_{0}; //!< 与残差二范数同量纲的非负有限值，默认 0。
+        int residualRefreshInterval_{50}; //!< 正整数，默认每 50 轮刷新一次真实残差。
     };
 
     template <linalg::Scalar T>
@@ -39,13 +56,21 @@ namespace emberfield {
 
     /**
      * @struct emberfield::RichardsonSolverOptions
-     * @brief 控制预条件 Richardson 的停止阈值、迭代预算和外层松弛。
+     * @brief 配置预条件 Richardson 的校正预算、停止阈值和外层松弛。
+     *
+     * @details 阈值与 PcgSolverOptions 相同。每轮先对当前残差 r 应用预条件动作得到校正 z，
+     * 再用 x += omega_ * z 更新近似解，随后重算真实残差。omega_ 只缩放这一步外层更新，
+     * 平滑器和预条件子的配置由各自接口提供。
+     *
+     * @tparam T 矩阵与向量的实数类型，支持 float 和 double。
+     * @see emberfield::algorithms::richardson
      */
     template <linalg::Scalar T>
     struct RichardsonSolverOptions {
-        int maxIterations_{1000}; //!< 最大校正次数，零表示只检查初值。
-        T relativeTolerance_{std::same_as<T, float> ? T(1e-5) : T(1e-8)}; //!< 相对右端项范数的阈值。
-        T absoluteTolerance_{0}; //!< 绝对残差阈值。
-        T omega_{1}; //!< 乘在预条件校正量上的有限正权重。
+        int maxIterations_{1000}; //!< 非负，默认 1000。为零时只评估初值。
+        T relativeTolerance_{
+            std::same_as<T, float> ? T(1e-5) : T(1e-8)}; //!< 有限且在 [0, 1) 内，默认 float 为 1e-5，double 为 1e-8。
+        T absoluteTolerance_{0}; //!< 与残差二范数同量纲的非负有限值，默认 0。
+        T omega_{1}; //!< 外层校正的有限正权重，默认 1。
     };
 } // namespace emberfield

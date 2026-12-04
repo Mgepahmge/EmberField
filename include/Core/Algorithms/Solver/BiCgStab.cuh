@@ -13,67 +13,80 @@
 #include <algorithm>
 #include <cmath>
 /**
- * @brief 不拥有执行资源的领域算法。 */
+ * @namespace emberfield::algorithms
+ * @brief 组织借用计算原语和工作区的领域算法。
+ */
 namespace emberfield::algorithms {
     /**
      * @struct emberfield::algorithms::BiCgStabWorkspace
-     * @brief 借用右预条件 BiCGStab 同一次求解所需的十个向量。
+     * @brief 将右预条件迭代所需的十个向量借给算法。
      *
-     * @details 右端只读，x 带初值进入并接收当前近似解。残差、影子残差和两个搜索方向
-     * 对应的乘积在整个迭代期间复用。两个预条件输出用于更新物理解，不能覆盖其各自的输入。
+     * @details 右端与初值必须在调用前就绪。八个工作向量在递推中分别保存残差、影子残差、
+     * 两个阶段的方向及其乘积。预条件输出须和输入独立，因为递推仍使用未预条件的方向。
+     * 所有向量长度等于矩阵阶数，使用同一设备上的独立全局存储。工作区按值传递引用，
+     * 调用方持有实际缓冲区，可在同一实例上顺序复用。
      *
-     * 所有向量由调用方持有，长度等于矩阵行数，并位于同一设备。多个求解可以顺序
-     * 复用同一套缓存，但对同一组缓冲区的并发迭代会交叠写入。
+     * @tparam T 与向量及执行原语一致的实数精度。
      *
      * @par 使用示例
-     * @tparam T 受支持实数。
+     * 各向量已分配，operations 与 precondition 已针对同一矩阵准备。
      * @code{.cpp}
      * BiCgStabWorkspace<double> work{rhs, x, residual, shadow, p, v, s, t, preconditionedP, preconditionedS};
      * const auto report = biCgStab(options, operations, precondition, work, observer);
+     * if (report.status_ == SolveStatus::Converged) {
+     *     // x 中保存通过真实残差检查的解。
+     * }
      * @endcode
+     *
+     * @see emberfield::algorithms::biCgStab
      */
     template <linalg::Scalar T>
     struct BiCgStabWorkspace {
-        const Vector<T>& rhs_; //!< 借用rhs向量，不拥有存储。
-        Vector<T>& x_; //!< 借用x向量，不拥有存储。
-        Vector<T>& r_; //!< 借用r向量，不拥有存储。
-        Vector<T>& shadow_; //!< 借用shadow向量，不拥有存储。
-        Vector<T>& p_; //!< 借用p向量，不拥有存储。
-        Vector<T>& v_; //!< 借用v向量，不拥有存储。
-        Vector<T>& s_; //!< 借用s向量，不拥有存储。
-        Vector<T>& t_; //!< 借用t向量，不拥有存储。
-        Vector<T>& preconditionedP_; //!< 借用preconditionedP向量，不拥有存储。
-        Vector<T>& preconditionedS_; //!< 借用preconditionedS向量，不拥有存储。
+        const Vector<T>& rhs_; //!< 只读右端项 b。
+        Vector<T>& x_; //!< 进入时的初值及原位更新的近似解。
+        Vector<T>& r_; //!< 当前递推残差或重新计算的真实残差。
+        Vector<T>& shadow_; //!< 当前递推周期固定的影子残差。
+        Vector<T>& p_; //!< 第一阶段未预条件的搜索方向。
+        Vector<T>& v_; //!< 矩阵与预条件后搜索方向的乘积。
+        Vector<T>& s_; //!< 第一阶段步长更新后的中间残差。
+        Vector<T>& t_; //!< 矩阵与预条件后中间残差的乘积。
+        Vector<T>& preconditionedP_; //!< 第一阶段右预条件搜索方向。
+        Vector<T>& preconditionedS_; //!< 第二阶段右预条件中间残差。
     };
     /*!
-     * @brief 在调用方提供的存储上执行BiCgStab，最终重新验证真实残差。
+     * @brief 在借用的工作区上执行右预条件 BiCGStab 并复核最终残差。
      *
-     * @details
-     * 计算初始真实残差、右端二范数和停止阈值。初值达标时返回零次迭代。否则把初始残差复制到影子向量，开始右预条件递推。
+     * @details 用初值计算 r=b-Ax、右端二范数和阈值 max(atol,rtol*||b||₂)。
+     * 初值达标时返回零轮。开始递推前将真实残差保存为影子残差。
      *
-     * 每步以影子残差和当前残差的内积更新方向 p，再对 p 应用预条件后计算矩阵向量乘积。用该方向更新解并形成中间残差 s。若
-     * s 的范数达到阈值，立即复算真实残差；仍需迭代时用真实残差重启。
+     * @par 双阶段递推
+     * 1. 计算 rho=shadow·r。首轮或重启后取 p=r，其余轮使用
+     *    beta=(rho/rhoPrevious)*(alpha/omega)，令 p=r+beta*(p-omega*v)。
+     * 2. 求 phat=M⁻¹p 和 v=A*phat，再用 alpha=rho/(shadow·v) 更新 x+=alpha*phat，
+     *    同时构造 s=r-alpha*v。若 s 的范数已达标，立即检查真实残差，未达标则用它重启。
+     * 3. 常规第二阶段求 shat=M⁻¹s 与 t=A*shat，令 omega=(t·s)/(t·t)。
+     *    更新 x+=omega*shat 和 r=s-omega*t。物理解的两个增量均来自右预条件后的方向。
      *
-     * 常规第二阶段对 s 应用预条件并乘矩阵得到 t，以 t·s 除以 t·t 得到稳定化系数，更新解和递推残差。零除数、零 rho
-     * 或零稳定化系数触发递推中断，非有限结果进入数值终止检查。
+     * @par 刷新、终止与成本
+     * 递推残差达标或命中刷新周期时重算 b-Ax。继续迭代时，以该残差更新影子向量并重新建立方向。
+     * 零 rho、零分母或零 omega 进入 Breakdown，非有限递推量进入 NonFinite。
+     * 正常返回前再次计算真实残差，最终达标时报告 Converged，最终范数非有限时报告 NonFinite。
+     * 轮内中断计入当前尝试轮。观察回调区分初始、逐轮与最终事件，逐轮事件标明残差来源。
+     * 普通一轮最多两次 SpMV、两次预条件和若干全长向量操作。
      *
-     * 递推残差达到阈值或达到刷新周期时重算真实残差。刷新后若还需继续，则重置影子残差及搜索方向。从每条路径退出前再计算一次真实残差，让报告与当前解一致。普通步最多包含两次预条件动作和两次矩阵向量乘，短路径提前复核。
-     *
-     * @tparam Precondition 单次求解过程中固定的线性右预条件动作。
-     * @param[in,out] s 借用只读右端、原地近似解和八个相互独立的工作向量。
-     * @return 终止状态、迭代次数及最终真实残差。算子异常传播，已写入的内部向量可能保留部分结果。
-     *
-     * @tparam T 实数。
-     * @tparam Operations 满足KrylovOperations的借用执行接口。
-     * @tparam Observer 无异常标量观察回调。
-     * @param[in] options 有效容差/迭代/刷新配置。
-     * @param[in] operations 已绑定矩阵的执行接口。
-     * @param[in,out] precondition 已准备的预条件动作。
-     * @param[in] observe 同步观察回调，不保留引用、不重入。
-     * @pre 同设备global、形状匹配，无交叠，资源覆盖调用；数学前提由调用方保证。
-     * @code
-     * auto report = biCgStab(options,operations,precondition,work,observe);
-     * @endcode
+     * @tparam T 向量的实数精度。
+     * @tparam Operations 满足 KrylovOperations 的运算类型。
+     * @tparam Precondition 满足 PreconditionAction 的固定线性右预条件动作。
+     * @tparam Observer 满足 IterationSink 的回调类型。
+     * @param[in] options 已验证的迭代预算、容差及正刷新周期。
+     * @param[in,out] operations 已绑定系数矩阵的执行资源。
+     * @param[in,out] precondition 已准备的同源右预条件动作。
+     * @param[in,out] s 包含输入右端、原地解及八个工作向量的借用视图。
+     * @param[in,out] observe 同步无异常观察回调。
+     * @pre 向量等长、同设备、使用全局存储且互不重叠。调用方保证预条件动作满足递推要求。
+     * @return 终止状态、迭代计数和最终真实残差。零右端时相对残差字段取绝对残差。
+     * @note 借用运算抛出的异常向上传播，近似解或工作向量可能已局部更新。
+     * @see emberfield::algorithms::BiCgStabWorkspace
      */
     template <linalg::Scalar T, class Operations, class Precondition, class Observer>
         requires KrylovOperations<Operations, T> && PreconditionAction<Precondition, T> && IterationSink<Observer, T>

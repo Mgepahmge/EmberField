@@ -2,6 +2,11 @@
  * @file include/Core/Algorithms/Solver/Richardson.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 执行预条件 Richardson 迭代。
+ *
+ * @details
+ * 在给定初值上反复使用预条件动作校正真实残差，按照绝对和相对容差及迭代预算结束。
+ * 系数矩阵及两个工作向量由调用者提供，可在重复求解中复用。
+ * 每次校正后的残差可通过观察回调传递给上层。
  */
 #pragma once
 #include <Core/Algorithms/Solver/KrylovContracts.cuh>
@@ -11,23 +16,42 @@
 
 namespace emberfield::algorithms {
     /*!
-     * @brief 从给定初值迭代，以真实残差判断收敛。
-     * @details 每轮用预条件子把残差映射为校正量，再按外层权重更新解。每次检查使用更新后
-     * 的真实残差。返回收敛、迭代预算用尽或非有限状态。调用者提供全部工作向量。
-     * @tparam T 实数类型。
-     * @tparam Operations 提供迭代向量运算的借用对象类型。
-     * @tparam Precondition 提供近似逆动作的类型。
-     * @tparam Notify 无异常的观察回调类型。
-     * @param[in] options 已校验的迭代预算、容差和外层权重。
-     * @param[in,out] ops 绑定系数矩阵的执行视图。
-     * @param[in,out] precondition 与系数矩阵同源的预条件动作。
-     * @param[in] rhs 右端项。
-     * @param[in,out] x 初值和迭代解。
-     * @param[out] residual 完整残差的工作向量。
+     * @brief 以固定松弛系数和逐轮真实残差执行预条件 Richardson。
+     *
+     * @details 先由输入初值计算 r=b-Ax，阈值取 max(atol,rtol*||b||₂)。
+     * 只在右端范数及残差有限、残差超出阈值且预算仍有剩余时进入校正。
+     * 每轮先取得 z=M⁻¹r，再原地执行 x+=omega*z，随后重算真实残差。
+     *
+     * @par 停止规则与结果
+     * 初值达标或预算为零时没有校正。最终范数非有限时返回 NonFinite，
+     * 否则根据真实残差返回 Converged 或 MaxIterations。初始、每轮及最终事件均为真实残差。
+     * correction 只在至少执行过一次校正时保存最后一轮的校正，residual 是退出时的真实残差。
+     * 对 n 阶、m 条目的矩阵，每轮除预条件成本外为 O(m+n)。收敛性取决于矩阵、预条件动作与权重。
+     *
+     * @tparam T 实数精度。
+     * @tparam Operations 提供残差、范数与向量更新的借用类型。
+     * @tparam Precondition 提供覆盖式校正的动作类型。
+     * @tparam Notify 同步无异常的观察回调类型。
+     * @param[in] options 已校验的预算、容差及有限正权重。
+     * @param[in,out] ops 绑定系数矩阵的运算对象。
+     * @param[in,out] precondition 已按同一矩阵准备的预条件动作。
+     * @param[in] rhs 只读右端。
+     * @param[in,out] x 初值与当前解。
+     * @param[out] residual 真实残差向量。
      * @param[out] correction 预条件校正工作向量。
-     * @param[in,out] notify 迭代事件回调。
-     * @return 终止状态及最后一次残差检查值。
-     * @pre 所有向量等长、同设备，各个可写向量不相互别名且不与右端项别名。
+     * @param[in,out] notify 接收迭代快照的观察回调。
+     * @pre 所有向量等长、同设备且各自存储独立，满足借用运算的存储要求。
+     * @return 终态、实际完成的校正次数与真实残差。零右端时相对残差字段使用绝对残差。
+     * @note 借用操作异常传播，解和缓存可能已经修改。
+     *
+     * @code{.cpp}
+     * // 向量和预条件动作已针对同一系统准备，x 保存初值。
+     * auto observe = [](const IterationInfo<double>&) noexcept {};
+     * const auto report = richardson(options, operations, precondition, rhs, x, residual, correction, observe);
+     * if (report.status_ == SolveStatus::Converged) {
+     *     // 消费当前近似解。
+     * }
+     * @endcode
      */
     template <linalg::Scalar T, KrylovOperations<T> Operations, PreconditionAction<T> Precondition,
               IterationSink<T> Notify>

@@ -1,9 +1,10 @@
 /**
  * @file include/Core/DataStructure/Storage/Memory.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 定义 CUDA 内存策略、分配器与错误类型。
+ * @brief 定义 CUDA 分配策略、错误类型和字节存储所有者。
  *
- * @details 内存策略选择全局、统一或页锁定存储。所记录的资源位置、大小和释放规则供缓冲区在跨设备或存储策略转换时遵循。
+ * @details 策略标签确定主机与设备地址的可用性，也决定分配和释放方式。内部 MemoryStorage
+ * 集中管理设备关联与整块数据传输。
  */
 #pragma once
 
@@ -19,8 +20,10 @@ namespace emberfield {
 
     /**
      * @enum MemoryType
-     * @brief 标记 CUDA 缓冲区使用的内存类别。
-     * @details 内存类别决定地址可以在哪一端访问，以及相应的分配和释放方式。
+     * @brief 标识分配策略对应的地址访问方式。
+     *
+     * @details Global 可取得设备地址，Pinned 可取得主机地址，Mapped 可分别取得两端地址，
+     * Managed 的两端访问接口返回同一分配地址。调用方通过 MemoryStrategy 传入策略，通过 MemoryType 查询类别。
      */
     enum class MemoryType {
         Global, //!< CUDA 设备全局内存。
@@ -31,34 +34,22 @@ namespace emberfield {
 
     /**
      * @struct emberfield::GlobalMemory
-     * @brief 使用 cudaMalloc 分配设备全局内存的策略。
-     * @code
-     * emberfield::GlobalMemory policy;
-     * @endcode
+     * @brief 使用 cudaMalloc 分配设备全局存储。主机通过传输入口读写。
      */
     struct GlobalMemory {};
     /**
      * @struct emberfield::PinnedMemory
-     * @brief 使用 cudaMallocHost 分配页锁定主机内存的策略。
-     * @code
-     * emberfield::PinnedMemory policy;
-     * @endcode
+     * @brief 使用 cudaMallocHost 分配页锁定的主机暂存区。包装层仅提供主机访问。
      */
     struct PinnedMemory {};
     /**
      * @struct emberfield::MappedMemory
-     * @brief 使用 cudaHostAllocMapped 分配设备可映射主机内存的策略。
-     * @code
-     * emberfield::MappedMemory policy;
-     * @endcode
+     * @brief 使用 cudaHostAlloc 建立可映射的页锁定主机存储，要求分配设备支持主机内存映射。
      */
     struct MappedMemory {};
     /**
      * @struct emberfield::ManagedMemory
-     * @brief 使用 cudaMallocManaged 分配统一内存的策略。
-     * @code
-     * emberfield::ManagedMemory policy;
-     * @endcode
+     * @brief 使用 cudaMallocManaged 分配统一内存，两端共享地址。访问时遵循 CUDA 同步约束。
      */
     struct ManagedMemory {};
 
@@ -72,33 +63,23 @@ namespace emberfield {
 
     /**
      * @class emberfield::CudaError
-     * @brief 保存 CUDA 运行时失败信息的异常。
-     * @code
-     * try { throw emberfield::CudaError(cudaErrorMemoryAllocation, "cudaMalloc"); }
-     * catch (const emberfield::CudaError& error) {
-     *     const auto code = error.code();
-     * }
-     * @endcode
+     * @brief 保留一次 CUDA 运行时失败的错误码与操作上下文。
+     *
+     * @details code() 用于按错误码分支处理，what() 返回操作名称与 CUDA 提供的错误说明。
+     * 该类型可通过 std::runtime_error 基类捕获。
      */
     class CudaError : public std::runtime_error {
     public:
         /*!
-         * @brief 构造 CUDA 异常。
-         * @param[in] code CUDA 错误码。
-         * @param[in] operation 操作名称。
-         * @pre operation 非空。
-         * @note 无返回值。
-         * @code
-         * emberfield::CudaError error(cudaErrorMemoryAllocation, "cudaMalloc");
-         * @endcode
+         * @brief 将错误码与操作名称组合成异常。
+         * @param[in] code CUDA 运行时错误码。
+         * @param[in] operation 构造期间有效的 NUL 结尾操作名称。
+         * @throws std::bad_alloc 生成异常消息时分配失败。
          */
         CudaError(cudaError_t code, const char* operation);
         /*!
-         * @brief 查询错误码，无参数、无额外约束。
-         * @return CUDA 错误码。
-         * @code
-         * const auto code = error.code();
-         * @endcode
+         * @brief 读取记录的 CUDA 状态。
+         * @return 构造时提供的错误码。
          */
         [[nodiscard]] cudaError_t code() const noexcept;
 
@@ -112,253 +93,215 @@ namespace emberfield {
     namespace detail {
 
         /*!
-         * @brief 检查字节数或维度乘积。
+         * @brief 计算可由 std::size_t 表示的维度积或字节数。
          *
-         * @param[in] left 左操作数。
+         * @details 根据右因子检查允许的最大左因子，再执行乘法。任一因子为零时返回零，
+         * 可用于为零长度矩阵保留逻辑尺寸而跳过分配。
          *
-         * @param[in] right 右操作数。
-         * @pre 乘积可由 size_t 表示，否则抛出 length_error。
-         *
-         * @return 无溢出的乘积。
-         * @code
-         * const auto bytes = emberfield::detail::checkedProduct(10, sizeof(double));
-         * @endcode
+         * @param[in] left 左因子。
+         * @param[in] right 右因子。
+         * @return 两个因子的乘积。
+         * @throws std::length_error 乘积超过 std::size_t 上界。
          */
         [[nodiscard]] std::size_t checkedProduct(std::size_t left, std::size_t right);
 
         /**
          * @class emberfield::detail::MemoryStorage
-         * @brief 按字节管理 CUDA 内存，在复制、移动和转换时维护分配策略及设备归属。
-         * @details 非空分配绑定创建时的设备；复制在同一设备完成，不支持跨设备复制。
-         * 析构不抛异常，尽力释放资源；调用方须在释放或主机访问前完成外部异步操作。
-         * @code
-         * emberfield::detail::MemoryStorage storage(64, emberfield::PinnedMemory{});
+         * @brief 独占一段按策略分配的字节存储，并维护其设备归属。
+         *
+         * @details 非空分配同时记录原始地址、长度、当前 CUDA 设备及释放时所需的策略。
+         * 空实例以空地址、零字节及 -1 设备号表示，仍保存策略。Pinned 与 Mapped 使用
+         * cudaFreeHost，Global 与 Managed 使用 cudaFree。释放时尝试切换到所属设备，随后尝试恢复调用方设备。
+         *
+         * @par 传输和迁移
+         * 整块复制要求字节数相等，两份非空分配属于同一设备。复制入口在该设备上下文中
+         * 按策略选用 CUDA 复制或主机内存复制。Mapped 的设备地址在借用时单独查询。
+         * 访问接口借出的地址由调用方按分配策略解释，且调用方负责协调外部流上的读写。
+         *
+         * @par 资源状态与异常
+         * 深复制和策略转换在来源设备上准备副本。成功后交换状态一次提交，
+         * 中途失败时临时所有者释放新资源，原对象的分配和借用地址仍有效。
+         * 移动转移分配与设备归属，来源恢复为空并保留原策略。
+         *
+         * @par 使用示例
+         * 内部包装可导入一段主机字节，迁移分配后导出。当前线程已选定 CUDA 设备。
+         * @code{.cpp}
+         * #include <Core/DataStructure/Storage/Memory.cuh>
+         * #include <array>
+         *
+         * std::array<unsigned char, 4> migrateBytes() {
+         *     const std::array<unsigned char, 4> input{1, 2, 3, 4};
+         *     emberfield::detail::MemoryStorage bytes(input.size(), emberfield::PinnedMemory{});
+         *     bytes.copyFromHost(input.data(), input.size());
+         *     bytes.changeMemoryType(emberfield::GlobalMemory{});
+         *
+         *     std::array<unsigned char, 4> output{};
+         *     bytes.copyToHost(output.data(), output.size());
+         *     return output;
+         * }
          * @endcode
          */
         class MemoryStorage {
         public:
             /*!
-             * @brief 创建空存储。
-             * @param[in] strategy 内存策略。
-             * @pre 无额外约束。
-             * @note 无返回值。
-             * @code
-             * emberfield::detail::MemoryStorage storage;
-             * @endcode
+             * @brief 创建仅携带策略的空存储。
+             * @param[in] strategy 初始内存策略，默认 Global。
              */
             explicit MemoryStorage(MemoryStrategy strategy = GlobalMemory{}) noexcept;
             /*!
-             * @brief 分配未初始化存储。
-             * @param[in] bytes 字节数。
-             * @param[in] strategy 内存策略。
-             * @pre 非零分配需要可用的 CUDA 设备。
-             * @note 无返回值。
-             * @code
-             * emberfield::detail::MemoryStorage storage(64, emberfield::GlobalMemory{});
-             * @endcode
+             * @brief 在当前 CUDA 设备上建立指定字节数的分配。
+             *
+             * @details 零字节只保留策略。非空时先取得当前设备编号，再由策略选择 CUDA 分配例程。
+             * 获得地址后记录字节长度，内容由调用方初始化。
+             *
+             * @param[in] bytes 分配字节数。
+             * @param[in] strategy 分配与释放规则。
+             * @throws CudaError 设备查询、能力查询或 CUDA 分配失败。
+             * @throws std::runtime_error 选择 Mapped 且当前设备不支持映射。
              */
             MemoryStorage(std::size_t bytes, MemoryStrategy strategy);
             /*!
-             * @brief 深拷贝来源数据及策略。
-             * @param[in] other 来源。
-             * @pre 来源没有未完成的异步访问。
-             * @note 无返回值。
-             * @code
-             * auto copy = storage;
-             * @endcode
+             * @brief 在来源设备上深复制存储与策略。
+             * @param[in] other 来源对象。
+             * @pre 调用方已完成可能与本操作冲突的外部异步访问。
+             * @throws CudaError 设备切换、分配或复制失败。
+             * @throws std::runtime_error 复制 Mapped 分配时所属设备不支持映射。
              */
             MemoryStorage(const MemoryStorage& other);
             /*!
-             * @brief 接管来源所有权及策略。
-             * @param[in] other 来源，随后为空。
-             * @pre 无额外约束。
-             * @note 无返回值。
-             * @code
-             * auto moved = std::move(storage);
-             * @endcode
+             * @brief 接管来源存储的所有权。
+             * @param[in,out] other 来源对象，转移后为空并保留其内存策略。
              */
             MemoryStorage(MemoryStorage&& other) noexcept;
             /*!
-             * @brief 以强异常保证深拷贝并覆盖策略。
-             * @param[in] other 来源。
-             * @pre 外部异步操作已结束。
+             * @brief 以来源副本替换当前存储。
+             *
+             * @details 先完整复制，再通过交换提交。分配或复制临时对象失败时，原内容仍可用。
+             * 成功替换后应重新获取目标的地址或视图。自赋值直接返回。
+             *
+             * @param[in] other 来源对象。
              * @return 当前对象。
-             * @code
-             * target = source;
-             * @endcode
+             * @pre 调用方已完成可能与本操作冲突的外部异步访问。
+             * @throws CudaError 设备切换或 CUDA 复制失败。
+             * @throws std::runtime_error 需要建立 Mapped 分配且目标设备不支持映射。
              */
             MemoryStorage& operator=(const MemoryStorage& other);
             /*!
-             * @brief 释放原存储并接管来源及策略。
-             * @param[in] other 来源，随后为空。
-             * @pre 外部异步操作已结束。
+             * @brief 接管来源并释放当前存储。
+             * @param[in,out] other 所有权来源，自移动时保留当前内容。
              * @return 当前对象。
-             * @code
-             * target = std::move(source);
-             * @endcode
+             * @pre 释放目标旧存储前，其外部异步访问已结束。
              */
             MemoryStorage& operator=(MemoryStorage&& other) noexcept;
             /*!
-             * @brief 释放资源，无参数。
-             * @pre 外部异步操作已结束。
-             * @note 无返回值。
-             * @code
-             * { emberfield::detail::MemoryStorage storage; }
-             * @endcode
+             * @brief 按记录的策略释放分配并清理存储状态。
+             * @pre 外部对当前存储的异步访问已结束。
              */
             ~MemoryStorage() noexcept;
             /*!
-             * @brief 交换存储元数据与所有权。
-             * @param[in] other 交换对象。
-             * @pre 无额外约束。
-             * @note 无返回值。
-             * @code
-             * target.swap(source);
-             * @endcode
+             * @brief 交换完整存储状态和所有权。
+             * @param[in,out] other 参与交换的对象。
+             * @note 已借出的地址随原分配转移到另一个所有者。
              */
             void swap(MemoryStorage& other) noexcept;
             /*!
-             * @brief 同步复制数据，保留目标策略和地址。
+             * @brief 复制等长存储的全部字节并复用目标地址。
              *
-             * @details
-             * 检查两个缓冲区的字节容量，空对象或自复制直接返回。非空复制在源与目标共用的设备上下文中进行。两侧都可从主机访问时用内存移动，涉及设备全局存储时通过
-             * CUDA 复制。
+             * @details 自复制或零字节复制直接返回。对两个非空对象，检查设备归属相等并激活该设备。
+             * 双方均可从主机访问时使用 memmove，任一方为 Global 时使用 cudaMemcpyDefault。
+             * 已有地址及内存策略保留。
              *
-             * 该接口复用已分配地址和策略。若需要按源对象的策略和设备重新分配，应调用复制构造或复制赋值。调用方先完成外部流对两个缓冲区的访问。
-             *
-             * @throws std::invalid_argument 容量不同，或两个非空缓冲区属于不同设备。
-             * @throws CudaError 设备切换或 CUDA 复制失败。
-             *
-             * @param[in] other 来源。
-             * @pre 字节数相同，非空存储属于同一设备，外部异步操作已结束。
-             * @note 无返回值。
-             * @code
-             * target.copyDataFrom(source);
-             * @endcode
+             * @param[in] other 来源字节存储。
+             * @pre 调用方已完成可能与本操作冲突的外部异步访问。
+             * @throws std::invalid_argument 字节数不等，或非空分配分属不同设备。
+             * @throws CudaError 设备切换或传输失败。
              */
             void copyDataFrom(const MemoryStorage& other);
             /*!
-             * @brief 保留数据并切换策略，失败时保持原对象。
+             * @brief 迁移字节存储至指定内存策略。
              *
-             * @details
-             * 在当前策略类别与请求相同时直接返回。空缓冲区只调整策略。其他情况在原设备上采用新策略分配临时存储，完成同步复制后交换对象内容。
+             * @details 同类别请求直接返回。非空时在原设备创建新存储并复制，完成后提交。
+             * 出现分配或复制错误时原存储仍可用。成功迁移后应重新获取借用地址。
+             * 空存储切换后仍为空。
              *
-             * 分配或复制失败时，临时所有者回收新存储，原指针和数据保持有效。转换成功后先前借出的主机、设备地址及视图失效。
-             *
-             * @throws CudaError 查询或切换设备、分配或复制失败。
-             *
-             * @param[in] strategy 新策略。
-             * @pre 外部异步操作已结束。
-             * @note 无返回值。
-             * @code
-             * storage.changeMemoryType(emberfield::PinnedMemory{});
-             * @endcode
+             * @param[in] strategy 目标内存策略。
+             * @pre 调用方已完成可能与本操作冲突的外部异步访问。
+             * @throws CudaError 设备切换或 CUDA 复制失败。
+             * @throws std::runtime_error 需要建立 Mapped 分配且目标设备不支持映射。
              */
             void changeMemoryType(MemoryStrategy strategy);
             /*!
-             * @brief 从主机同步导入全部字节。
+             * @brief 导入字节存储的全部字节。
              *
-             * @details
-             * 检查主机源地址及完整字节数，零字节无需复制。对设备全局存储执行主机到设备的同步复制，其余策略通过主机访问地址写入。
+             * @details 全局内存使用主机到设备的 CUDA 复制。
+             * 其余策略通过主机地址复制。传输要求输入长度与当前存储相等，零长度直接返回。
              *
-             * 保留本对象的分配地址、设备和策略。调用者应使主机源在调用期间可读，且与任何未结束的外部操作同步。
-             *
-             * @throws std::invalid_argument 字节数不等于当前容量，或非空传输的源地址为空。
+             * @param[in] source 包含全部输入的主机地址。
+             * @param[in] bytes 主机范围的字节数，须与当前存储相等。
+             * @pre 调用方已完成可能与本操作冲突的外部异步访问。
+             * @throws std::invalid_argument 主机范围长度不匹配，或非空范围的地址为空。
              * @throws CudaError 设备切换或 CUDA 复制失败。
-             *
-             * @param[in] source 主机地址。
-             * @param[in] bytes 字节数。
-             * @pre 尺寸匹配，非空源有效且与目标不重叠，异步访问已结束。
-             * @note 无返回值。
-             * @code
-             * storage.copyFromHost(values, sizeof(values));
-             * @endcode
              */
             void copyFromHost(const void* source, std::size_t bytes);
             /*!
-             * @brief 同步导出全部字节至主机。
+             * @brief 导出字节存储的全部字节。
              *
-             * @details
-             * 检查目标主机地址及容量，零字节时直接返回。设备全局存储通过设备到主机复制读取，其余策略直接在主机端移动字节。
+             * @details 全局内存使用设备到主机的 CUDA 复制。
+             * 其余策略通过主机地址复制。传输要求输出长度与当前存储相等，零长度直接返回。
              *
-             * 成功返回时，调用者可立即读取目标内容。复制要求源资源的异步生产者已完成。
-             *
-             * @param[out] target 容纳完整缓冲区数据的主机地址。
-             * @throws std::invalid_argument 容量不匹配，或非空传输的目标地址为空。
+             * @param[out] target 用于接收全部输出的主机地址。
+             * @param[in] bytes 主机范围的字节数，须与当前存储相等。
+             * @pre 调用方已完成可能与本操作冲突的外部异步访问。
+             * @throws std::invalid_argument 主机范围长度不匹配，或非空范围的地址为空。
              * @throws CudaError 设备切换或 CUDA 复制失败。
-             *
-             * @param[in] bytes 字节数。
-             * @pre 尺寸匹配，非空目标有效且与源不重叠，异步访问已结束。
-             * @note 无返回值。
-             * @code
-             * storage.copyToHost(values, sizeof(values));
-             * @endcode
              */
             void copyToHost(void* target, std::size_t bytes) const;
             /*!
-             * @brief 获取分配地址，无参数、无额外约束。
-             * @return 原始地址，空存储返回空指针。
-             * @code
-             * auto* pointer = storage.data();
-             * @endcode
+             * @brief 借用分配返回的地址。
+             * @return 原始可写地址，空存储返回 nullptr。按当前策略解释地址。
              */
             [[nodiscard]] void* data() noexcept;
             /*!
-             * @brief 获取只读分配地址，无参数、无额外约束。
-             * @return 只读原始地址。
-             * @code
-             * const auto* pointer = std::as_const(storage).data();
-             * @endcode
+             * @brief 借用分配返回的只读地址。
+             * @return 原始只读地址，空存储返回 nullptr。按当前策略解释地址。
              */
             [[nodiscard]] const void* data() const noexcept;
             /*!
-             * @brief 获取设备可访问地址，无参数。
-             * @pre 非空 pinned 存储不可调用。
-             * @return 设备地址，mapped 存储返回设备别名，空存储返回空指针。
-             * @code
-             * auto* pointer = storage.deviceData();
-             * @endcode
+             * @brief 获取可交给分配所属设备的地址。
+             *
+             * @details Global 与 Managed 返回分配地址。Mapped 在所属设备上查询主机分配的设备映射。
+             * 返回值借用当前分配，调用方在提交内核时应选择相应设备。
+             *
+             * @return 当前分配的设备地址，空存储返回 nullptr。
+             * @throws std::logic_error 非空 Pinned 存储。
+             * @throws CudaError Mapped 地址查询或设备切换失败。
              */
             [[nodiscard]] void* deviceData() const;
             /*!
-             * @brief 获取主机可访问地址，无参数。
-             * @pre 非空 global 存储不可调用。
-             * @return 主机地址，空存储返回空指针。
-             * @code
-             * auto* pointer = storage.hostData();
-             * @endcode
+             * @brief 获取可从主机解引用的地址。
+             * @return 主机地址，空存储返回 nullptr。
+             * @pre 读写地址前须完成冲突的外部异步操作。
+             * @throws std::logic_error 非空 Global 存储。
              */
             [[nodiscard]] void* hostData() const;
             /*!
-             * @brief 查询字节数，无参数、无额外约束。
-             * @return 字节数。
-             * @code
-             * const auto bytes = storage.sizeBytes();
-             * @endcode
+             * @brief 查询元素存储的字节数。
+             * @return 当前载荷大小，单位为字节。
              */
             [[nodiscard]] std::size_t sizeBytes() const noexcept;
             /*!
-             * @brief 查询所属设备，无参数、无额外约束。
-             * @return 设备编号，空存储为 -1。
-             * @code
-             * const int device = storage.deviceId();
-             * @endcode
+             * @brief 查询分配所属的 CUDA 设备。
+             * @return CUDA 设备编号，空存储为 -1。
              */
             [[nodiscard]] int deviceId() const noexcept;
             /*!
-             * @brief 查询内存类型，无参数、无额外约束。
-             * @return 内存类别。
-             * @code
-             * const auto type = storage.memoryType();
-             * @endcode
+             * @brief 查询分配策略的类别。
+             * @return 当前 MemoryType，空存储也保留类别。
              */
             [[nodiscard]] MemoryType memoryType() const noexcept;
             /*!
-             * @brief 查询策略，无参数、无额外约束。
-             * @return 策略对象的常量引用。
-             * @code
-             * const auto& strategy = storage.memoryStrategy();
-             * @endcode
+             * @brief 借用当前内存策略。
+             * @return 对象内部的策略常量引用。
              */
             [[nodiscard]] const MemoryStrategy& memoryStrategy() const noexcept;
 

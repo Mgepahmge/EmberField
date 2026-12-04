@@ -11,70 +11,75 @@
 namespace emberfield::fem {
     class QuadratureRule;
     /*!
-     * @brief 查询完整规则。
-     * @param[in] family 参考拓扑族。
-     * @param[in] degree 请求精确的总次数0..2。
-     * @pre 无。
-     * @return 进程生命周期内的只读规则；未知族或degree>2抛invalid_argument。
-     * @code
-     * auto& r=quadratureRule(mesh::CellFamily::Triangle,2);
-     * @endcode
+     * @brief 从目录取得指定单纯形族和精度要求的参考求积规则。
+     *
+     * @details 支持线段、三角形和四面体。请求总次数 0 或 1 时选择一次规则，
+     * 三个族均只使用一个点。请求总次数 2 时分别使用 2、3、4 个点。
+     * 调用者可按返回对象的 exactDegree() 读取目录保存的精度等级。
+     *
+     * @param[in] family 请求的参考拓扑族。
+     * @param[in] degree 请求的多项式总次数，范围为 0 到 2。
+     * @return 目录中进程生命周期内有效的只读规则引用。
+     * @throws std::invalid_argument 拓扑族或请求精度不受支持。
+     * @throws std::bad_alloc 初始化规则目录时分配失败。
      */
     [[nodiscard]] const QuadratureRule& quadratureRule(mesh::CellFamily family, unsigned degree);
     /**
      * @class emberfield::fem::QuadratureRule
-     * @brief 不可变参考点权目录，权重已经包含参考长度、面积或体积。
-     * @code
-     * auto& rule=quadratureRule(mesh::CellFamily::Tetrahedron,2);
+     * @brief 保存参考单纯形上同序的求积点与正权重。
+     *
+     * @details 目录项由 quadratureRule 创建并复用。参考点按三个坐标分量保存，
+     * 未使用分量为零。权重和分别等于参考线段长度 1、参考三角形面积 1/2、
+     * 参考四面体体积 1/6，已计入参考域测度。
+     *
+     * @par 与物理积分的配合
+     * 对点序 q，points()[q] 和 weights()[q] 构成一对。调用方按单元族或侧族及所需多项式精度选取规则，
+     * 将点映射到物理域，在物理权重中乘入相应 Jacobian 尺度。
+     * exactDegree() 返回目录登记的精度等级。借用目录项的数组可跨多次积分使用。
+     *
+     * @par 使用示例
+     * @code{.cpp}
+     * const auto& rule = quadratureRule(mesh::CellFamily::Triangle, 2);
+     * const auto& points = rule.points();
+     * const auto& weights = rule.weights();
+     * double referenceArea = 0.0;
+     * for (std::size_t q = 0; q < points.size(); ++q) {
+     *     referenceArea += weights[q];
+     * }
+     * // 常数 1 在参考三角形上的积分为 0.5。
      * @endcode
      */
     class QuadratureRule {
     public:
         /*!
-         * @brief 查询族；无参数无前提。
-         * @return 参考族。
-         * @code
-         * auto f=r.family();
-         * @endcode
+         * @brief 读取规则适用的参考拓扑族。
+         * @return 目录记录的拓扑族。
          */
         [[nodiscard]] mesh::CellFamily family() const noexcept { return family_; }
         /*!
-         * @brief 查询真实精度；无参数无前提。
-         * @return 总次数。
-         * @code
-         * auto d=r.exactDegree();
-         * @endcode
+         * @brief 读取目录标记的多项式精度等级。
+         * @return 规则的总次数精度等级，取 1 或 2。
          */
         [[nodiscard]] unsigned exactDegree() const noexcept { return exactDegree_; }
         /*!
-         * @brief 查询点；无参数无前提。
-         * @return 只读数组。
-         * @code
-         * auto& p=r.points();
-         * @endcode
+         * @brief 借用有序参考求积点。
+         * @return 与权重同序的只读点数组。
          */
         [[nodiscard]] const auto& points() const noexcept { return points_; }
         /*!
-         * @brief 查询正权重；无参数无前提。
-         * @return 只读数组。
-         * @code
-         * auto& w=r.weights();
-         * @endcode
+         * @brief 借用含参考域测度的正权重。
+         * @return 与求积点同序的只读权重数组。
          */
         [[nodiscard]] const auto& weights() const noexcept { return weights_; }
 
     private:
         /*!
-         * @brief 接管目录数据。
-         * @param[in] family 族。
-         * @param[in] degree 精度。
-         * @param[in] points 点。
-         * @param[in] weights 权重。
-         * @pre 仅目录函数提供已验证常量。
-         * @note 无返回值。
-         * @code
-         * QuadratureRule r(family,2,points,weights);
-         * @endcode
+         * @brief 接管目录提供的参考点和权重数组。
+         * @param[in] family 规则适用的参考拓扑族。
+         * @param[in] degree 目录登记的多项式精度等级。
+         * @param[in] points 有序参考点。
+         * @param[in] weights 与参考点一一对应的正权重。
+         * @pre 点和权重满足该参考族的布局，两个数组等长。
          */
         QuadratureRule(mesh::CellFamily family, unsigned degree, std::vector<std::array<double, 3>> points,
                        std::vector<double> weights) :

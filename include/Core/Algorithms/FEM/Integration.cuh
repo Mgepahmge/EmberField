@@ -14,10 +14,12 @@
 namespace emberfield::algorithms::fem {
     /**
      * @struct emberfield::algorithms::fem::AffineMapView
-     * @brief 仿射映射的借用视图。
-     * @code
-     * AffineMapView view{cell,vertices,jacobian,inverse,det};
-     * @endcode
+     * @brief 借用同一单元的仿射映射数据。
+     *
+     * @details dimension 为 d 时，Jacobian 与逆矩阵按行主序各读取 d² 项。
+     * vertices_[0] 提供仿射原点，determinant_ 保存 Jacobian 行列式绝对值，供正权缩放。
+     * 各数组须来自同一次几何计算，并在借用期间保持有效。
+     * @see emberfield::algorithms::fem::mapCellIntegration
      */
     struct AffineMapView {
         mesh::CellRef cell_; //!< 母单元身份。
@@ -28,38 +30,74 @@ namespace emberfield::algorithms::fem {
     };
     /**
      * @struct emberfield::algorithms::fem::PhysicalIntegrationOutput
-     * @brief 可写物理积分表。
-     * @code
-     * PhysicalIntegrationOutput output{points,weights,values};
+     * @brief 借用物理积分结果的三个可写宿主数组。
+     *
+     * @details 对 Q 个积分点，坐标与权重数组各有 Q 项。第三个数组在体积分中按
+     * 积分点、局部基函数和物理方向存储梯度，在侧积分中按积分点和侧顶点存储迹值。
+     * 二维只写坐标的前两个分量，若需要完整的三维坐标表示，调用方应先把第三分量置零。
+     * 异常退出时各数组可能只填充了一部分。
+     *
+     * @see emberfield::algorithms::fem::mapCellIntegration
+     * @see emberfield::algorithms::fem::mapFacetIntegration
+     *
+     * @par 使用示例
+     * 下例对米制三角形 (0,0)、(2,0)、(0,1) 使用单点参考求积。基函数梯度先在参考域求值，
+     * 然后与同一规则的点和权重一起映射到物理单元。
+     * @code{.cpp}
+     * const emberfield::fem::ElementKey key{emberfield::mesh::CellFamily::Triangle};
+     * const std::array<std::array<double, 3>, 3> vertices{{{0, 0, 0}, {2, 0, 0}, {0, 1, 0}}};
+     * const std::array<double, 4> jacobian{2, 0, 0, 1};
+     * const std::array<double, 4> inverse{0.5, 0, 0, 1};
+     * const AffineMapView geometry{{0, 0}, vertices, jacobian, inverse, 2};
+     * const std::array<std::array<double, 3>, 1> referencePoints{{{1.0 / 3, 1.0 / 3, 0}}};
+     * const std::array<double, 1> referenceWeights{0.5};
+     * std::array<double, 3> basis{};
+     * std::array<double, 6> referenceGradients{};
+     * evaluateBasis(key, referencePoints, basis, referenceGradients);
+     *
+     * std::array<std::array<double, 3>, 1> points{};
+     * std::array<double, 1> weights{};
+     * std::array<double, 6> gradients{};
+     * PhysicalIntegrationOutput output{points, weights, gradients};
+     * mapCellIntegration(2, 3, geometry, referencePoints, referenceWeights, referenceGradients, output);
+     * // 物理点为 (2/3,1/3,0)，物理权重为 1，第二个基函数的梯度为 (0.5,0)。
      * @endcode
      */
     struct PhysicalIntegrationOutput {
         std::span<std::array<double, 3>> points_; //!< 输出物理坐标。
-        std::span<double> physicalWeights_; //!< 输出正权。
-        std::span<double> gradients_; //!< 体梯度或侧迹基。
+        std::span<double> physicalWeights_; //!< 各积分点的正物理权重。
+        std::span<double> gradients_; //!< 展平的体梯度分量或侧迹值。
     };
     /*!
-     * @brief 原位变换单元点、权及梯度。
+     * @brief 将参考体积分点、权重和基函数梯度映射到物理单元。
      *
-     * @details 对每个参考点计算仿射坐标 x = x0 + Jξ。以 Jacobian 行列式绝对值缩放参考权，并以逆 Jacobian
-     * 的转置将各参考梯度变换为物理梯度。
+     * @details 对每个参考点，使用 x = x0 + Jξ 计算米制坐标，并以 |det J| 乘参考权重。
+     * 设参考梯度为列向量，物理梯度为其左乘 J 的逆转置。计算按点写入坐标和权重，
+     * 随后按局部基编号填充梯度。梯度下标为 (q*dofs+a)*dimension+i。
      *
-     * 点坐标只写入 dimension
-     * 个活动分量。体梯度输出按点、局部基函数和物理分量展平，便于下游逐点热积分。数值转换失败会携带母元和积分点，已写部分由调用者丢弃。
+     * @par 数值与数组边界
+     * 坐标、权重和梯度用 long double 中间量累加或相乘，再转换为 double 并检查。
+     * 参考权重已包含参考单纯形的测度，所以此处乘行列式绝对值。梯度以 m⁻¹ 表示，
+     * 权重单位按空间维数为 m² 或 m³。在固定 d 下，每点的主要计算量随 dofs 线性增长。
+     * 调用方持有输出，二维坐标的第三分量保留原值。
      *
-     * @throws EvaluationError 变换结果非有限，或正物理权重在转换后成为零。
+     * @param[in] dimension 空间维数，取 2 或 3。
+     * @param[in] dofs 每个积分点的局部基函数数。
+     * @param[in] geometry 本单元的原点、Jacobian、逆矩阵和行列式绝对值。
+     * @param[in] referencePoints Q 个参考坐标。
+     * @param[in] referenceWeights 与参考点同序的 Q 个正权。
+     * @param[in] referenceGradients Q*dofs*dimension 个参考梯度分量。
+     * @param[out] output 长度依次为 Q、Q、Q*dofs*dimension 的可写数组。
+     * @pre 几何和求积数据已验证，输入、输出的顺序及形状相符，输出数组不相互交叠或覆盖输入。
+     * @throws emberfield::fem::EvaluationError 坐标或梯度转换为非有限值，或物理权重转换后非有限或非正。
+     * @note 异常携带单元及积分点位置，已写入的结果可能不完整。
+     * @see emberfield::algorithms::fem::evaluateBasis
      *
-     * @param[in] dimension 2或3。
-     * @param[in] dofs 局部基数。
-     * @param[in] geometry 借用几何。
-     * @param[in] referencePoints 参考点。
-     * @param[in] referenceWeights 参考正权。
-     * @param[in] referenceGradients 参考梯度。
-     * @param[out] output 输出，各长度分别Q、Q、Q*dofs*dimension。
-     * @pre 几何及参考基已验证，所有数组形状相符且输出不与输入交叠。
-     * @note 无；非有限或正权下溢抛EvaluationError。
-     * @code
-     * mapCellIntegration(d,n,g,p,w,grad,out);
+     * @code{.cpp}
+     * // geometry 来自同一单元。参考点、权重及梯度已按同一规则准备。
+     * PhysicalIntegrationOutput output{points, weights, gradients};
+     * mapCellIntegration(2, 3, geometry, referencePoints, referenceWeights, referenceGradients, output);
+     * const auto firstWeightM2 = weights.front();
      * @endcode
      */
     void mapCellIntegration(unsigned dimension, std::size_t dofs, AffineMapView geometry,
@@ -67,27 +105,32 @@ namespace emberfield::algorithms::fem {
                             std::span<const double> referenceWeights, std::span<const double> referenceGradients,
                             PhysicalIntegrationOutput output);
     /*!
-     * @brief 原位变换侧点、权及线性迹基。
+     * @brief 将参考侧求积映射为物理点、侧权重和一阶迹基值。
      *
-     * @details 使用参考点计算线段或三角形的重心权重，以有序侧顶点的加权组合得到物理积分坐标。物理权重由参考权乘侧
-     * Jacobian，迹值按同一顶点顺序保存。
+     * @details 在线段上用 (1-u,u)，在三角形侧上用 (1-u-v,u,v) 作为侧顶点的权重。
+     * 按相同顺序组合米制顶点生成物理坐标，并把这些权重写入 gradients_ 槽作为迹值。
+     * 侧积分权重等于参考权重乘侧 Jacobian。在线段上 Jacobian 等于长度，在三角形侧上等于两倍面积。
      *
-     * 输出的 gradients_
-     * 槽在此入口承载迹基函数值，长度等于积分点数乘侧顶点数。母元维度决定每个点写入的坐标分量，单元和侧号用于定位异常。
+     * @par 写入顺序
+     * 每点先写迹值，再写有效维度的坐标，最后写入正的物理权重。
+     * 因此坐标或权重检查失败时，该点的迹值可能已写入。二维自然边界积分需要的截面厚度
+     * 由后续热积分使用。调用方可以用同一迹顺序将局部值对应回母单元自由度。
      *
-     * @throws EvaluationError 侧坐标或物理权重不可表示。
+     * @param[in] dimension 母单元空间维数，取 2 或 3。
+     * @param[in] use 用于报告错误的母元与局部侧身份。
+     * @param[in] vertices 有序侧顶点，二维为两项，三维为三项。
+     * @param[in] surfaceJacobian 已验证的有限正侧 Jacobian。
+     * @param[in] referencePoints Q 个有效参考侧坐标，线段使用首分量，三角形使用前两分量。
+     * @param[in] referenceWeights 与参考点同序的 Q 个正权。
+     * @param[out] output 依次为 Q 个物理点、Q 个权重和 Q*vertices.size() 个迹值。
+     * @pre 侧几何和求积数据已验证，输出与输入及其他输出区域独立。
+     * @throws emberfield::fem::EvaluationError 物理点或权重不可表示，错误带有母元、侧号和积分点号。
+     * @see emberfield::algorithms::fem::facetGeometry
      *
-     * @param[in] dimension 母元维度。
-     * @param[in] use 母侧身份。
-     * @param[in] vertices 有序侧顶点。
-     * @param[in] surfaceJacobian 正侧映射测度。
-     * @param[in] referencePoints 参考点。
-     * @param[in] referenceWeights 参考正权。
-     * @param[out] output 输出，各长度Q、Q、Q*顶点数。
-     * @pre 已验证线段或三角形侧，形状相符且无读写别名。
-     * @note 无；不可表示的积分量抛EvaluationError。
-     * @code
-     * mapFacetIntegration(d,use,v,j,p,w,out);
+     * @code{.cpp}
+     * const auto vertices = std::span(facet.vertices_).first(2);
+     * PhysicalIntegrationOutput output{points, weights, traceValues};
+     * mapFacetIntegration(2, use, vertices, facet.surfaceJacobian_, referencePoints, referenceWeights, output);
      * @endcode
      */
     void mapFacetIntegration(unsigned dimension, mesh::FacetUse use, std::span<const std::array<double, 3>> vertices,

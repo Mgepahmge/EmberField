@@ -3,8 +3,11 @@
  * @author Mgepahmge (https://github.com/Mgepahmge)
  * @brief 启动热系统组合、温度映射和消元原语。
  *
- * @details
- * 入口组织系统检查、容量缩放、载荷相加及规定温度写入，所有参数借用设备存储。算法层负责操作间依赖、错误检查和输出提交。
+ * @details 热系统各操作借用既有设备数组，以 128 线程的块提交到默认流，
+ * 并由设备核按网格步长遍历。工作量为零时保留原输出和状态。
+ * 调用方安排生产与消费的先后顺序，检查启动状态并在回读前等待完成。
+ * 使用状态字的入口允许同一流程在多次提交间累计失败标记。
+ * 各入口借用的缓冲区须能由当前设备访问，容量满足参数布局，写入区与只读输入独立。
  */
 #pragma once
 #include <Core/DataStructure/Scalar.cuh>
@@ -16,212 +19,150 @@
 namespace emberfield::operators::system {
 
     /*!
-     * @brief 写入互不重复的规定温度。
+     * @brief 在设备温度向量上原位施加离散规定温度。
      *
-     * @details 由每个约束槽读取全局自由度并写入规定温度，未出现在索引中的温度位置保持原值。
+     * @details 稀疏约束列表直接覆盖列出的全局温度分量，要求索引互异，避免并行写冲突。
      *
-     * 索引由上层验证，多个约束槽须对应不同自由度。 调用方负责在消费设备结果之前完成同步。
-     *
-     * @param[in] count 数量。
-     *
-     * @param[in] ids 编号。
-     *
-     * @param[in] g 值。
-     * @param[in,out] x 目标。
-     *
-     * @pre 数组合法且无重复。
-     *
-     * @note 写副本，无返回。
-     * @code
-     * project(count, ids, g, x);
-     * @endcode
+     * @param[in] count 约束条目数。
+     * @param[in] ids 互异且有效的全局温度自由度。
+     * @param[in] g 与 ids 同序的规定值，单位 K。
+     * @param[in,out] x 被投影的设备温度向量。
+     * @pre 约束编号互异并落在 x 的有效范围内。
      */
     void project(std::size_t count, const std::uint64_t* ids, const double* g, double* x);
 
     /*!
-     * @brief 检查温度场物理范围与规定值。
+     * @brief 并行检查全场绝对温度及稀疏规定值的一致性。
      *
-     * @details 遍历设备温度分量检查有限性与非负性，同时按索引检查规定值是否实际满足。
+     * @details 本次提交同时检查全场有限非负及规定位置精确相等。count 为零时只检查全场。失败用调用方的共享状态字返回。
      *
-     * 状态由调用方清零，非零结果表明温度或约束检查失败。 调用方负责在消费设备结果之前完成同步。
-     *
-     * @param[in] n 维度。
-     *
-     * @param[in] x 场。
-     *
-     * @param[in] count 约束数。
-     * @param[in] dofs 约束。
-     *
-     * @param[in] values 规定值。
-     *
-     * @param[in,out] flag 状态。
-     *
-     * @pre 数组有效。
-     * @note 写状态，无返回。
-     *
-     * @code
-     * temperature(n, x, count, dofs, values, flag);
-     * @endcode
+     * @param[in] n 温度向量长度。
+     * @param[in] x 设备绝对温度，单位 K。
+     * @param[in] count 稀疏约束数，范围 0 到 n。
+     * @param[in] dofs 长度为 count 的有效温度索引。
+     * @param[in] values 同序的有限非负规定温度。
+     * @param[in,out] flag 已清零的设备状态字。
+     * @pre count 不大于 n，全部约束编号落在 x 的有效范围内。
      */
     void temperature(std::size_t n, const double* x, std::size_t count, const std::uint64_t* dofs, const double* values,
                      int* flag);
 
     /*!
-     * @brief 检查行内严格列序、对角与有限数值。
+     * @brief 检查热系统 CSR 的列顺序、显式对角及系数有限性。
      *
-     * @details 按行检查列索引严格递增，存在本行对角项，且矩阵系数有限。
+     * @details 要求已经通过存储结构检查。此处验证列严格递增、全对角槽及界内数值有限，供热系统组合与消元借用。
      *
-     * 调用方提供可安全遍历的 CSR 偏移及足够的列索引和系数容量。状态由调用方清零。
-     * 调用方负责在消费设备结果之前完成同步。
-     *
-     * @param[in] n 行数。
-     *
-     * @param[in] rp 偏移。
-     * @param[in] ci 列。
-     *
-     * @param[in] v 值。
-     *
-     * @param[in,out] flag 错误状态。
-     *
-     * @pre CSR基础结构有效。
-     * @note 写状态，无返回。
-     *
-     * @code
-     * canonical(n, rp, ci, v, flag);
-     * @endcode
+     * @param[in] n 矩阵阶数。
+     * @param[in] rp 已验证的 n+1 项 CSR 行偏移。
+     * @param[in] ci 已验证范围的原 CSR 列号。
+     * @param[in] v 原 CSR 系数。
+     * @param[in,out] flag 检查前清零，任一行失败时置 1。
+     * @pre CSR 的偏移及列范围已经通过存储检查。
      */
     void canonical(std::size_t n, const std::int64_t* rp, const std::int64_t* ci, const double* v, int* flag);
 
     /*!
-     * @brief 校验向量数值。
+     * @brief 检查设备热系统向量的每个分量是否有限。
      *
-     * @details 每个线程检查若干向量分量的有限性，任一失败使用原子标志通知调用方。
+     * @details 使用设备状态汇总非有限分量。调用方可在同一流程中保留既有失败位。
      *
-     * 有效并且已清零的状态字由调用方提供。 调用方负责在消费设备结果之前完成同步。
-     *
-     * @param[in] n 数量。
-     *
-     * @param[in] x 向量。
-     *
-     * @param[in,out] flag 状态。
-     * @pre 数组有效。
-     *
-     * @note 写状态，无返回。
-     *
-     * @code
-     * finiteVector(n, x, flag);
-     * @endcode
+     * @param[in] n 分量数。
+     * @param[in] x 设备向量。
+     * @param[in,out] flag 检查前清零，失败时置 1。
      */
     void finiteVector(std::size_t n, const double* x, int* flag);
 
     /*!
-     * @brief 比较同长结构数组。
+     * @brief 逐项比较同长度的 64 位 CSR 结构数组。
      *
-     * @details 逐项比较两个等长索引数组，常用于检查空间矩阵与热容量矩阵的行偏移和列索引是否一致。
+     * @details 比较两个等长索引数组中相同位置上的整数。
      *
-     * 在比较之前清零状态；可以连续比较两对缓冲区，并在最后统一读取错误标志。 调用方负责在消费设备结果之前完成同步。
+     * @par 检查整组 CSR 模式
+     * 对两份同阶且条目数一致的 CSR，先比较 n+1 项行偏移，再比较全部列号。
+     * 两次提交共用同一个初始为零的 flag，中间保留已记录的失败。
+     * 这保证通过检查的同一数值槽有相同的行列坐标，可用于组合空间和容量数值。
+     * 数值数组由后续运算消费，模式检查只读取索引。
      *
-     * @param[in] n 长度。
-     *
-     * @param[in] a 左数组。
-     *
-     * @param[in] b 右数组。
-     * @param[in,out] flag 状态。
-     *
-     * @pre 同设备。
-     *
-     * @note 写状态，无返回。
-     *
-     * @code
-     * equalPattern(n, a, b, flag);
-     * @endcode
+     * @param[in] n 待比较条目数。
+     * @param[in] a 第一份设备结构数组。
+     * @param[in] b 第二份设备结构数组。
+     * @param[in,out] flag 比较前由调用方初始化，可跨同一次检查的两次启动累计。
      */
     void equalPattern(std::size_t n, const std::int64_t* a, const std::int64_t* b, int* flag);
 
     /*!
-     * @brief 逐项组合空间与质量系数。
+     * @brief 逐槽构造后向 Euler 左端与供历史项乘法使用的缩放容量。
      *
-     * @details 遍历共享 CSR 模式的数值槽位，将容量原位除以步长，并将缩放后的容量与空间系数相加写入系统矩阵。
+     * @details 对相同 CSR 模式的空间矩阵和容量矩阵执行逐槽组合。
      *
-     * 输入和输出须提供完整槽位，调用方清零状态并在读取数值前确认未发生下溢或非有限结果。
-     * 调用方负责在消费设备结果之前完成同步。
+     * @par 写入及复用
+     * mass 接收 M/dt，用于后续历史项乘法。out 接收 K+M/dt，用于准备左端及约束消元。
+     * 调用方提前核对模式和设备，并在改变时间步时从原容量重新准备 mass。
+     * 非有限缩放、加和结果或非零缩放为零均设置 flag。异常标志出现时目标可能已写入。
      *
-     * @param[in] n 非零数。
+     * @par 时间步与矩阵使用顺序
+     * 在每个存储槽中保留 K 的原值，先以当前实际步长计算 M/dt，
+     * 再写出待约束消元的 A=K+M/dt。缩放容量和系统矩阵需要两份独立数值存储。
+     * 例如较短的末步改变 dt 时，调用方从原始 M 重新生成缩放容量，
+     * 以同一份 M/dt 参与历史项乘法，并使用同一次组合生成的左端。
+     * 整个操作为逐槽线性遍历，不改变行偏移或列号。
      *
-     * @param[in] spatial S。
-     * @param[in,out] mass 输入输出M/dt。
-     *
-     * @param[in] dt 步长。
-     *
-     * @param[out] out A。
-     *
-     * @param[in,out] flag 状态。
-     * @pre 输入有限。
-     *
-     * @note 写候选，无返回。
-     *
-     * @code
-     * combine(n, spatial, mass, dt, out, flag);
-     * @endcode
+     * @param[in] n CSR 数值槽数。
+     * @param[in] spatial 已准备的未消元空间系数。
+     * @param[in,out] mass 进入时保存原始容量，退出时保存容量除以步长。
+     * @param[in] dt 有限严格为正的实际时间步长。
+     * @param[out] out 接收同结构的空间和缩放容量系数之和。
+     * @param[in,out] flag 清零的设备状态字。
+     * @pre dt 有限且为正，三个数值数组分别对应同一 CSR 模式的同一槽位。
      */
     void combine(std::size_t n, const double* spatial, double* mass, double dt, double* out, int* flag);
 
     /*!
-     * @brief 相加历史项和外载荷。
+     * @brief 把当前外载原位叠加到后向 Euler 历史右端。
      *
-     * @details 将外载荷逐项加到已含历史项的右端，检查结果有限性。
+     * @details 原位叠加当前外载，完成后可直接在同一流提交消元。调用方验证更新值对应的状态。
      *
-     * 调用方清零状态字并保留两个向量的设备存储，直到写入完成。 调用方负责在消费设备结果之前完成同步。
-     *
-     * @param[in] n 维度。
-     *
-     * @param[in] load 外载荷。
-     *
-     * @param[in,out] rhs 输入历史项及输出。
-     * @param[in,out] flag 状态。
-     *
-     * @pre 同形。
-     *
-     * @note 写候选，无返回。
-     *
-     * @code
-     * addLoad(n, load, rhs, flag);
-     * @endcode
+     * @param[in] n 自由度数。
+     * @param[in] load 当前时间步的全局外载。
+     * @param[in,out] rhs 输入为历史项，输出为未消元完整右端。
+     * @param[in,out] flag 预先清零的设备状态，非有限时置 1。
      */
     void addLoad(std::size_t n, const double* load, double* rhs, int* flag);
 
     /*!
-     * @brief 用原矩阵同时执行规定值消元。
+     * @brief 按原 CSR 槽逐行执行规定温度消元，并写出右端。
      *
-     * @details 规定温度行替换为单位行，自由行的约束列贡献从右端扣除。输出矩阵指针为空时仅计算右端。
+     * @details 用完整原系统计算施加约束后的右端。
      *
-     * 矩阵模式由调用者预先验证。约束掩码和温度按全局自由度排列；错误标志在调用前清零。
-     * 调用方负责在消费设备结果之前完成同步。
+     * @par 写入范围
+     * 自由行的右端减去原系数与规定温度的乘积，约束行直接写规定温度。
+     * 提供 out 时同时写同模式左端，清零约束耦合并写入单位约束行。
+     * 固定左端及掩码的后续时间步可传空 out，仅更新右端。
      *
-     * @param[in] n 维度。
+     * @par 依赖与状态
+     * 调用者保留未消元的矩阵和载荷，并在任务前清零状态字。
+     * 校正、累加及输出遇到非有限值会设置 flag。该标志确认成功后才能发布结果。
      *
-     * @param[in] rp 偏移。
+     * @par 自由行与约束行
+     * 对自由行 r，按原 CSR 槽遍历，遇到受约束列 c 就从原右端扣除 A_rc*g[c]。
+     * 例如原右端为 10、该列系数为 −2、规定值为 3，修正后为 16。
+     * 同时输出左端时，自由行保留自由列，约束列清零。约束行的对角槽取 1，
+     * 其余槽清零，右端直接取 g[r]。原 CSR 必须存在全部对角槽。
+     * 仅更新右端时输入仍使用未消元的原始数值，以保留 A_rc。
+     * 采用相同步长、未消元左端及约束掩码的后续时间步可复用已消元左端，
+     * 用新的未消元右端和规定值再次计算右端校正。
      *
-     * @param[in] ci 列。
-     * @param[in] old 原矩阵。
-     *
-     * @param[in] oldRhs 原右端。
-     *
-     * @param[in] mask 已知掩码。
-     *
-     * @param[in] g 已知值。
-     * @param[out] out 新矩阵。
-     *
-     * @param[out] rhs 新右端。
-     *
-     * @param[in,out] flag 状态。
-     *
-     * @pre 规范图含全对角。
-     * @note 写候选，无返回。
-     *
-     * @code
-     * eliminate(n, rp, ci, old, oldRhs, mask, g, out, rhs, flag);
-     * @endcode
+     * @param[in] n 矩阵阶数。
+     * @param[in] rp 原 CSR 偏移。
+     * @param[in] ci 原 CSR 列号。
+     * @param[in] old 未消元矩阵数值。
+     * @param[in] oldRhs 未消元的全局右端。
+     * @param[in] mask 长度为 n 的约束掩码。
+     * @param[in] g 按全局行定位的设备规定值。
+     * @param[out] out 可空的消元矩阵数值输出，保留原 CSR 槽布局。
+     * @param[out] rhs 长度为 n 的消元右端。
+     * @param[in,out] flag 预先清零的设备数值状态。
+     * @pre 输入是带全对角槽的规范 CSR，所有约束索引有效，输出与输入独立。
      */
     void eliminate(std::size_t n, const std::int64_t* rp, const std::int64_t* ci, const double* old,
                    const double* oldRhs, const unsigned char* mask, const double* g, double* out, double* rhs,

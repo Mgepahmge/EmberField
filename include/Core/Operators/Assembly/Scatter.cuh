@@ -16,49 +16,55 @@
 namespace emberfield::operators::assembly {
     using Index = std::int64_t;
     /*!
-     * @brief 一个目标线程顺序归约局部条目。
+     * @brief 将局部贡献归约为一批待验证的全局槽候选。
      *
-     * @details 按每个目标槽对应的有序来源段读取局部贡献，从旧全局值开始逐项加和，并写到独立的候选空间。
+     * @details 第 i 组从 old[targets[i]] 开始，按 [offsets[i], offsets[i+1]) 的顺序读取 input[sources[j]]
+     * 并累加，最后写入 next[i]。同一目标的浮点加法顺序由分组表决定。全局数组在此阶段保持只读。
      *
-     * 候选和全局值是两个缓冲区。调用方清零状态字，验证所有候选后再调用提交操作。 调用方负责在消费设备结果之前完成同步。
+     * @par 提交与状态
+     * 非空批在默认流上提交，块宽为 128，网格最多 65535 块，余下目标由核内网格步长覆盖。调用方先清零
+     * error，再检查启动和设备执行状态。非有限加数或累加值将 error 置
+     * 1，候选区仍可能写入。只有整批通过检查后，才用原目标表调用 commit。n 为零时跳过启动，保留状态字。
      *
-     * @param[out] n 目标数。
-     * @param[out] targets 目标槽。
-     * @param[in] offsets 贡献分段。
-     * @param[in] sources 原始局部下标。
-     * @param[in] input 输入。
-     * @param[in] old 旧全局值。
-     * @param[out] next 候选目标值。
-     * @param[in,out] error 错误状态。
-     * @pre 数组有效。
-     * @note 写候选，无返回。
-     * @code
-     * reduce(n, targets, offsets, sources, input, old, next, error);
+     * @param[in] n 本批唯一目标数。
+     * @param[in] targets n 个全局槽号。
+     * @param[in] offsets n+1 个来源段边界。
+     * @param[in] sources 按组排列的局部贡献下标。
+     * @param[in] input 局部数值。
+     * @param[in] old 全局原值。
+     * @param[out] next 长度为 n 的独立候选数组。
+     * @param[in,out] error 已清零的单个设备状态字。
+     * @pre 来源段和目标索引有效，设备缓冲区容量符合分组布局。
+     *
+     * @code{.cpp}
+     * // status、next 与映射均已在当前设备准备。
+     * device::check(cudaMemset(status, 0, sizeof(int)));
+     * reduce(n, targets, offsets, sources, input, output, next, status);
+     * device::check(cudaGetLastError());
+     * int failed = 0;
+     * device::check(cudaMemcpy(&failed, status, sizeof(failed), cudaMemcpyDeviceToHost));
+     * if (failed == 0) {
+     *     commit(n, targets, next, output);
+     *     device::check(cudaGetLastError());
+     *     device::check(cudaStreamSynchronize(nullptr));
+     * }
      * @endcode
      */
     void reduce(std::size_t n, const Index* targets, const std::size_t* offsets, const std::size_t* sources,
                 const double* input, const double* old, double* next, int* error);
 
     /*!
-     * @brief 提交已检查目标候选。
+     * @brief 将验证通过的散布候选写回指定的全局槽。
      *
-     * @details 以互异目标槽为索引，将已通过验证的候选写入全局矩阵或向量。
+     * @details 每组执行 output[targets[i]]=next[i]，目标表互异使各组可以独立写回。其余位置保留原值。调用者先完成 reduce
+     * 并读取整批状态，再在默认流上提交写回。非空批采用 128
+     * 线程的块和网格步长，空批直接返回。全局输出由同一流的后续操作消费，主机读取前须确认完成。
      *
-     * 每个目标只出现一次。候选计算、状态校验和提交通常由同一组装调用按顺序组织。 调用方负责在消费设备结果之前完成同步。
-     *
-     * @param[out] n 目标数。
-     *
-     * @param[out] targets 目标槽。
-     *
-     * @param[in] next 候选。
-     * @param[out] output 输出。
-     *
-     * @pre 候选全部有限。
-     *
-     * @note 原位写，无返回。
-     * @code
-     * commit(n, targets, next, output);
-     * @endcode
+     * @param[in] n 待写回的目标数。
+     * @param[in] targets 与归约阶段一致的互异全局槽号。
+     * @param[in] next 已通过检查的 n 个候选。
+     * @param[out] output 待更新的全局数组。
+     * @pre 候选可读、目标索引有效，且源与写回区域独立。
      */
     void commit(std::size_t n, const Index* targets, const double* next, double* output);
 

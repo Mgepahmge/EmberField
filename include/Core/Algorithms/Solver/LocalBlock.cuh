@@ -20,13 +20,9 @@ namespace emberfield::algorithms::local {
     using preconditioner::detail::BlockAction;
     namespace local_detail {
         /*!
-         * @brief 检查CUDA调用。
-         * @param[in] s 状态。
-         * @pre 无。
-         * @note 无返回值。
-         * @code
-         * check(cudaGetLastError());
-         * @endcode
+         * @brief 检查 CUDA 调用状态。
+         * @param[in] s 运行时返回的 CUDA 状态。
+         * @throws CudaError 状态不是 cudaSuccess。
          */
         inline void check(cudaError_t s) {
             if (s != cudaSuccess) {
@@ -36,27 +32,16 @@ namespace emberfield::algorithms::local {
 
 
         /*!
-         * @brief 清除复用状态。
-         *
-         * @param[in] p 状态。
-         *
-         * @pre 当前设备正确。
-         *
-         * @note 无返回值。
-         *
-         * @code
-         * reset(status);
-         * @endcode
+         * @brief 将借用的设备错误标志清零。
+         * @param[out] p 当前设备上可写的单个状态字。
+         * @throws CudaError CUDA 清零调用失败。
          */
         inline void reset(int* p) { check(cudaMemset(p, 0, sizeof(int))); }
         /*!
-         * @brief 同步并读取状态。
-         * @param[in] p 状态。
-         * @pre 当前设备正确。
-         * @return 状态值。
-         * @code
-         * auto s=read(status);
-         * @endcode
+         * @brief 检查最近的启动状态并回读设备错误标志。
+         * @param[in] p 当前设备上的单个状态字。
+         * @return 同步传输得到的主机状态值。
+         * @throws CudaError 启动检查或状态回读失败。
          */
         inline int read(const int* p) {
             check(cudaGetLastError());
@@ -134,21 +119,21 @@ namespace emberfield::algorithms::local {
     }
     /**
      * @struct emberfield::algorithms::local::LocalBlockWorkspace
-     * @brief 保存局部块提取、因子和应用缓冲。
+     * @brief 持有局部块提取、分解及重复应用所需的设备存储。
      *
      * @details
-     * 边界与局部 CSR 用全宽位置组织，行数、块数、动作和参数由 Backend 在准备前写入。分块 Cholesky
-     * 另外使用因子偏移和连续因子存储， 其他动作可只依赖逆对角和局部 CSR。
+     * 连续块边界将全局自由度划分成互不交叠的局部子区间。offsets_ 按全局行号组织块内 CSR 的行偏移，columns_
+     * 存储相应块内的局部列号，values_ 保存块内系数。各行的逆对角由 inverse_ 保存，为松弛计算提供逐行缩放。Cholesky
+     * 动作还需要 factorOffsets_ 与 factor_，各块的稠密因子按块行数的平方连续分配。
      *
-     * 输入副本、局部解、辅助量及设备状态可在多次调用间复用。工作区由其持有者管理，写入例程须串行，准备失败时调用方丢弃候选。
+     * 工作区同时保存固定动作、松弛权重和扫描数。rhs_、solution_ 和 auxiliary_
+     * 由上层准备，分别用于内部输入、块解和三角求解中间量。status_
+     * 在设备检查与应用期间反复清零并回读。工作区通过成员自身的 RAII
+     * 语义持有设备资源，算法入口借用该对象进行准备与计算；调用方管理跨调用生命周期。
      *
-     * @tparam T 实数标量类型，满足 linalg::Scalar 约束。
+     * 准备与应用必须使用一致的设备、阶数和块划分。同一工作区的写入须顺序执行。准备失败时可能部分建立存储，应由持有者丢弃失败候选。
      *
-     * @par 使用示例
-     *
-     * @code{.cpp}
-     * prepareLocalBlocks(workspace, n, nnz, rp, ci, av, wide, boundaries, budget);
-     * @endcode
+     * @tparam T 实数标量类型。
      */
     template <linalg::Scalar T>
     struct LocalBlockWorkspace {
@@ -172,34 +157,37 @@ namespace emberfield::algorithms::local {
     };
 
     /*!
-     * @brief 在调用方的工作区建立局部块预条件数据。
+     * @brief 建立局部块稀疏结构及可选稠密 Cholesky 因子。
      *
      * @details
-     * 按连续块边界检查对角与必要的对称性，统计块内非零并扫描得到局部行偏移，再填入列和值。采用 Cholesky
-     * 时另分配分块因子，检查分解后的主元状态。
+     * 首先检查行数是否满足设备扫描接口的 int 计数范围，并累计设备内存预算。预算包括来源
+     * CSR、块边界、局部行偏移、四个向量、状态字和扫描临时区。随后分配边界、偏移、逆对角和设备状态，检查各行对角存在且倒数有限。SSOR
+     * 和 Cholesky 还要求正对角及完整输入矩阵数值对称。
      *
-     * 预算检查覆盖来源 CSR 的估算空间、局部 CSR、状态和显式临时区。准备失败可留下部分构建的工作区，Backend
-     * 应丢弃尚未发布的候选，不把它交给 applyLocalBlocks。
+     * 按连续块边界统计各行保留的块内条目数，再执行包含式前缀和得到局部 CSR
+     * 偏移。读取末端偏移以确定存储总量，计入预算后分配列号和系数数组，并填充块内条目。列下标采用相对于当前块起点的局部编号。该阶段结束时同步默认流。
      *
-     * @tparam T 实数标量类型，满足 linalg::Scalar 约束。
-     * @param[in,out] s 具有动作、块数和扫掠选项的可写候选工作区。
-     * @param[in] n 行数。
-     * @param[in] nz 输入 CSR 非零数。
+     * 若动作是
+     * Cholesky，则按每块行数的平方计算稠密因子偏移，检查整数溢出和追加预算，分配设备因子并逐块分解。回读状态检查各块主元是否正且有限。其余动作复用局部
+     * CSR 和逆对角。
+     *
+     * 本入口建立结构及因子，rhs_、solution_、auxiliary_
+     * 由调用方另行准备。失败时工作区可能已经部分写入，须由上层处理候选资源。
+     *
+     * @tparam T 实数标量类型。
+     * @param[in,out] s 已设置行数、块数、设备和动作参数的候选工作区。
+     * @param[in] n 非空方阵阶数。
+     * @param[in] nz 来源 CSR 存储条目数。
      * @param[in] rp 设备端行偏移。
      * @param[in] ci 设备端列索引。
      * @param[in] av 设备端数值。
-     * @param[in] wide 结构索引为 64 位时为 true。
-     * @param[in] boundaries 完整连续块边界。
-     * @param[in] budget 允许使用的字节预算。
-     * @pre 矩阵是当前设备上的规范非空方阵，块边界与工作区配置一致。
-     * @note 本函数无返回值。
-     * @throws std::invalid_argument 对角、对称性或分解检查失败。
-     * @throws std::length_error 工作规模超过设备接口或预算。
-     * @throws CudaError 设备操作失败。
-     *
-     * @code{.cpp}
-     * prepareLocalBlocks(workspace, n, nnz, rowOffsets, columns, values, wide, boundaries, budget);
-     * @endcode
+     * @param[in] wide 使用 64 位结构索引时为 true，否则使用 32 位索引。
+     * @param[in] boundaries 主机端连续块边界，首元素为 0，末元素为 n。
+     * @param[in] budget 所计入资源的总字节预算。
+     * @pre 当前设备正确，矩阵为合法规范 CSR，边界严格递增且长度为块数加一。
+     * @throws std::invalid_argument 对角、对称性或局部 Cholesky 主元检查失败。
+     * @throws std::length_error 超过扫描范围、预算或尺寸计算范围。
+     * @throws CudaError CUDA 操作失败。
      */
     template <linalg::Scalar T>
     void prepareLocalBlocks(LocalBlockWorkspace<T>& s, std::size_t n, std::size_t nz, const void* rp, const void* ci,
@@ -291,25 +279,24 @@ namespace emberfield::algorithms::local {
     }
 
     /*!
-     * @brief 用已准备的块数据执行独立局部近似求解。
+     * @brief 应用已准备的局部块动作，计算独立的块内校正。
      *
      * @details
-     * 清空设备状态，再按动作选择局部松弛或因子求解。每块仅访问块内的局部
-     * CSR，结果写入工作区解，有些动作会更新辅助向量。每次调用由 rhs 重新得到块解。
+     * 清零设备状态后提交块内求解。各块从零开始生成局部解，只访问所属自由度的右端和块内系数。单向 SOR
+     * 在块内按照行顺序扫描，使用本轮已更新的分量。SSOR 依次执行 D+ωL 的下三角求解、对角缩放、D+ωU 的上三角求解以及
+     * ω(2-ω) 缩放。Cholesky 使用准备阶段得到的局部因子完成前代和回代。
      *
-     * 调用同步读取状态以检查结果有限性。算法本身不给外部目标写入；Backend 可在本函数返回后把内部解提交给调用方。
+     * 不同块相互独立，完整矩阵的块外耦合通过外层残差迭代处理。solution_ 接收局部求解结果，必要时借用 auxiliary_
+     * 保存中间量。已构造的局部结构、逆对角及因子可重复使用。
      *
-     * @tparam T 实数标量类型，满足 linalg::Scalar 约束。
-     * @param[in,out] s 已成功准备、含解和辅助向量的设备工作区。
-     * @param[in] rhs 与工作区等长且同设备的只读输入。
-     * @pre 调用者独占工作区，设备已选择且输入不与解和辅助向量重叠。
-     * @note 本函数无返回值。
-     * @throws std::runtime_error 局部结果或输入出现非有限值。
-     * @throws CudaError CUDA 运行失败。
+     * 提交计算后回读设备状态，检查输入和结果是否有限。成功后上层可将内部解复制到外部输出。失败时内部解可能部分写入。
      *
-     * @code{.cpp}
-     * applyLocalBlocks(workspace, rhs);
-     * @endcode
+     * @tparam T 实数标量类型。
+     * @param[in,out] s 已完成准备且具有足够解向量、辅助向量空间的工作区。
+     * @param[in] rhs 与矩阵阶数相同的只读设备右端。
+     * @pre 调用者独占工作区，当前设备正确，输入与解及辅助向量不交叠。
+     * @throws std::runtime_error 输入或局部求解结果出现非有限值。
+     * @throws CudaError CUDA 操作失败。
      */
     template <linalg::Scalar T>
     void applyLocalBlocks(LocalBlockWorkspace<T>& s, const Vector<T>& rhs) {
