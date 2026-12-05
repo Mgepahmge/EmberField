@@ -3,7 +3,10 @@
 #include <Backend/Solver/Iterative/Cg.cuh>
 #include <Backend/Solver/Preconditioner/BlockRelaxation.cuh>
 #include <Backend/Solver/Preconditioner/Diagonal.cuh>
+#include <Backend/Solver/Preconditioner/Identity.cuh>
+#include <Backend/Solver/Preconditioner/Jacobi.cuh>
 #include <Backend/Solver/Smoother/BlockRelaxation.cuh>
+#include <array>
 #include <gtest/gtest.h>
 #include <limits>
 
@@ -62,6 +65,96 @@ namespace {
         }
         return z;
     }
+    class RecordingSmoother final : public Smoother<double> {
+    public:
+        RecordingSmoother(double increment, int& setups, std::vector<double>& inputs) :
+            increment_(increment), setups_(setups), inputs_(inputs) {}
+
+        void setup(const CsrMatrix<double>&) override { ++setups_; }
+
+        void apply(const Vector<double>& rhs, Vector<double>& x) override {
+            std::array<double, 1> input{}, value{};
+            rhs.copyToHost(input);
+            inputs_.push_back(input.front());
+            x.copyToHost(value);
+            value.front() += increment_;
+            x.copyFromHost(value);
+        }
+
+    private:
+        double increment_;
+        int& setups_;
+        std::vector<double>& inputs_;
+    };
+
+    TEST_F(LocalPreconditioner, IndependentSmoothingStagesComposeWithAllFourCorrections) {
+        const auto a = matrix<double>({2.0}, 1);
+        int preSetups = 0, postSetups = 0;
+        std::vector<double> preInputs, postInputs;
+        PreconditionerSmootherFactories<double> factories;
+        factories.pre_ = [&] { return std::make_unique<RecordingSmoother>(1.0, preSetups, preInputs); };
+        factories.post_ = [&] { return std::make_unique<RecordingSmoother>(0.5, postSetups, postInputs); };
+        factories.preApplications_ = 2;
+        factories.postApplications_ = 3;
+
+        Identity<double> identity(factories);
+        DiagonalPreconditioner<double> diagonal(factories);
+        const JacobiPreOptions<double> jacobiOptions{2, 0.5};
+        JacobiPreconditioner<double> jacobi(jacobiOptions, factories);
+        BlockRelaxation<double> block({}, factories);
+        const std::array<Preconditioner<double>*, 4> actions{&identity, &diagonal, &jacobi, &block};
+        const std::array expected{5.5, 4.5, 4.25, 4.5};
+        const std::array rhs{6.0};
+        Vector<double> x(rhs);
+        for (std::size_t i = 0; i < actions.size(); ++i) {
+            actions[i]->setup(a);
+            for (int use = 0; use < 2; ++use) {
+                x.copyFromHost(rhs);
+                actions[i]->apply(x, x);
+                std::array<double, 1> result{};
+                x.copyToHost(result);
+                EXPECT_DOUBLE_EQ(result.front(), expected[i]);
+            }
+        }
+        EXPECT_EQ(preSetups, 4);
+        EXPECT_EQ(postSetups, 4);
+        EXPECT_EQ(preInputs, std::vector<double>(16, 6.0));
+        EXPECT_EQ(postInputs, std::vector<double>(24, 6.0));
+    }
+
+    TEST_F(LocalPreconditioner, FailedSmootherSetupPreservesPreviousCorrectionAndZeroSkipsFactory) {
+        const auto a = matrix<double>({2.0}, 1);
+        const auto different = matrix<double>({4.0}, 1);
+        bool reject = false;
+        int zeroCalls = 0, postSetups = 0;
+        std::vector<double> postInputs;
+        PreconditionerSmootherFactories<double> factories;
+        factories.preApplications_ = 0;
+        factories.pre_ = [&]() -> std::unique_ptr<Smoother<double>> {
+            ++zeroCalls;
+            return {};
+        };
+        factories.post_ = [&]() -> std::unique_ptr<Smoother<double>> {
+            if (reject) {
+                return {};
+            }
+            return std::make_unique<RecordingSmoother>(0.5, postSetups, postInputs);
+        };
+
+        DiagonalPreconditioner<double> diagonal(factories);
+        diagonal.setup(a);
+        reject = true;
+        EXPECT_THROW(diagonal.setup(different), std::invalid_argument);
+        const std::array rhs{6.0};
+        Vector<double> x(rhs);
+        diagonal.apply(x, x);
+        std::array<double, 1> result{};
+        x.copyToHost(result);
+        EXPECT_DOUBLE_EQ(result.front(), 3.5);
+        EXPECT_EQ(zeroCalls, 0);
+        EXPECT_EQ(postSetups, 1);
+    }
+
     const std::vector<double> dense{4,  -1, .5, 0,  0,  -1, 5,   -2, .3, 0,  .5,  -2, 6,
                                     -1, .2, 0,  .3, -1, 4,  -.5, 0,  0,  .2, -.5, 3};
     const std::vector<double> right{1, -2, 3, 4, -1};

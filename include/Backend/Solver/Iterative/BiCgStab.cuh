@@ -1,12 +1,9 @@
 /**
  * @file include/Backend/Solver/Iterative/BiCgStab.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 提供面向一般稀疏系统的预条件 BiCGStab 求解器。
+ * @brief 提供BiCGStab的 Backend 求解入口。
  *
- * @details Backend 构造矩阵快照、SpMV 和 BLAS 执行资源并管理右预条件组件。Core
- * 算法用两段搜索方向更新当前解，执行残差刷新并给出终止报告。
- *
- * 系数不变时可复用准备状态处理新右端项，apply 总是从调用方提供的初值开始。
+ * @details 求解器负责矩阵与预条件资源的准备和复用，Core 负责数值迭代及终止报告。
  */
 #pragma once
 #include <Backend/Solver/Iterative/Solver.cuh>
@@ -19,54 +16,54 @@
 
 namespace emberfield {
     /**
-     * @brief 配置求解容差、迭代上限及真实残差刷新周期。
-     * @code{.cpp}
-     * BiCgStabSolverOptions<double> options;
-     * options.relativeTolerance_ = 1e-10;
-     * @endcode
-     */
-
-
-    /**
      * @class emberfield::BiCgStab
-     * @brief 实现右预条件 BiCGStab，默认组合 AMG，可注入任意 Preconditioner。
-     * @details 不直接调用 CUDA 内核或库句柄。所有向量、矩阵运算通过独立接口执行。
-     * 返回前总是重算真实残差；递推残差达到阈值但真实残差未达标时重启递推。
-     * 实例不可并发调用。setup 失败使本求解器失效，必须重新成功 setup。
-     * @par 依赖与所有权
-     * BiCgStab 是 Solver，独占一个可替换的 Preconditioner 和一组 State 工作向量。
-     * 不继承预条件子、不直接访问其内部层次，也不直接发射 CUDA 内核。
-     * 预条件子必须在同一次 apply 内表示固定的线性动作，否则本算法的递推假设不成立。
-     * @par 数学约定
-     * 使用右预条件：先计算 phat=M^-1*p，再用 v=A*phat；第二方向同样计算 shat 和 t。
-     * x 始终是原方程的物理解，输入初值不作预条件变换。
-     * 停止阈值为 max(atol,rtol*||rhs||2)，返回报告使用真实残差 rhs-A*x。
-     * @par 可靠性与终止
-     * 递推残差只用于触发候选收敛检查；实际收敛必须通过重新计算的真实残差确认。
-     * 周期刷新或候选收敛校验失败后，以真实残差重置影子残差并重新开始方向递推。
-     * 零分母、零 rho 或零 omega 报告 Breakdown；非有限标量报告 NonFinite。
-     * 这些检测不能替代矩阵条件数分析，也不保证任意非奇异矩阵都能收敛。
-     * @par 生命周期与异常
-     * setup 保存矩阵快照并分配固定数量的长度为 n 的向量；外部矩阵随后可销毁。
-     * 新 setup 开始即清空旧 State，以免注入预条件子 setup 失败后出现状态不一致。
-     * apply 同步返回并保留输出存储；正常数值失败返回当前近似解和报告，调用或 CUDA
-     * 错误通过异常传播。抛异常时不会将内部迭代结果复制回外部 x。
-     * @par 使用示例
-     * @code{.cpp}
-     * // matrix 是非空方阵，rhs 和 x 已在同一设备分配，x 保存初值。
-     * BiCgStabSolverOptions<double> options;
-     * options.relativeTolerance_ = 1e-9;
-     * // 使用恒等预条件时另需包含 Backend/Solver/Preconditioner/Identity.cuh。
-     * auto preconditioner = std::make_unique<Identity<double>>();
-     * BiCgStab<double> solver(options, std::move(preconditioner));
+     * @brief 用独占预条件组件及复用的设备资源执行BiCGStab。
      *
-     * solver.setup(matrix);
-     * const auto result = solver.apply(rhs, x);
-     * if (result.status_ == SolveStatus::Converged) {
-     *     // 使用 x 继续后处理。
-     * }
-     * else {
-     *     // 根据终止状态与真实残差决定是否保留当前近似解。
+     * @details 求解器持有 BiCgStabSolverOptions 和一个预条件子。构造时未提供组件则创建 Amg。
+     * setup() 在矩阵所属设备准备规范 CSR、稀疏乘法与向量运算资源，再为同一矩阵准备预条件子。
+     * 同一系数矩阵的多个右端可复用成功准备的资源。原矩阵在准备返回后可释放。
+     * 矩阵结构或数值改变后须重新准备。
+     *
+     * @par 输入矩阵与数值契约
+     * 输入须为有限系数的非空 CSR 方阵。支持非对称系统。预条件动作须适用于该矩阵，并在同一次求解中保持固定。使用默认 AMG
+     * 时还须满足该组件的层次构建与数值约束。
+     *
+     * @par 迭代与终止
+     * Core
+     * 对两个搜索方向分别应用右预条件，用预条件方向更新原系统的解。当中间残差提示收敛时，可在第一段更新后复核真实残差。周期刷新或复核后若需继续，重建影子残差并重启递推。
+     * 停止阈值取绝对容差与相对容差乘以右端二范数两者中的较大值。
+     * 预算为零时只评估初值。退出时重新计算真实残差。递推失效或非有限数值可能产生 Breakdown 或
+     * NonFinite。中断轮次可能计入报告轮数。
+     *
+     * @par 生命周期与失败边界
+     * setup() 开始时释放旧求解工作区，失败后须重新成功准备才能调用 apply()。
+     * apply() 暂存右端与已初始化的近似解，支持输入和输出为同一向量。
+     * 正常返回时写回终止近似解，并由报告区分收敛、预算耗尽和数值失败。设备与组件异常向外传播。
+     * 同一实例上的调用须串行进行。
+     *
+     * @tparam T 系数及向量精度，支持 float 和 double。
+     * @tparam I 满足 CsrIndex 的 CSR 索引类型。
+     *
+     * @par 使用示例
+     * matrix 满足本求解器及所选预条件子的条件。rhs 和 x 与矩阵同设备、等长，x 保存初值。
+     * 示例给出独立的求解配置和预条件组件，由求解器负责准备组件。
+     * @code{.cpp}
+     * #include <Backend/Solver/Iterative/BiCgStab.cuh>
+     * #include <Backend/Solver/Preconditioner/Identity.cuh>
+     * #include <memory>
+     *
+     * bool solveWithBiCgStab(const emberfield::CsrMatrix<double>& matrix,
+     *     const emberfield::Vector<double>& rhs, emberfield::Vector<double>& x) {
+     *     emberfield::BiCgStabSolverOptions<double> options;
+     *     options.maxIterations_ = 200;
+     *     options.relativeTolerance_ = 1e-8;
+     *     options.residualRefreshInterval_ = 20;
+     *     auto preconditioner = std::make_unique<emberfield::Identity<double>>();
+     *     emberfield::BiCgStab<double> solver(options, std::move(preconditioner));
+     *     solver.setup(matrix);
+     *
+     *     const auto report = solver.apply(rhs, x);
+     *     return report.status_ == emberfield::SolveStatus::Converged;
      * }
      * @endcode
      */
@@ -74,23 +71,15 @@ namespace emberfield {
     class BiCgStab final : public Solver<T, I> {
     public:
         /*!
-         * @brief 保存配置并接管预条件子。
+         * @brief 保存外层选项并接管预条件子。
          *
-         * @details 校验最大迭代数、残差刷新周期和容限，并接管右预条件对象。空指针选择默认 AMG，用于在 setup
-         * 阶段依据矩阵构建层次。
+         * @details 构造检查非负迭代预算、有限且处于 [0, 1) 的相对容差及有限非负的绝对容差。
+         * 残差刷新间隔须为正整数。 传入空指针时创建 Amg。矩阵相关准备在 setup 中执行。
          *
-         * 可以注入其他满足固定线性动作契约的预条件对象，其具体数学要求由实现定义。构造完成后须先调用
-         * setup，再进入求解。
-         *
-         * @throws std::invalid_argument 迭代配置或容限非法。
-         *
-         * @param[in] options 求解配置。
-         * @param[in] preconditioner 可选预条件子。
-         * @pre 迭代数非负，刷新周期正，容差有限，0<=rtol<1，atol>=0。
-         * @note 无返回值。
-         * @code{.cpp}
-         * BiCgStab<double> solver(options, std::make_unique<Identity<double>>());
-         * @endcode
+         * @param[in] options 求解预算、停止阈值及算法专用参数。
+         * @param[in] preconditioner 待接管的预条件子，允许为空。
+         * @throws std::invalid_argument 求解参数超出有效范围。
+         * @note 默认预条件子的构造异常向调用方传播。
          */
         explicit BiCgStab(BiCgStabSolverOptions<T> options = {},
                           std::unique_ptr<Preconditioner<T, I>> preconditioner = {}) :
@@ -106,17 +95,18 @@ namespace emberfield {
             }
         }
         /*!
-         * @brief 建立矩阵快照、工作向量和预条件子。
-         * @param[in] matrix 系数矩阵。
-         * @pre 非空有限值方阵，并满足所选预条件子的条件。
-         * @note 无返回值。
-         * @code{.cpp}
-         * solver.setup(a);
-         * @endcode
-         * @details 顺序为：撤销就绪状态、检查方阵、建立执行上下文和缓存、初始化预条件子、
-         * 发布新状态。通过后两次 apply 可复用同一矩阵状态而求解不同右端项。
-         * @throws std::invalid_argument 输入或预条件条件不满足。
-         * @note 任一步失败都要求重新成功 setup；不承诺保留上一次可用状态。
+         * @brief 准备规范矩阵、运行上下文和预条件状态。
+         *
+         * @details 释放原求解状态后校验形状，切换到矩阵设备并构造候选上下文和向量。
+         * 将上下文持有的规范矩阵传给预条件子的 setup，全部准备成功后发布候选。
+         * 准备失败后求解器处于未就绪状态。
+         *
+         * @param[in] matrix 输入 CSR 方阵，借用至本函数返回。
+         * @pre 矩阵外部写入已经完成，同一实例无并发操作。
+         * @throws std::invalid_argument 矩阵形状、规范化后的数值或预条件组件的输入条件不满足。
+         * @throws std::length_error 矩阵尺寸或条目数超出相关运算支持范围。
+         * @throws CudaError 设备切换、分配或 CUDA 操作失败。
+         * @note 数学库及预条件子报告的其他异常向上传播。
          */
         void setup(const CsrMatrix<T, I>& matrix) override {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::BiCgStab::setup", emberfield::NvtxColor::Magenta);
@@ -128,19 +118,21 @@ namespace emberfield {
             state_ = std::move(next);
         }
         /*!
-         * @brief 从给定初值求解，保留输出策略，允许 rhs 与 x 别名。
-         * @param[in] rhs 右端项。
-         * @param[in,out] x 输入输出近似解。
-         * @pre setup 成功，尺寸设备匹配。
-         * @return 收敛、达到上限、递推崩溃或非有限数状态及真实残差。
-         * @code{.cpp}
-         * auto result = solver.apply(b, x);
-         * @endcode
-         * @details rhs 和 x 先被分别暂存，支持两者别名。初值满足真实残差阈值时返回零次迭代。
-         * MaxIterations、Breakdown、NonFinite 都是正常报告，不应仅凭函数返回就认定求解成功。
-         * 零右端项时 relativeResidual_ 定义为绝对残差；通常应提供可达到的绝对容差。
-         * @throws std::logic_error 尚未成功 setup 或最近一次 setup 失败。
-         * @throws std::invalid_argument 向量尺寸或设备不匹配。
+         * @brief 从调用方的初值执行一次BiCGStab求解。
+         *
+         * @details 验证向量后先保存右端和初值，允许 rhs 与 x 引用同一对象。
+         * 将工作区、预条件子与同步观察接口交给 Core。退出时重新计算真实残差。递推失效或非有限数值可能产生 Breakdown 或
+         * NonFinite。中断轮次可能计入报告轮数。
+         * 最终观察事件在输出复制前发出。算法抛出异常时尚未开始写回，内部缓存可能已更新。
+         * 算法正常返回后将近似解复制到目标原有分配。
+         *
+         * @param[in] rhs 输入右端项。
+         * @param[in,out] x 调用前已初始化的近似解，返回后保存终止近似解。
+         * @pre 已成功 setup。两个向量与准备矩阵同阶同设备，外部冲突访问已完成。
+         * @return Core 返回的状态、轮数和最终真实残差。零右端时相对残差字段沿用绝对残差。
+         * @throws std::logic_error 求解器尚未准备。
+         * @throws std::invalid_argument 向量长度或设备不匹配。
+         * @note 运算和预条件子异常向上传播。
          */
         SolveResult<T> apply(const Vector<T>& rhs, Vector<T>& x) override {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::BiCgStab::apply", emberfield::NvtxColor::Magenta);
@@ -159,12 +151,10 @@ namespace emberfield {
     private:
         using State = iteration::BiCgStabResources<T, I>;
         /*!
-         * @brief 组合已准备资源并调用不拥有状态的算法，无参数。
-         * @pre setup成功。
-         * @return 数值报告；异常不提交外部输出。
-         * @code{.cpp}
-         * auto report = solve();
-         * @endcode
+         * @brief 借用当前工作区与预条件动作执行 Core 迭代。
+         * @details 把 Core 产生的标量事件同步转发给当前观察者。
+         * @pre 当前状态有效，内部右端和初值已经载入。
+         * @return 不含外部写回操作的求解终止报告。
          */
         SolveResult<T> solve() {
             auto& s = *state_;

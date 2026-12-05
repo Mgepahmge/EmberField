@@ -1,85 +1,84 @@
 /**
  * @file include/Backend/Solver/Smoother/Smoother.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 定义读写近似解的平滑器接口。
+ * @brief 定义从现有近似解继续迭代的平滑器接口。
  *
- * @details setup 建立层矩阵的相关状态，apply
- * 使用固定扫描或校正步骤更新调用者的初值。前平滑、后平滑及粗层回退可通过此接口复用独立实例。
- *
- * 调用者按矩阵、设备和扫描需求选择实现，并让借入的输入输出在同步调用完成前有效。
+ * @details 组件在矩阵准备阶段建立可复用状态，随后按调用方安排更新近似解。
  */
 #pragma once
 #include <Backend/Solver/LinearAlgebra/IterationContext.cuh>
 namespace emberfield {
     /**
      * @class emberfield::Smoother
-     * @brief 定义从当前近似解执行有限次平滑扫掠的接口。
+     * @brief 从调用方提供的近似解出发更新线性系统的解向量。
      *
-     * @details 平滑器是多重网格细层更新的可替换动作。实现决定扫掠次数、权重和矩阵相关数据的组织方式。
+     * @details setup() 绑定矩阵并准备后续计算需要的状态。apply() 借用右端并原地更新 x。
+     * 首次调用前由调用方初始化 x。连续调用可沿用上一次结果。多重网格和单层预条件流程
+     * 可以分别准备前、后阶段并独立控制调用次数，组件自身的扫描或迭代预算由其构造配置提供。
      *
-     * @par 调用契约
-     * setup 为指定系数矩阵准备状态。apply 同时读取和更新 x。x
-     * 可以从零开始，也可以传入前一步得到的近似解，两个初值对应不同的平滑结果。
+     * @par 实现选择
+     * IdentitySmoother 验证尺寸与设备并保留近似解。Jacobi 执行固定次数的带权扫描。
+     * BlockRelaxationSmoother 每轮通过完整残差驱动局部块校正。CgSmoother 和 BiCgStabSmoother
+     * 执行有限预算的 Krylov 迭代，可在真实残差达标时提前退出。选择阶段时应同时考虑矩阵性质、
+     * 平滑器的内部更新规则及整个外层求解的数学要求。
      *
-     * @par 复用与控制边界
-     * 同一矩阵上的多个平滑阶段可以共享已准备的实例。多重网格调用方决定粗层校正、前后平滑和循环终止，平滑器执行配置的有限扫掠。尺寸、设备、别名及同步规则参照具体实现。
+     * @par 所有权与失败边界
+     * 实例由独立调用方或所属预条件子持有。独立调用方负责 setup，预条件子负责准备工厂生成的组件。
+     * 向量由调用方持有，同一实例上的访问应串行安排。具体实现规定借用期限、别名支持及失败后的状态。
      *
-     * @tparam T 稀疏矩阵和向量的实数类型。
-     * @tparam I CSR 索引类型。
+     * @tparam T 系数及向量的实数精度，支持 float 和 double。
+     * @tparam I CSR 有符号索引类型。
      *
      * @par 使用示例
+     * 调用方持有同设备矩阵、右端以及已初始化的 x，两种实现沿用同一准备和更新流程。
      * @code{.cpp}
-     * // 包含 Backend/Solver/Smoother/Jacobi.cuh。
-     * // x 中保存待平滑的近似解。
-     * std::unique_ptr<emberfield::Smoother<double>> smoother = std::make_unique<emberfield::Jacobi<double>>();
-     * smoother->setup(matrix);
-     * smoother->apply(rhs, x);
+     * #include <Backend/Solver/Smoother/Identity.cuh>
+     * #include <Backend/Solver/Smoother/Jacobi.cuh>
+     * #include <memory>
+     *
+     * void smoothStage(const emberfield::CsrMatrix<double>& matrix,
+     *     const emberfield::Vector<double>& rhs, emberfield::Vector<double>& x, bool enableJacobi) {
+     *     std::unique_ptr<emberfield::Smoother<double>> stage;
+     *     if (enableJacobi) {
+     *         const emberfield::JacobiSmrOptions<double> options{2, 0.75};
+     *         stage = std::make_unique<emberfield::Jacobi<double>>(options);
+     *     }
+     *     else {
+     *         stage = std::make_unique<emberfield::IdentitySmoother<double>>();
+     *     }
+     *     stage->setup(matrix);
+     *     stage->apply(rhs, x);
+     * }
      * @endcode
      */
     template <linalg::Scalar T, CsrIndex I = int>
     class Smoother {
     public:
         /*!
-         * @brief 多态释放资源，无参数、无额外约束。
-         * @note 无返回值。
-         * @code{.cpp}
-         * smoother.reset();
-         * @endcode
+         * @brief 通过基类释放具体平滑器及其状态。
          */
         virtual ~Smoother() = default;
         /*!
-         * @brief 为给定层矩阵建立可复用的平滑状态。
+         * @brief 为给定矩阵准备平滑状态。
          *
-         * @details
-         * 派生实现需要准备与系数有关的算子和本次配置对应的工作向量。加权 Jacobi
-         * 保存逆对角，分块校正还准备局部块近似逆。
+         * @details 实现按所需动作生成矩阵快照、计划、因子或向量工作区。
+         * 同一矩阵的新右端可复用已准备状态。矩阵变化后重新准备。
+         * 预条件子在其 setup 中准备工厂提供的平滑器。
          *
-         * 同一层的多个右端可在成功准备后复用。矩阵发生变化时按具体实现的失败语义重新准备。
-         * @param[in] matrix 系数矩阵。
-         * @pre 非空有限值方阵。
-         * @note 本函数无返回值。
-         *
-         * @code{.cpp}
-         * smoother.setup(matrix);
-         * @endcode
+         * @param[in] matrix 非空 CSR 方阵，数值约束见具体实现。
+         * @pre 矩阵外部写入已完成，同一实例正处于空闲状态。
+         * @note 具体实现规定失败时旧状态是否可复用。
          */
         virtual void setup(const CsrMatrix<T, I>& matrix) = 0;
         /*!
-         * @brief 用固定平滑动作更新输入近似解。
+         * @brief 以当前近似解为初值执行所选平滑动作。
          *
-         * @details
-         * 区别于预条件子的覆盖式近似逆，平滑入口把 x 的入参作为初值。根据具体动作执行指定扫描或残差校正，并把更新后的 x
-         * 交还给外层算法。
+         * @details 可把粗层校正后或前一阶段的近似解传入 x，再把结果交到下一阶段。
+         * 扫描次数、提前终止条件及失败行为由具体实现规定。
          *
-         * 调用方负责提供同源的 RHS 与初值，按具体实现限制管理设备、别名及串行访问。
-         * @param[in] rhs 右端项。
-         * @param[in,out] x 输入输出近似解。
-         * @pre setup 成功，尺寸设备匹配。
-         * @note 本函数无返回值。
-         *
-         * @code{.cpp}
-         * smoother.apply(rhs, x);
-         * @endcode
+         * @param[in] rhs 与准备矩阵对应的右端。
+         * @param[in,out] x 调用前已初始化的近似解，成功后保存更新结果。
+         * @pre 已成功 setup。向量尺寸和设备匹配，外部冲突访问已完成，对同一实例串行调用。
          */
         virtual void apply(const Vector<T>& rhs, Vector<T>& x) = 0;
     };

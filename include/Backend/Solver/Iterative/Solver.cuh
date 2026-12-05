@@ -1,12 +1,9 @@
 /**
  * @file include/Backend/Solver/Iterative/Solver.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 定义迭代求解器的统一接口。
+ * @brief 定义迭代线性求解器的公共接口。
  *
- * @details 共同接口将系数准备、借用的向量输入输出和终止报告交给调用方。Cg 与 BiCgStab
- * 根据矩阵性质选用，具体实现负责数学契约和工作区。
- *
- * 观察者借用关系由调用方控制。作用域订阅允许为一次或多次求解临时安装回调并在退出后恢复旧观察者。
+ * @details Solver 统一矩阵准备、初值与结果交换以及迭代事件通知。具体实现负责系数快照、预条件子和可复用工作区。
  */
 #pragma once
 #include <Core/DataStructure/Solver/IterationObserver.cuh>
@@ -16,93 +13,52 @@
 namespace emberfield {
     /**
      * @class emberfield::Solver
-     * @brief 定义迭代线性求解器共用的矩阵准备、求解和终止报告接口。
+     * @brief 通过统一接口准备一个稀疏系统并求解多组右端。
      *
-     * @details Solver 是 Backend 迭代线性求解器的多态入口。
-     * 基类定义矩阵准备、求解结果和观察回调的共同接口，具体实现负责各自的
-     * 迭代公式、预条件动作以及矩阵与工作区的组织。调用方可以经由同一接口
-     * 使用不同算法，并用相同的结果类型决定是否接受求解输出。
+     * @details 构造具体求解器时配置停止规则，并按需转移预条件子的独占所有权。
+     * setup() 准备矩阵派生资源并为同一系数矩阵建立预条件状态。apply() 从调用方给定的初值开始，
+     * 在原输出分配中写回终止时的近似解，并返回报告。系数相同的新右端可复用准备结果，
+     * 调用方可逐次选择零初值或使用上一解作为热启动。
      *
-     * @par 公共契约与实现选择
-     * setup 接收非空、有限值的 CSR 方阵。apply 接收右端项和调用方指定的初值，
-     * 向量长度须等于矩阵行数，设备须与已准备的矩阵匹配。调用方应提前同步
-     * 对向量的外部访问，并保证同一实例上的 setup、apply 和观察者替换串行执行。
+     * @par 选择实现与检查结果
+     * PCG 适用对称正定系统，并要求固定、线性且对称正定的预条件动作。BiCGStab 可处理非对称方阵，
+     * 采用右预条件。Richardson 用预条件校正和外层权重更新近似解，其收敛性取决于矩阵与两者的组合。
+     * 每次正常返回后读取 SolveResult::status_ 判断收敛，报告还提供退出轮数和最终真实残差。
+     * 矩阵准备或执行失败也可通过异常传播。
      *
-     * Cg 要求矩阵对称正定，所用预条件动作也须固定、线性且对称正定。
-     * BiCgStab 可用于非对称系统，若采用预条件，要求该动作在同一次求解中固定且线性。
-     * 调用方根据模型或矩阵性质选择实现，并检查具体实现的预条件和存储约束。
-     * 切换求解算法后，需要为新的求解器实例准备矩阵。
+     * @par 所有权与观察
+     * 矩阵准备、求解及注册观察者应在同一实例上串行安排。通过 setObserver() 安装借用指针，
+     * 或用 IterationSubscription 在作用域退出时恢复原指针。观察者在注册期间保持有效，
+     * 同步回调只在调用期间借用事件，且应避免重入。基类复制或移动构造时从空订阅开始，
+     * 赋值保留目标原订阅。
      *
-     * @par 状态转换与资源复用
-     * 1. 先按所选算法构造具体实例，设置容差、迭代上限等选项。
-     * 2. 调用 setup，使实例进入就绪状态。Cg 和 BiCgStab 在此阶段创建
-     *    独立的矩阵快照，准备预条件状态及后续要复用的执行资源和工作向量。
-     *    setup 成功后，调用方可释放传入的原矩阵。
-     * 3. 调用 apply，从 x 中本次提供的初值开始求解。正常返回时把当前解写回 x，
-     *    右端项和输出向量仍由调用方管理。后续右端项可在同一实例上继续求解。
-     *    原矩阵的数值或稀疏结构变化后，应再次调用 setup 使新矩阵参与求解。
-     *
-     * 执行资源随具体求解器实例释放。基类的虚析构函数允许调用方通过
-     * std::unique_ptr<Solver<T, I>> 持有和销毁派生实例。
-     *
-     * @par 终止报告与恢复
-     * Cg 和 BiCgStab 在正常退出时报告最终真实残差、迭代次数和终止状态。
-     * Converged 表示结果满足配置的残差阈值。达到迭代上限时可根据报告评估
-     * 当前近似解。遇到递推条件失效或非有限数值时，应检查系数矩阵、数据和预条件，
-     * 并在决定是否重试前检查终止状态。
-     *
-     * 调用顺序、尺寸或设备错误通过异常报告。Cg 和 BiCgStab 开始 setup 时清除旧的
-     * 就绪状态，所以 setup 失败后须重新成功准备矩阵，才能继续调用 apply。
-     *
-     * @par 观察者与借用周期
-     * setObserver 安装可选的迭代观察者并返回之前的借用指针。
-     * 回调同步接收求解过程已有的标量信息，观察者须在订阅期间有效。
-     * 回调应在返回前复制需要保留的标量，且须遵守无异常、禁止重入的约束。
-     * 作用域内的临时订阅可使用 IterationSubscription，在退出作用域时恢复原观察者。
-     *
-     * @tparam T 向量和矩阵元素使用的实数标量类型。
+     * @tparam T 系数和向量的实数精度，支持 float 和 double。
      * @tparam I 满足 CsrIndex 的 CSR 索引类型。
      *
      * @par 使用示例
-     * 已有非空、有限值的 CSR 方阵、右端项和初始解向量，尺寸和设备相匹配。
-     * 矩阵性质由调用方根据问题已知条件给出。已知对称正定时可选 CG，
-     * 需要处理非对称系统时可选 BiCGStab。示例为两者使用恒等预条件。
-     *
+     * 调用方提供已知性质的矩阵，以及同设备、等长的右端和已初始化的解向量。两条路径均独占恒等预条件子。
      * @code{.cpp}
      * #include <Backend/Solver/Iterative/BiCgStab.cuh>
-     * #include <Backend/Solver/Iterative/Cg.cuh>
+     * #include <Backend/Solver/Iterative/Pcg.cuh>
      * #include <Backend/Solver/Preconditioner/Identity.cuh>
-     * #include <iostream>
      * #include <memory>
      *
-     * emberfield::SolveResult<double> solveSystem(const emberfield::CsrMatrix<double>& matrix,
-     *                                             const emberfield::Vector<double>& rhs, emberfield::Vector<double>& x,
-     *                                             bool isSymmetricPositiveDefinite) {
+     * bool solveSparseSystem(const emberfield::CsrMatrix<double>& matrix,
+     *     const emberfield::Vector<double>& rhs, emberfield::Vector<double>& x, bool symmetricPositiveDefinite) {
      *     std::unique_ptr<emberfield::Solver<double>> solver;
-     *     if (isSymmetricPositiveDefinite) {
-     *         solver = std::make_unique<emberfield::Cg<double>>();
+     *     if (symmetricPositiveDefinite) {
+     *         solver = std::make_unique<emberfield::Pcg<double>>(
+     *             emberfield::PcgSolverOptions<double>{}, std::make_unique<emberfield::Identity<double>>());
      *     }
      *     else {
-     *         solver = std::make_unique<emberfield::BiCgStab<double>>(emberfield::BiCgStabSolverOptions<double>{},
-     *                                                                 std::make_unique<emberfield::Identity<double>>());
+     *         solver = std::make_unique<emberfield::BiCgStab<double>>(
+     *             emberfield::BiCgStabSolverOptions<double>{}, std::make_unique<emberfield::Identity<double>>());
      *     }
-     *
      *     solver->setup(matrix);
-     *     const auto result = solver->apply(rhs, x);
-     *     if (result.status_ != emberfield::SolveStatus::Converged) {
-     *         std::clog << "Final residual: " << result.residualNorm_ << '\n';
-     *     }
-     *     return result;
+     *     const auto report = solver->apply(rhs, x);
+     *     return report.status_ == emberfield::SolveStatus::Converged;
      * }
      * @endcode
-     *
-     * solver 在函数返回时释放其持有的求解资源，x 与结果报告由调用方继续使用。
-     * 调用方应在将 x 用作收敛解之前检查返回状态，接口异常由调用方处理。
-     *
-     * @see emberfield::Cg
-     * @see emberfield::BiCgStab
-     * @see emberfield::SolveResult
-     * @see emberfield::IterationSubscription
      */
     template <linalg::Scalar T, CsrIndex I = int>
     class Solver {
@@ -113,13 +69,14 @@ namespace emberfield {
         Solver& operator=(const Solver&) noexcept { return *this; } //!< 赋值保留本实例观察者。
         Solver& operator=(Solver&&) noexcept { return *this; } //!< 移动赋值保留本实例观察者。
         /*!
-         * @brief 替换借用观察者。
-         * @param[in] observer 可空，存活覆盖订阅期间。
-         * @pre 串行调用且不在apply中替换。
-         * @return 原观察者。
-         * @code{.cpp}
-         * auto* old = solver.setObserver(&observer);
-         * @endcode
+         * @brief 替换当前借用的迭代观察者。
+         *
+         * @details 新指针在后续事件中生效。传入 nullptr 解除订阅，可保存返回值供稍后恢复。
+         * 观察者对象由外部持有，注册关系覆盖其所有回调。
+         *
+         * @param[in,out] observer 新观察者，可为空。
+         * @pre 求解器空闲，观察者生命期覆盖注册时间。
+         * @return 替换前的借用指针，未安装时为空。
          */
         IterationObserver<T>* setObserver(IterationObserver<T>* observer) noexcept {
             auto* previous = observer_;
@@ -127,58 +84,38 @@ namespace emberfield {
             return previous;
         }
         /*!
-         * @brief 多态释放资源，无参数、无额外约束。
-         * @note 无返回值。
-         * @code{.cpp}
-         * solver.reset();
-         * @endcode
+         * @brief 通过基类指针释放具体求解器及其独占资源。
          */
         virtual ~Solver() = default;
         /*!
-         * @brief 建立矩阵及预条件状态。
+         * @brief 建立与系数矩阵对应的求解状态。
          *
-         * @details
-         * 准备由具体求解器及预条件动作依赖的矩阵状态。调用时需要同时满足选定算法与预条件子的数学契约，通用方阵检查无法覆盖全部假设。
+         * @details 各实现建立矩阵快照和算法工作区，并在同一矩阵上准备其预条件子。
+         * 矩阵结构或系数变化后，先成功准备新系统再调用 apply()。
          *
-         * 成功后可以针对同一矩阵重复调用 apply。更换系数时重新准备；准备失败后须按具体实现的状态契约处理。
-         *
-         * @note 具体实现说明支持的矩阵类别、设备资源和准备失败语义。
-         *
-         * @param[in] matrix 系数矩阵。
-         * @pre 非空有限值方阵。
-         * @code{.cpp}
-         * solver.setup(matrix);
-         * @endcode
+         * @param[in] matrix 待准备的 CSR 方阵，附加条件由实现和所选预条件子规定。
+         * @pre 外部矩阵写入已完成，求解器空闲。
+         * @note CG、BiCGStab 和 Richardson 在重新准备开始时释放旧迭代状态。
          */
         virtual void setup(const CsrMatrix<T, I>& matrix) = 0;
         /*!
-         * @brief 从初值求解 A*x=rhs。
+         * @brief 从给定初值求解已准备的系统。
          *
-         * @details
-         * 借用右端与含初始近似解的向量，求解最近一次成功准备的系统。具体实现使用已绑定的资源执行迭代，并通过状态、迭代计数、残差和容限返回本次终止信息。
+         * @details 同一次调用从 x 的当前内容开始迭代。成功返回时，x 保存终止时的近似解，
+         * 包括预算耗尽或递推中断时得到的中间结果。调用方依据报告决定是否接受该结果。
          *
-         * 调用者按报告状态判断更新后的解能否使用。输入输出存储及同步契约见具体实现，同一实例上的资源准备、观察器替换与迭代执行须串行。
-         *
-         * @return 含求解终止状态、迭代计数和残差度量的报告。
-         *
-         * @param[in] rhs 右端项。
-         * @param[in,out] x 输入输出解。
-         * @pre setup 成功，尺寸设备匹配。
-         * @code{.cpp}
-         * auto report = solver.apply(rhs, x);
-         * @endcode
+         * @param[in] rhs 与准备矩阵对应的右端。
+         * @param[in,out] x 已初始化的近似解，求解完成后覆盖为当前结果。
+         * @pre 已成功 setup。向量与矩阵的阶数和设备一致，外部冲突访问已完成。
+         * @return 含终止原因、轮数和最终真实残差的求解报告。
          */
         virtual SolveResult<T> apply(const Vector<T>& rhs, Vector<T>& x) = 0;
 
     protected:
         /*!
-         * @brief 转发已有标量。
-         * @param[in] info 当前快照。
-         * @pre 串行、观察者有效。
-         * @note 无返回，无额外计算。
-         * @code{.cpp}
-         * notifyIteration(info);
-         * @endcode
+         * @brief 将已有的迭代标量同步交给当前观察者。
+         * @param[in] info 本次回调有效的事件快照。
+         * @pre 观察者在调用期间存活，回调遵守无异常及禁止重入的约定。
          */
         void notifyIteration(const IterationInfo<T>& info) noexcept {
             if (observer_) {
