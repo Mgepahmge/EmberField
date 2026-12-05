@@ -7,26 +7,12 @@
  */
 #pragma once
 #include <Backend/Solver/LinearAlgebra/IterationValidation.cuh>
+#include <Backend/Solver/Preconditioner/Options.cuh>
 #include <Backend/Solver/Preconditioner/Preconditioner.cuh>
 #include <Backend/Solver/Shared/PreconditionerSmoothing.cuh>
 #include <Backend/Solver/Smoother/Jacobi.cuh>
 
 namespace emberfield {
-    /**
-     * @struct emberfield::JacobiPreOptions
-     * @brief 配置 Jacobi 预条件子的主体校正。
-     *
-     * @details 主体校正从零初值开始，执行固定次数的带权 Jacobi 扫描。
-     * 前后平滑器各自的参数由工厂保存，阶段调用次数由 SmootherFactories 控制。
-     *
-     * @tparam T 松弛权重的实数精度，支持 float 和 double。
-     */
-    template <linalg::Scalar T>
-    struct JacobiPreOptions {
-        int sweeps_{1}; //!< 主体校正的扫描次数，至少为 1。
-        T weight_{1}; //!< 有限松弛权重，取 (0, 2)，默认为 1。
-    };
-
     /**
      * @class emberfield::JacobiPreconditioner
      * @brief 复用同一个带权 Jacobi 平滑器生成固定扫描次数的校正。

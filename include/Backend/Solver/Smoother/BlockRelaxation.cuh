@@ -6,33 +6,13 @@
  * @details 组件共享同一份规范 CSR 快照，用完整矩阵计划计算残差，用局部块计划求校正，并按阻尼将其累加到近似解。
  */
 #pragma once
-#include <Backend/Solver/Preconditioner/BlockRelaxation.cuh>
+#include <Backend/Solver/Preconditioner/Options.cuh>
+#include <Backend/Solver/Shared/LocalRelaxation.cuh>
+#include <Backend/Solver/Smoother/Options.cuh>
 #include <Backend/Solver/Smoother/Smoother.cuh>
 #include <Core/Algorithms/Solver/BlockRelaxation.cuh>
 
 namespace emberfield {
-    /**
-     * @struct emberfield::BlockRelaxationSmrOptions
-     * @brief 配置块内求解、外层残差校正次数和阻尼。
-     *
-     * @details localSweeps_ 只控制单向 SOR 动作内部的扫描，outerSweeps_ 控制一次平滑调用
-     * 重新计算完整残差并应用局部动作的次数。omega_ 用在块内，damping_ 缩放各次局部校正。
-     * 显式分界按相邻位置定义连续块，其覆盖范围和长度在 setup 中验证。
-     *
-     * @tparam T 松弛权重与阻尼的实数类型。
-     */
-    template <linalg::Scalar T>
-    struct BlockRelaxationSmrOptions {
-        LocalRelaxation method_{LocalRelaxation::ForwardSor}; //!< 局部动作，默认 ForwardSor。
-        T omega_{1}; //!< 块内有限松弛因子，SOR 与 SSOR 取 (0, 2)，Cholesky 取 1。默认 1。
-        int localSweeps_{1}; //!< 单向 SOR 扫描次数，至少为 1。SSOR 和 Cholesky 固定为 1，默认 1。
-        std::size_t blockSize_{32}; //!< 自动分块每块行数，取 1 至 128，默认 32。
-        std::vector<std::size_t> blockOffsets_; //!< 可选行块边界，非空时 blockSize_ 须保持 32。
-        std::size_t maxDeviceBytes_{536870912}; //!< 局部准备中计量的设备字节预算，默认 512 MiB，须为正。
-        int outerSweeps_{1}; //!< 每次平滑的完整残差校正次数，至少为 1，默认 1。
-        T damping_{1}; //!< 缩放每轮块校正的有限正阻尼，默认 1。
-    };
-
     /**
      * @class emberfield::BlockRelaxationSmoother
      * @brief 从已有近似解执行固定轮数的分块残差校正。

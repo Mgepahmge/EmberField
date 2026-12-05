@@ -10,7 +10,6 @@
  */
 #pragma once
 #include <Core/Algorithms/Solver/KrylovContracts.cuh>
-#include <Core/DataStructure/Solver/Options.cuh>
 #include <algorithm>
 #include <cmath>
 
@@ -32,7 +31,10 @@ namespace emberfield::algorithms {
      * @tparam Operations 提供残差、范数与向量更新的借用类型。
      * @tparam Precondition 提供覆盖式校正的动作类型。
      * @tparam Notify 同步无异常的观察回调类型。
-     * @param[in] options 已校验的预算、容差及有限正权重。
+     * @param[in] maxIterations 非负的迭代预算，零表示只检查初值。
+     * @param[in] relativeTolerance 有限且处于 [0, 1) 的相对容差，乘以右端二范数参与停止判断。
+     * @param[in] absoluteTolerance 有限非负的绝对容差，与残差二范数同量纲。
+     * @param[in] omega 有限正的外层校正权重。
      * @param[in,out] ops 绑定系数矩阵的运算对象。
      * @param[in,out] precondition 已按同一矩阵准备的预条件动作。
      * @param[in] rhs 只读右端。
@@ -40,6 +42,7 @@ namespace emberfield::algorithms {
      * @param[out] residual 真实残差向量。
      * @param[out] correction 预条件校正工作向量。
      * @param[in,out] notify 接收迭代快照的观察回调。
+     * @pre 调用方已按上述范围校验迭代参数。
      * @pre 所有向量等长、同设备且各自存储独立，满足借用运算的存储要求。
      * @return 终态、实际完成的校正次数与真实残差。零右端时相对残差字段使用绝对残差。
      * @note 借用操作异常传播，解和缓存可能已经修改。
@@ -47,7 +50,8 @@ namespace emberfield::algorithms {
      * @code{.cpp}
      * // 向量和预条件动作已针对同一系统准备，x 保存初值。
      * auto observe = [](const IterationInfo<double>&) noexcept {};
-     * const auto report = richardson(options, operations, precondition, rhs, x, residual, correction, observe);
+     * const auto report =
+     *     richardson(200, 1e-8, 0.0, 0.8, operations, precondition, rhs, x, residual, correction, observe);
      * if (report.status_ == SolveStatus::Converged) {
      *     // 消费当前近似解。
      * }
@@ -55,19 +59,19 @@ namespace emberfield::algorithms {
      */
     template <linalg::Scalar T, KrylovOperations<T> Operations, PreconditionAction<T> Precondition,
               IterationSink<T> Notify>
-    SolveResult<T> richardson(const RichardsonSolverOptions<T>& options, Operations& ops, Precondition& precondition,
-                              const Vector<T>& rhs, Vector<T>& x, Vector<T>& residual, Vector<T>& correction,
-                              Notify& notify) {
+    SolveResult<T> richardson(int maxIterations, T relativeTolerance, T absoluteTolerance, T omega, Operations& ops,
+                              Precondition& precondition, const Vector<T>& rhs, Vector<T>& x, Vector<T>& residual,
+                              Vector<T>& correction, Notify& notify) {
         const T normB = ops.norm(rhs);
-        const T tolerance = std::max(options.absoluteTolerance_, options.relativeTolerance_ * normB);
+        const T tolerance = std::max(absoluteTolerance, relativeTolerance * normB);
         ops.residual(rhs, x, residual);
         T norm = ops.norm(residual);
         notify({0, norm, tolerance, IterationKind::Initial, ResidualKind::True, {}});
 
         int iterations = 0;
-        while (std::isfinite(normB) && std::isfinite(norm) && norm > tolerance && iterations < options.maxIterations_) {
+        while (std::isfinite(normB) && std::isfinite(norm) && norm > tolerance && iterations < maxIterations) {
             precondition.apply(residual, correction);
-            ops.axpy(options.omega_, correction, x);
+            ops.axpy(omega, correction, x);
             ops.residual(rhs, x, residual);
             norm = ops.norm(residual);
             ++iterations;

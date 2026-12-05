@@ -6,6 +6,7 @@
  * @details 求解器负责矩阵与预条件资源的准备和复用，Core 负责数值迭代及终止报告。
  */
 #pragma once
+#include <Backend/Solver/Iterative/Options.cuh>
 #include <Backend/Solver/Iterative/Solver.cuh>
 #include <Backend/Solver/LinearAlgebra/IterationValidation.cuh>
 #include <Backend/Solver/Preconditioner/Identity.cuh>
@@ -141,8 +142,9 @@ namespace emberfield {
             s.x_.copyDataFrom(x);
             auto ops = s.context_.operations();
             auto notify = [this](const IterationInfo<T>& info) noexcept { this->notifyIteration(info); };
-            const auto result = algorithms::richardson(options_, ops, *preconditioner_, s.rhs_, s.x_, s.residual_,
-                                                       s.correction_, notify);
+            const auto result = algorithms::richardson(
+                options_.maxIterations_, options_.relativeTolerance_, options_.absoluteTolerance_, options_.omega_, ops,
+                *preconditioner_, s.rhs_, s.x_, s.residual_, s.correction_, notify);
             x.copyDataFrom(s.x_);
             return result;
         }

@@ -6,6 +6,7 @@
  * @details 求解器负责矩阵与预条件资源的准备和复用，Core 负责数值迭代及终止报告。
  */
 #pragma once
+#include <Backend/Solver/Iterative/Options.cuh>
 #include <Backend/Solver/Iterative/Solver.cuh>
 #include <Backend/Solver/LinearAlgebra/IterationValidation.cuh>
 #include <Backend/Solver/Preconditioner/Identity.cuh>
@@ -149,7 +150,7 @@ namespace emberfield {
     private:
         using State = iteration::CgResources<T, I>;
         /*!
-         * @brief 借用当前工作区与预条件动作执行 Core 迭代。
+         * @brief 传入已校验的迭代参数并借用当前工作区执行 Core 迭代。
          * @details 把 Core 产生的标量事件同步转发给当前观察者。
          * @pre 当前状态有效，内部右端和初值已经载入。
          * @return 不含外部写回操作的求解终止报告。
@@ -158,7 +159,9 @@ namespace emberfield {
             auto& s = *state_;
             auto observe = [this](const IterationInfo<T>& info) noexcept { this->notifyIteration(info); };
             auto operations = s.context_.operations();
-            return algorithms::cg(options_, operations, *preconditioner_, s.workspace(), observe);
+            return algorithms::cg(options_.maxIterations_, options_.relativeTolerance_, options_.absoluteTolerance_,
+                                  options_.residualRefreshInterval_, operations, *preconditioner_, s.workspace(),
+                                  observe);
         }
         PcgSolverOptions<T> options_; //!< 固定求解配置。
         std::unique_ptr<Preconditioner<T, I>> preconditioner_; //!< 独占可注入预条件组件。

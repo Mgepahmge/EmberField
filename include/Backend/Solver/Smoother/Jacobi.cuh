@@ -8,25 +8,13 @@
 #pragma once
 #include <Backend/Solver/LinearAlgebra/Diagonal.cuh>
 #include <Backend/Solver/LinearAlgebra/IterationValidation.cuh>
+#include <Backend/Solver/Smoother/Options.cuh>
 #include <Backend/Solver/Smoother/Smoother.cuh>
 #include <Core/Algorithms/Solver/Jacobi.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <cmath>
 
 namespace emberfield {
-    /**
-     * @struct emberfield::JacobiSmrOptions
-     * @brief 控制单次 Jacobi 平滑调用内部的扫描次数和权重。
-     *
-     * @details 每轮以此权重缩放逆对角乘残差所得的校正。外层可重复调用同一个已准备组件。
-     * @tparam T 权重的实数精度。
-     */
-    template <linalg::Scalar T>
-    struct JacobiSmrOptions {
-        int sweeps_{2}; //!< 单次调用的扫描次数，默认 2，至少为 1。
-        T weight_{T(2) / T(3)}; //!< 有限权重，取 (0, 2)，默认为 2/3。
-    };
-
     /**
      * @class emberfield::Jacobi
      * @brief 用固定次数的带权 Jacobi 扫描更新已有近似解。

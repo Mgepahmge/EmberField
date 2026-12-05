@@ -1,13 +1,13 @@
 /**
- * @file include/Core/DataStructure/Solver/Options.cuh
+ * @file include/Backend/Solver/Iterative/Options.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 定义 PCG、BiCGStab 与预条件 Richardson 的外层迭代配置。
+ * @brief 集中定义迭代求解器的参数。
  *
- * @details 三者共用迭代预算和基于右端二范数的停止阈值。Krylov 迭代另设真实残差刷新周期，
- * Richardson 配置外层校正的权重。Backend 的各求解器构造函数校验所属选项。
+ * @details 各 SolverOptions 配置外层预算、停止阈值及算法专用参数。
  */
 #pragma once
 #include <Core/DataStructure/Scalar.cuh>
+
 namespace emberfield {
     /**
      * @struct emberfield::PcgSolverOptions

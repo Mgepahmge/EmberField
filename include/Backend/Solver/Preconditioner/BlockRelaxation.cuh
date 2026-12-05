@@ -7,37 +7,13 @@
  * CSR、可选因子及校正工作区，并在每次应用中复用。
  */
 #pragma once
+#include <Backend/Solver/Preconditioner/Options.cuh>
 #include <Backend/Solver/Preconditioner/Preconditioner.cuh>
 #include <Backend/Solver/Shared/LocalRelaxation.cuh>
 #include <Backend/Solver/Shared/PreconditionerSmoothing.cuh>
 #include <cmath>
 
 namespace emberfield {
-    /**
-     * @struct emberfield::BlockRelaxationPreOptions
-     * @brief 配置分块、块内求解动作和候选资源预算。
-     *
-     * @details 使用均匀分块时，按 blockSize_ 划分连续行，末块可缩短。提供 blockOffsets_ 时，
-     * 每对相邻偏移定义一个半开行区间，首尾须覆盖整个矩阵，各块长度为 1 至 128。
-     * 动作决定允许配置的扫描次数及权重。默认用权重为 1 的对称 SOR，每块执行一次完整动作。
-     * 候选预算计入规范快照、块存储、工作向量及所计量的准备临时空间。
-     *
-     * @tparam T 松弛权重的实数精度，支持 float 和 double。
-     * @see emberfield::BlockRelaxation
-     */
-    template <linalg::Scalar T>
-    struct BlockRelaxationPreOptions {
-        LocalRelaxation method_{LocalRelaxation::Ssor}; //!< 块内求解动作，默认 Ssor。
-        T omega_{1}; //!< 松弛权重，默认 1。SOR 和 SSOR 取有限的 (0, 2)，Cholesky 取 1。
-        int localSweeps_{1}; //!< 单向 SOR 扫描次数，默认为 1，至少为 1。SSOR 与 Cholesky 固定为 1。
-        std::size_t blockSize_{32}; //!< 自动分块的行数，范围为 1 至 128，默认 32。
-        std::vector<std::size_t> blockOffsets_; //!< 可选连续分界，非空时 blockSize_ 须为 32。
-        std::size_t maxDeviceBytes_{
-            536870912}; //!< 候选资源预算，单位为字节，默认 512 MiB，须为正。旧状态及未计量的库临时资源另计。
-    };
-    template <linalg::Scalar T>
-    using BlockRelaxationOptions = BlockRelaxationPreOptions<T>; //!< 兼容原有局部预条件调用。
-
     /**
      * @class emberfield::BlockRelaxation
      * @brief 用独立局部块的松弛或三角求解构造块 Jacobi 型校正。

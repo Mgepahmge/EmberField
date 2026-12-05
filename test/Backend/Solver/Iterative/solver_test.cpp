@@ -1,6 +1,7 @@
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
 #include <Backend/Solver/Iterative/Richardson.cuh>
 #include <Backend/Solver/Preconditioner/Amg.cuh>
+#include <Backend/Solver/Preconditioner/BlockRelaxation.cuh>
 #include <Backend/Solver/Preconditioner/Identity.cuh>
 #include <Backend/Solver/Preconditioner/Jacobi.cuh>
 #include <Backend/Solver/Smoother/BiCgStab.cuh>

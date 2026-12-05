@@ -9,7 +9,6 @@
 #pragma once
 #include <Core/Algorithms/Solver/KrylovContracts.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
-#include <Core/DataStructure/Solver/Options.cuh>
 #include <algorithm>
 #include <cmath>
 /**
@@ -50,7 +49,7 @@ namespace emberfield::algorithms {
      * // operations 已绑定矩阵，precondition 已准备，observe 为无异常观察回调。
      * // 以下六个设备向量已经分配在同一设备，且各自使用不同的存储。
      * emberfield::algorithms::CgWorkspace<double> work{rhs, x, r, z, p, product};
-     * const auto result = emberfield::algorithms::cg(options, operations, precondition, work, observe);
+     * const auto result = emberfield::algorithms::cg(200, 1e-8, 0.0, 25, operations, precondition, work, observe);
      * @endcode
      *
      * @see emberfield::algorithms::cg
@@ -91,17 +90,21 @@ namespace emberfield::algorithms {
      * @tparam Operations 满足 KrylovOperations 的运算类型。
      * @tparam Precondition 满足 PreconditionAction 的固定线性对称正定动作。
      * @tparam Observer 满足 IterationSink 的观察回调。
-     * @param[in] options 已校验的非负迭代预算和容差、正刷新周期。
+     * @param[in] maxIterations 非负的迭代预算，零表示只检查初值。
+     * @param[in] relativeTolerance 有限且处于 [0, 1) 的相对容差，乘以右端二范数参与停止判断。
+     * @param[in] absoluteTolerance 有限非负的绝对容差，与残差二范数同量纲。
+     * @param[in] residualRefreshInterval 正的真实残差刷新周期，单位为迭代轮。
      * @param[in,out] operations 已绑定同一矩阵的运算资源。
      * @param[in,out] precondition 已准备的预条件动作。
      * @param[in,out] s 只读右端、原地解与四个可写工作向量。
      * @param[in,out] observe 同步无异常回调。
+     * @pre 调用方已按上述范围校验迭代参数。
      * @pre 矩阵及预条件动作满足数学契约，向量等长、同设备、全局存储且互不重叠。
      * @return 最终状态、迭代计数和真实残差。零右端时相对残差字段取绝对残差。
      * @note 运算异常传播，可写向量可能已部分更新。
      *
      * @code{.cpp}
-     * const auto report = cg(options, operations, precondition, work, observe);
+     * const auto report = cg(200, 1e-8, 0.0, 25, operations, precondition, work, observe);
      * if (report.status_ == SolveStatus::Converged) {
      *     // work.x_ 保存满足阈值的近似解。
      * }
@@ -110,8 +113,8 @@ namespace emberfield::algorithms {
      */
     template <linalg::Scalar T, class Operations, class Precondition, class Observer>
         requires KrylovOperations<Operations, T> && PreconditionAction<Precondition, T> && IterationSink<Observer, T>
-    SolveResult<T> cg(const PcgSolverOptions<T>& options, Operations& operations, Precondition& precondition,
-                      CgWorkspace<T> s, Observer& observe) {
+    SolveResult<T> cg(int maxIterations, T relativeTolerance, T absoluteTolerance, int residualRefreshInterval,
+                      Operations& operations, Precondition& precondition, CgWorkspace<T> s, Observer& observe) {
         const auto finish = [&](SolveStatus status, int iterations, T normB, T tolerance) -> SolveResult<T> {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::Cg::finish", emberfield::NvtxColor::Magenta);
 
@@ -134,7 +137,7 @@ namespace emberfield::algorithms {
 
 
         const T normB = operations.norm(s.rhs_);
-        const T tolerance = std::max(options.absoluteTolerance_, options.relativeTolerance_ * normB);
+        const T tolerance = std::max(absoluteTolerance, relativeTolerance * normB);
         operations.residual(s.rhs_, s.x_, s.r_);
         T residual = operations.norm(s.r_);
         observe({0, residual, tolerance, IterationKind::Initial, ResidualKind::True, {}});
@@ -146,7 +149,7 @@ namespace emberfield::algorithms {
         }
         T previousRho = 0;
         bool fresh = true;
-        for (int k = 0; k < options.maxIterations_; ++k) {
+        for (int k = 0; k < maxIterations; ++k) {
             EMBERFIELD_NVTX_SCOPE("emberfield::Cg::iteration");
             const int iterations = k + 1;
             precondition.apply(s.r_, s.z_);
@@ -187,7 +190,7 @@ namespace emberfield::algorithms {
             if (!std::isfinite(residual)) {
                 return finish(SolveStatus::NonFinite, iterations, normB, tolerance);
             }
-            const bool refreshed = residual <= tolerance || iterations % options.residualRefreshInterval_ == 0;
+            const bool refreshed = residual <= tolerance || iterations % residualRefreshInterval == 0;
             if (refreshed) {
                 EMBERFIELD_NVTX_SCOPE("emberfield::Cg::residualRefresh");
                 operations.residual(s.rhs_, s.x_, s.r_);
@@ -203,6 +206,6 @@ namespace emberfield::algorithms {
             }
             previousRho = rho;
         }
-        return finish(SolveStatus::MaxIterations, options.maxIterations_, normB, tolerance);
+        return finish(SolveStatus::MaxIterations, maxIterations, normB, tolerance);
     }
 } // namespace emberfield::algorithms

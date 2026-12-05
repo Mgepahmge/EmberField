@@ -7,24 +7,9 @@
  */
 #pragma once
 #include <Backend/Solver/Shared/KrylovSmoothing.cuh>
+#include <Backend/Solver/Smoother/Options.cuh>
 
 namespace emberfield {
-    /**
-     * @struct emberfield::CgSmrOptions
-     * @brief 配置每次 CG 平滑的预算及真实残差规则。
-     *
-     * @details 配置在构造时校验。零预算只评估初值，不推进迭代。
-     * 相对容差在适配器内固定为零。刷新间隔只控制周期性刷新，候选达标时和退出时也可重算真实残差。
-     *
-     * @tparam T 绝对残差阈值的实数精度，支持 float 和 double。
-     */
-    template <linalg::Scalar T>
-    struct CgSmrOptions {
-        int maxIterations_{2}; //!< 单次调用的迭代预算，默认 2，允许 0。
-        T absoluteTolerance_{0}; //!< 有限非负的绝对残差阈值，默认 0。
-        int residualRefreshInterval_{50}; //!< 真实残差刷新间隔，默认 50 轮，至少为 1。
-    };
-
     /**
      * @brief 用有限预算的 CG 更新当前近似解。
      *
@@ -62,5 +47,5 @@ namespace emberfield {
      * @endcode
      */
     template <linalg::Scalar T, CsrIndex I = int>
-    using CgSmoother = iteration::KrylovSmoothing<T, I, CgSmrOptions<T>, PcgSolverOptions<T>>;
+    using CgSmoother = iteration::KrylovSmoothing<T, I, CgSmrOptions<T>, true>;
 } // namespace emberfield

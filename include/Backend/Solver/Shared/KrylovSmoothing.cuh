@@ -20,15 +20,12 @@ namespace emberfield::iteration {
      * @tparam T 实数精度。
      * @tparam I CSR 索引。
      * @tparam Options 对应平滑器的配置类型。
-     * @tparam EngineOptions 对应 Core 迭代的配置类型。
+     * @tparam ConjugateGradient 为 true 时使用 CG，否则使用 BiCGStab。
      */
-    template <linalg::Scalar T, CsrIndex I, class Options, class EngineOptions>
-        requires std::same_as<EngineOptions, PcgSolverOptions<T>> ||
-        std::same_as<EngineOptions, BiCgStabSolverOptions<T>>
+    template <linalg::Scalar T, CsrIndex I, class Options, bool ConjugateGradient>
     class KrylovSmoothing final : public Smoother<T, I> {
-        static constexpr bool conjugateGradient = std::same_as<EngineOptions, PcgSolverOptions<T>>;
         using Resources =
-            std::conditional_t<conjugateGradient, iteration::CgResources<T, I>, iteration::BiCgStabResources<T, I>>;
+            std::conditional_t<ConjugateGradient, iteration::CgResources<T, I>, iteration::BiCgStabResources<T, I>>;
 
     public:
         /** @brief 构造执行器。 @param[in] options 迭代预算、绝对容差和刷新周期。 */
@@ -63,14 +60,16 @@ namespace emberfield::iteration {
             auto operations = state.context_.operations();
             auto observe = [](const IterationInfo<T>&) noexcept {};
             IdentityAction identity;
-            const EngineOptions parameters{options_.maxIterations_, T(0), options_.absoluteTolerance_,
-                                           options_.residualRefreshInterval_};
             SolveResult<T> result;
-            if constexpr (conjugateGradient) {
-                result = algorithms::cg(parameters, operations, identity, state.workspace(), observe);
+            if constexpr (ConjugateGradient) {
+                result =
+                    algorithms::cg(options_.maxIterations_, T(0), options_.absoluteTolerance_,
+                                   options_.residualRefreshInterval_, operations, identity, state.workspace(), observe);
             }
             else {
-                result = algorithms::biCgStab(parameters, operations, identity, state.workspace(), observe);
+                result = algorithms::biCgStab(options_.maxIterations_, T(0), options_.absoluteTolerance_,
+                                              options_.residualRefreshInterval_, operations, identity,
+                                              state.workspace(), observe);
             }
             if (result.status_ != SolveStatus::Converged && result.status_ != SolveStatus::MaxIterations) {
                 throw std::runtime_error("Krylov smoothing failed");

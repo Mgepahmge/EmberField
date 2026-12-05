@@ -16,41 +16,18 @@
  */
 #pragma once
 #include <Backend/Solver/LinearAlgebra/IterationValidation.cuh>
+#include <Backend/Solver/Preconditioner/Options.cuh>
 #include <Backend/Solver/Preconditioner/Preconditioner.cuh>
 #include <Backend/Solver/Smoother/Jacobi.cuh>
 #include <Backend/Solver/Smoother/Smoother.cuh>
 #include <Core/Algorithms/Solver/AmgHierarchy.cuh>
 #include <Core/Algorithms/Solver/MultigridCycle.cuh>
-#include <Core/DataStructure/Solver/AmgCycle.cuh>
 #include <array>
 #include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 namespace emberfield {
-    /**
-     * @struct emberfield::AmgPreOptions
-     * @brief 保存 AMG 的粗化策略、循环类型和细层平滑开关。
-     *
-     * @details 层号从零开始，maxLevels_ 包含输入矩阵所在的首层。粗层尺寸是停止粗化的目标，
-     * 实际末层也可能因空强图或无有效收缩而大于该值。前后平滑开关只控制相应阶段是否启用，
-     * 扫描次数和权重由该阶段的平滑器配置提供。
-     *
-     * @tparam T 保存强连接阈值的实数类型，支持 float 和 double。
-     * @see emberfield::Amg
-     */
-    template <linalg::Scalar T>
-    struct AmgPreOptions {
-        int maxLevels_{20}; //!< 层数上限，取 1 至 20，包含首层。
-        int coarseRows_{64}; //!< 停止粗化的目标阶数，取 1 至 64。
-        int matchingRounds_{8}; //!< 每个匹配阶段的同步轮数，取 1 至 8。
-        bool preSmooth_{true}; //!< 是否启用细层前平滑。
-        bool postSmooth_{true}; //!< 是否启用细层后平滑。
-        T strengthThreshold_{T(0.25)}; //!< 相对于行内最大非对角绝对值的有限阈值，取 [0, 1]。
-        bool absorbSingletons_{true}; //!< 两轮单点吸收。
-        bool compactSortKeys_{false}; //!< 使用紧凑坐标键。
-        AmgCycle cycle_{AmgCycle::V}; //!< 循环类型。
-    };
     /**
      * @struct emberfield::AmgLevelStatistics
      * @brief 记录已准备层矩阵的规模及其向下一层粗化的聚合分布。
@@ -610,6 +587,4 @@ namespace emberfield {
         SmootherFactories factories_; //!< 可注入平滑器工厂。
         std::unique_ptr<State> state_; //!< 最近成功状态。
     };
-    template <linalg::Scalar T>
-    using AmgOptions = AmgPreOptions<T>; //!< 兼容原有 AMG 配置名。
 } // namespace emberfield

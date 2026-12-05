@@ -9,7 +9,6 @@
 #pragma once
 #include <Core/Algorithms/Solver/KrylovContracts.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
-#include <Core/DataStructure/Solver/Options.cuh>
 #include <algorithm>
 #include <cmath>
 /**
@@ -32,7 +31,7 @@ namespace emberfield::algorithms {
      * 各向量已分配，operations 与 precondition 已针对同一矩阵准备。
      * @code{.cpp}
      * BiCgStabWorkspace<double> work{rhs, x, residual, shadow, p, v, s, t, preconditionedP, preconditionedS};
-     * const auto report = biCgStab(options, operations, precondition, work, observer);
+     * const auto report = biCgStab(200, 1e-8, 0.0, 25, operations, precondition, work, observer);
      * if (report.status_ == SolveStatus::Converged) {
      *     // x 中保存通过真实残差检查的解。
      * }
@@ -78,11 +77,15 @@ namespace emberfield::algorithms {
      * @tparam Operations 满足 KrylovOperations 的运算类型。
      * @tparam Precondition 满足 PreconditionAction 的固定线性右预条件动作。
      * @tparam Observer 满足 IterationSink 的回调类型。
-     * @param[in] options 已验证的迭代预算、容差及正刷新周期。
+     * @param[in] maxIterations 非负的迭代预算，零表示只检查初值。
+     * @param[in] relativeTolerance 有限且处于 [0, 1) 的相对容差，乘以右端二范数参与停止判断。
+     * @param[in] absoluteTolerance 有限非负的绝对容差，与残差二范数同量纲。
+     * @param[in] residualRefreshInterval 正的真实残差刷新周期，单位为迭代轮。
      * @param[in,out] operations 已绑定系数矩阵的执行资源。
      * @param[in,out] precondition 已准备的同源右预条件动作。
      * @param[in,out] s 包含输入右端、原地解及八个工作向量的借用视图。
      * @param[in,out] observe 同步无异常观察回调。
+     * @pre 调用方已按上述范围校验迭代参数。
      * @pre 向量等长、同设备、使用全局存储且互不重叠。调用方保证预条件动作满足递推要求。
      * @return 终止状态、迭代计数和最终真实残差。零右端时相对残差字段取绝对残差。
      * @note 借用运算抛出的异常向上传播，近似解或工作向量可能已局部更新。
@@ -90,8 +93,9 @@ namespace emberfield::algorithms {
      */
     template <linalg::Scalar T, class Operations, class Precondition, class Observer>
         requires KrylovOperations<Operations, T> && PreconditionAction<Precondition, T> && IterationSink<Observer, T>
-    SolveResult<T> biCgStab(const BiCgStabSolverOptions<T>& options, Operations& operations, Precondition& precondition,
-                            BiCgStabWorkspace<T> s, Observer& observe) {
+    SolveResult<T> biCgStab(int maxIterations, T relativeTolerance, T absoluteTolerance, int residualRefreshInterval,
+                            Operations& operations, Precondition& precondition, BiCgStabWorkspace<T> s,
+                            Observer& observe) {
         const auto finish = [&](SolveStatus status, int iterations, T normB, T tolerance) -> SolveResult<T> {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::BiCgStab::finish", emberfield::NvtxColor::Magenta);
 
@@ -114,7 +118,7 @@ namespace emberfield::algorithms {
 
 
         const T normB = operations.norm(s.rhs_);
-        const T tolerance = std::max(options.absoluteTolerance_, options.relativeTolerance_ * normB);
+        const T tolerance = std::max(absoluteTolerance, relativeTolerance * normB);
         operations.residual(s.rhs_, s.x_, s.r_);
         T residual = operations.norm(s.r_);
         observe({0, residual, tolerance, IterationKind::Initial, ResidualKind::True, {}});
@@ -127,7 +131,7 @@ namespace emberfield::algorithms {
         operations.copy(s.r_, s.shadow_);
         T rhoPrevious = 1, alpha = 1, omega = 1;
         bool fresh = true;
-        for (int k = 0; k < options.maxIterations_; ++k) {
+        for (int k = 0; k < maxIterations; ++k) {
             EMBERFIELD_NVTX_SCOPE("emberfield::BiCgStab::iteration");
             const int iterations = k + 1;
             const T rho = operations.dot(s.shadow_, s.r_);
@@ -205,7 +209,7 @@ namespace emberfield::algorithms {
             if (!std::isfinite(residual)) {
                 return finish(SolveStatus::NonFinite, iterations, normB, tolerance);
             }
-            const bool refreshed = residual <= tolerance || iterations % options.residualRefreshInterval_ == 0;
+            const bool refreshed = residual <= tolerance || iterations % residualRefreshInterval == 0;
             if (refreshed) {
                 EMBERFIELD_NVTX_SCOPE("emberfield::BiCgStab::residualRefresh");
                 operations.residual(s.rhs_, s.x_, s.r_);
@@ -222,6 +226,6 @@ namespace emberfield::algorithms {
             }
             rhoPrevious = rho;
         }
-        return finish(SolveStatus::MaxIterations, options.maxIterations_, normB, tolerance);
+        return finish(SolveStatus::MaxIterations, maxIterations, normB, tolerance);
     }
 } // namespace emberfield::algorithms
