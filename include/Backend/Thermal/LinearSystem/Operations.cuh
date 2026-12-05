@@ -1,82 +1,74 @@
 /**
  * @file include/Backend/Thermal/LinearSystem/Operations.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 构造和验证可求解的热传导线性系统。
+ * @brief 构造及检查热传导离散系统。
  *
- * @details 入口检查 CSR 模式、载荷及温度向量，调度稳态、后向 Euler 或规定温度消元。后向 Euler 用相同 CSR
- * 模式组合空间与容量项， 再形成历史和当前载荷。
- *
- * 候选矩阵及右端项在验证成功后以独立系统发布。时变工作流可通过专用计划重用固定消元数据。
- */
-/**
- * @namespace emberfield::systems::detail
- * @brief 固定时间离散资源的内部执行组件。
+ * @details 由空间项和容量项建立稳态或瞬态系统，按规定温度修改方程，另行提供温度场检查和投影。
  */
 
 #pragma once
 #include <Backend/FEM/Assembly/Operations.cuh>
 /**
- * @brief 与网格、材料和求解器解耦的设备线性系统运算。 */
+ * @namespace emberfield::systems
+ * @brief 提供热系统构造、温度状态校验和约束消元。
+ */
 namespace emberfield::systems {
     /*!
-     * @brief 复制温度场并覆盖规定自由度。
+     * @brief 复制温度并覆盖规定自由度。
      *
-     * @details
-     * 先检查原温度场的有限性与非负性，再确认约束有序唯一，值和编号长度一致。将原向量复制后，仅在设备上更新受约束的位置。
+     * @details 先检查整个输入温度场，再校验并上传编号与规定值，在新副本上覆盖约束位置。约束为空时仍返回副本。
      *
-     * 空约束也为调用方提供独立副本。该操作只得到符合本步规定值的状态，物理历史由会话决定何时接受。
-     * @param[in] state 全维候选温度。
-     * @param[in] dofs 严格递增编号。
-     * @param[in] values 非负有限规定值。
-     * @pre 候选温度有限非负且为当前设备global。
-     * @return 独立副本，输入不变。
-     * @throws std::invalid_argument 形状、编号或温度错误；资源/CUDA异常传播。
+     * @par 投影与历史验收
+     * 投影可用于生成满足规定温度的初始状态。原温度向量的每项在覆盖前都须经过有限性和非负检查。
+     * 约束位置原先可与规定值不同，非约束位置沿用输入。需要检查一个已接受状态是否满足规定值时，
+     * 可调用 validateTemperatureState()。
      *
-     * @code{.cpp}
-     * previous = projectTemperatureState(solution, dofs, g);
-     * @endcode
+     * @param[in] state 非空且全部有限、非负的绝对温度向量。
+     * @param[in] dofs 严格递增、互不重复且在向量范围内的零基自由度编号，可为空。
+     * @param[in] values 与编号逐项对应的规定温度，单位 K。
+     * @pre 矩阵及向量采用当前设备上的全局存储，外部写入已完成。
+     * @return 拥有独立分配的投影结果。
+     * @throws std::invalid_argument 输入的形状、设备、结构或数值违反约束。
+     * @throws CudaError 设备运算或数据传输失败。
      */
     [[nodiscard]] Vector<double> projectTemperatureState(const Vector<double>& state,
                                                          std::span<const std::uint64_t> dofs,
                                                          std::span<const double> values);
     /*!
-     * @brief 核对温度向量的物理范围与规定值。
+     * @brief 验证温度场的物理范围及约束值。
      *
-     * @details
-     * 验证非空向量、设备内存与约束数组，并检查规定 DOF 严格递增且每项为有限非负 K
-     * 值。设备端随后检查全场温度及约束处的值是否匹配。
+     * @details 检查全部分量有限且非负，并对受约束自由度执行精确数值比较。设备校验失败时报告输入无效。
      *
-     * 此入口只读取温度，不进行投影或修改。由 Kernel 写入的数值标志同步回读，作为调用约束异常传播。
-     * @param[in] state 完整绝对温度。
-     * @param[in] dofs 严格递增约束编号。
-     * @param[in] values 等长非负有限值。
-     * @pre 当前设备global，非空，温度有限非负；约束值必须精确匹配。
-     * @note 本函数无返回值。
+     * @par 约束匹配
+     * 先校验两组主机数组长度相等，编号严格递增且在范围内，规定值有限且非负。
+     * 再将编号和值送往设备，核对每项温度及相应约束。空约束仍检查全部温度的物理范围。
+     * 该检查要求规定位置与给定值精确相等，调用方应提供对应历史时刻的规定温度。
      *
-     * @code{.cpp}
-     * validateTemperatureState(previous, dofs, g);
-     * @endcode
+     * @param[in] state 待检查的非空绝对温度向量。
+     * @param[in] dofs 严格递增、互不重复且在向量范围内的零基自由度编号，可为空。
+     * @param[in] values 与编号逐项对应的规定温度，单位 K。
+     * @pre 矩阵及向量采用当前设备上的全局存储，外部写入已完成。
+     * @throws std::invalid_argument 输入的形状、设备、结构或数值违反约束。
+     * @throws CudaError 设备运算或数据传输失败。
      */
     void validateTemperatureState(const Vector<double>& state, std::span<const std::uint64_t> dofs,
                                   std::span<const double> values);
     using Matrix = assembly::Matrix; //!< 64位规范CSR。
     /*!
-     * @brief 无复制校验空间矩阵及载荷。
+     * @brief 核查空间矩阵及载荷是否满足系统输入契约。
      *
-     * @details
-     * 先核对空间矩阵非空、规范、含完整对角且系数有限，再按矩阵的维度和设备验证载荷。检查完成后仍可将同一CSR模式用于组合和消元。
+     * @details 分别验证矩阵结构和数值，以及载荷的阶数、设备和有限性。检查在设备上执行，输入保持只读。
      *
-     * 该入口借用输入并在设备上做数值检查，不创建新的系统。它可用于验证刚完成的热组装模型，决定是否允许下游求解器读取。
+     * @par 结构与状态
+     * 按行检查列索引是否有序且唯一，确认所有行都有对角条目，并检查系数和载荷有限性。
+     * 检查使用设备侧状态并同步读取结果，可用于验证装配输出是否能进入系统构造。
+     * 矩阵的正定性、边界锚定及载荷相容性由相应的上层流程判断。
      *
-     * @throws std::invalid_argument 空间矩阵或载荷违背结构、设备或有限值约束。
-     *
-     * @param[in] spatial 非空方阵。
-     * @param[in] load 等维向量。
-     * @pre 当前设备global。
-     * @note 无返回；形状、CSR或非有限值抛invalid_argument，CUDA异常传播。
-     * @code{.cpp}
-     * validateSystemValues(s, f);
-     * @endcode
+     * @param[in] spatial 当前设备上的非空规范 CSR 方阵，每行有对角条目，系数有限。
+     * @param[in] load 等阶有限载荷。
+     * @pre 矩阵及向量采用当前设备上的全局存储，外部写入已完成。
+     * @throws std::invalid_argument 输入的形状、设备、结构或数值违反约束。
+     * @throws CudaError 设备运算或数据传输失败。
      */
     void validateSystemValues(const Matrix& spatial, const Vector<double>& load);
     class LinearSystem;
@@ -85,29 +77,38 @@ namespace emberfield::systems {
     }
     /**
      * @class emberfield::systems::LinearSystem
-     * @brief 组合拥有最终矩阵与右端项，不混入求解器或初猜。
-     * @details 工厂验证有限性和规范结构，输出global存储；复制独立拥有设备数据。
+     * @brief 持有可交给线性求解器的系数矩阵及等阶右端。
+     *
+     * @details 系统工厂提交成对的矩阵和载荷。稳态入口保存空间系统的副本，时间步入口组合空间及容量项。
+     * 规定温度消元返回新的完整系统。矩阵的行列与右端沿用装配编号，结果可独立于源系统使用。
+     *
+     * @par 借用与求解
+     * matrix() 与 rhs() 借出的引用依赖系统对象存活。求解器在准备阶段接收矩阵，
+     * 调用方另行管理解向量与初值。系数变化时应重新准备求解器。
+     *
+     *
+     * @par 使用示例
      * @code{.cpp}
-     * solver.setup(system.matrix());
-     * auto result = solver.apply(system.rhs(), x);
+     * #include <Backend/Thermal/LinearSystem/Operations.cuh>
+     *
+     * emberfield::systems::LinearSystem constrainSteadySystem(
+     *     const emberfield::systems::Matrix& spatial, const emberfield::Vector<double>& load,
+     *     std::span<const std::uint64_t> dofs, std::span<const double> values) {
+     *     const auto original = emberfield::systems::buildSteadySystem(spatial, load);
+     *     return emberfield::systems::applyDirichlet(original, dofs, values);
+     * }
      * @endcode
      */
     class LinearSystem {
     public:
         /*!
-         * @brief 矩阵，无参数无前提。
-         * @return 生命周期内只读引用。
-         * @code{.cpp}
-         * auto& a = s.matrix();
-         * @endcode
+         * @brief 借用系统的系数矩阵。
+         * @return 系统对象持有的只读 CSR 引用。
          */
         [[nodiscard]] const Matrix& matrix() const noexcept { return matrix_; }
         /*!
-         * @brief 右端项，无参数无前提。
-         * @return 生命周期内只读引用。
-         * @code{.cpp}
-         * auto& b = s.rhs();
-         * @endcode
+         * @brief 借用求解右端。
+         * @return 系统对象持有的只读向量引用。
          */
         [[nodiscard]] const Vector<double>& rhs() const noexcept { return rhs_; }
 
@@ -119,82 +120,82 @@ namespace emberfield::systems {
          * @param[in] rhs 右端。
          * @pre 同维同设备且有效。
          * @note 无返回。
-         * @code{.cpp}
-         * LinearSystem s(std::move(a), std::move(b));
-         * @endcode
          */
         LinearSystem(Matrix matrix, Vector<double> rhs) : matrix_(std::move(matrix)), rhs_(std::move(rhs)) {}
         Matrix matrix_; //!< 拥有矩阵及完整稀疏图。
         Vector<double> rhs_; //!< 拥有全维度右端项。
     };
     /*!
-     * @brief 独立复制稳态方程。
+     * @brief 构造独立的稳态线性系统。
      *
-     * @details 采用完整空间矩阵和热载荷作为稳态离散方程，先验证 CSR 结构及载荷数值，再复制到独立拥有的系统对象。
+     * @details 先检查空间矩阵和载荷的结构、设备与有限性，再复制两者。调用方可随后单独施加规定温度。
      *
-     * 入口保留原始矩阵与载荷，后续可据此恢复热反力与核算能量。规定温度由独立的 Dirichlet 消元入口处理。
+     * @par 构造结果
+     * 空间矩阵可包含已装配的导热和对流项，载荷可包含源、通量和环境温度项。
+     * 入口保存当前完整稀疏模式。后续施加规定温度时，可基于该未消元结果保留结构并重建右端。
      *
-     * @throws std::invalid_argument 空间矩阵或载荷违背结构、设备或有限值约束。
-     *
-     * @param[in] spatial 空间项S。
-     * @param[in] load 全载荷。
-     * @pre 当前设备global，非空方阵，CSR行内排序唯一且每行有对角，输入有限。
-     * @return A=S,b=f；参数错误invalid_argument，资源异常传播。
-     * @code{.cpp}
-     * auto s = buildSteadySystem(spatial, load);
-     * @endcode
+     * @param[in] spatial 当前设备上的非空规范 CSR 方阵，每行有对角条目，系数有限。
+     * @param[in] load 与矩阵等阶的有限载荷，单位 W。
+     * @pre 矩阵及向量采用当前设备上的全局存储，外部写入已完成。
+     * @return 持有输入副本的系统。
+     * @throws std::invalid_argument 输入的形状、设备、结构或数值违反约束。
+     * @throws CudaError 设备运算或数据传输失败。
      */
     [[nodiscard]] LinearSystem buildSteadySystem(const Matrix& spatial, const Vector<double>& load);
     /*!
-     * @brief 从空间、容量、外载荷和历史温度构造实际步长系统。
+     * @brief 按给定实际步长构造后向 Euler 系统。
      *
-     * @details
-     * 验证空间和容量的规范模式以及向量尺寸、设备和有限性。按相同 CSR 槽组合 A=S+M/dt，同时使用 M/dt
-     * 对已接受的历史向量做乘法并加当前载荷， 得到右端。
+     * @details 验证两矩阵模式完全一致，在独立候选中计算 A = K + M/dt。复用本次生成的 M/dt 乘法上下文，形成 b = f +
+     * (M/dt)*Tprev。成功后返回完整系统，可继续施加本步的规定温度。
      *
-     * 返回的是未施加本步规定温度的候选系统。固定步长及矩阵的重复场景可由 BackwardEulerPlan 复用准备状态。
-     * @param[in] spatial 空间项。
-     * @param[in] capacity 一致容量。
-     * @param[in] load 载荷。
-     * @param[in] previous 完整上一时刻场。
-     * @param[in] timeStep 实际秒数。
-     * @pre 同规范模式、设备与维数，输入有限，timeStep正有限。
-     * @return 新拥有系统；非法参数invalid_argument，数值范围失败overflow_error，资源异常传播。
+     * @par 输入与计算顺序
+     * 1. 校验正有限步长、两矩阵的规范 CSR 结构及向量。两个矩阵的行偏移和列索引须逐项一致。
+     * 2. 复制输入矩阵并缩放容量系数。按对应存储槽相加得到 A，保留原 CSR 模式。
+     * 3. 为缩放后的容量矩阵建立乘法计划，将历史温度映射为历史载荷，再叠加本步外载荷。
+     *    设备检查通过后，矩阵和右端一起返回。候选数值异常不会发布部分系统。
      *
-     * @code{.cpp}
-     * // previous 是已接受的温度，dt 是当前候选步的实际长度。
-     * const auto system = buildBackwardEulerSystem(spatial, capacity, load, previous, dt);
-     * const auto constrained = applyDirichlet(system, fixedDofs, fixedTemperatures);
+     * @par 历史状态和复用
+     * 历史温度按完整自由度排序。该入口检查尺寸、设备和有限性，
+     * 相对于上一步规定值的物理状态检查由时间推进调用层完成。
+     * 固定矩阵、步长和约束集合的多步计算可由 BackwardEulerPlan 复用准备结果。
      *
-     * // x 与该系统同设备、同维数，调用者已准备初值。
-     * solver.setup(constrained.matrix());
-     * const auto result = solver.apply(constrained.rhs(), x);
-     * if (result.status_ == emberfield::SolveStatus::Converged) {
-     *     // 继续对当前候选做物理验收。
-     * }
-     * @endcode
+     * @param[in] spatial 当前设备上的非空规范 CSR 方阵，每行有对角条目，系数有限。
+     * @param[in] capacity 与空间矩阵具有相同 CSR 偏移和列索引的有限容量矩阵。
+     * @param[in] load 本步载荷。
+     * @param[in] previous 等阶有限历史温度。
+     * @param[in] timeStep 实际正有限时间步长，单位 s。
+     * @pre 矩阵及向量采用当前设备上的全局存储，外部写入已完成。
+     * @return 独立拥有组合矩阵及右端的系统。
+     * @throws std::invalid_argument 输入的形状、设备、结构或数值违反约束。
+     * @throws CudaError 设备运算或数据传输失败。
+     * @throws std::overflow_error 组合矩阵或右端数值不可表示。
      */
     [[nodiscard]] LinearSystem buildBackwardEulerSystem(const Matrix& spatial, const Matrix& capacity,
                                                         const Vector<double>& load, const Vector<double>& previous,
                                                         double timeStep);
     /*!
-     * @brief 在保持 CSR 模式的前提下对线性系统施加规定温度。
+     * @brief 保持 CSR 模式并施加规定温度。
      *
      * @details
-     * 检查规定 DOF
-     * 严格升序且均在系统范围，数值须有限。根据给定自由度和温度建立设备掩码与全长规定值，再执行列贡献转移、规定行替换及对应右端更新。
+     * 生成约束掩码和规定值。自由行的右端扣除规定列所对应的贡献，规定行置单位对角并写入规定值，其余受影响的系数保持结构位置并写零。
      *
-     * 输出独立于输入，仍使用原有的结构槽。这样上层可重用模式并保留未消元输入用于残差或反力估算。
-     * @param[in] system 未约束系统。
-     * @param[in] dofs 严格递增的全局规定值编号。
-     * @param[in] values 等长有限规定值。
-     * @pre 编号合法，当前设备匹配。
-     * @return 新系统；空约束为副本，全约束为单位阵；输入不变。
-     * @throws std::invalid_argument 约束错误；数值失败overflow_error，资源异常传播。
+     * @par 从原系统消元
+     * 用未消元矩阵计算每个自由行受规定列影响的右端修正，然后把对应列系数写零。
+     * 规定行的对角写 1，其余槽写零。结果与源系统使用相同的行偏移和列索引，零值留在原槽位。
+     * 空约束时返回独立结果。若同一方程在后续时刻采用新的规定值，应从未消元系统重建，
+     * 以便右端修正仍能读取原规定列系数。
      *
-     * @code{.cpp}
-     * auto constrained = applyDirichlet(system, fixedDofs, fixedTemperatures);
-     * @endcode
+     * 例如两行系统的第一行为 4*T0 - T1 = 10，若规定 T1 = 300 K，
+     * 自由行的右端变为 310，原 T1 列槽写零，规定行变为 T1 = 300。
+     *
+     * @param[in] system 待消元且满足已构建系统契约的方程。
+     * @param[in] dofs 严格递增、互不重复且在向量范围内的零基自由度编号，可为空。
+     * @param[in] values 与编号逐项对应的规定温度，单位 K。
+     * @pre 矩阵及向量采用当前设备上的全局存储，外部写入已完成。
+     * @return 独立拥有消元矩阵和修正右端的系统。
+     * @throws std::invalid_argument 输入的形状、设备、结构或数值违反约束。
+     * @throws CudaError 设备运算或数据传输失败。
+     * @throws std::overflow_error 消元结果不可表示。
      */
     [[nodiscard]] LinearSystem applyDirichlet(const LinearSystem& system, std::span<const std::uint64_t> dofs,
                                               std::span<const double> values);

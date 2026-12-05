@@ -1,16 +1,9 @@
 /**
  * @file include/Backend/Solver/Shared/LocalBlockExecution.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 持有 GPU 局部块动作的矩阵数据和可写工作区。
+ * @brief 管理 GPU 块内校正的设备数据及工作区。
  *
- * @details 构造阶段按给定块边界与预算建立局部数据，Core
- * 完成提取、扫描和可选因子分解。调用阶段复制输入、执行局部动作、核查设备状态，再提交输出。
- *
- * 设备状态与工作向量可以顺序复用。对角动作也复用 Core 的有限性和设备运算契约。
- */
-/**
- * @namespace emberfield::iteration
- * @brief 提供求解器组件共用的执行资源。
+ * @details 构造固定局部动作，应用阶段负责暂存右端和校验后写回。Core 负责块数据提取及数值计算。
  */
 
 #pragma once
@@ -20,52 +13,69 @@
 #include <memory>
 
 /**
- * @brief 预条件模块共享的内部设备运算；所有实例仅允许串行调用。
+ * @brief 提供分块平滑和预条件主体共用的内部执行资源。
  */
 namespace emberfield::iteration {
 
     /**
      * @class emberfield::iteration::LocalBlockExecution
-     * @brief 持有块内矩阵和固定局部动作的设备资源。
+     * @brief 在给定设备上准备并复用一个固定的分块校正动作。
      *
-     * @details
-     * 构造在所属设备检查预算和块划分，准备块内 CSR、逆对角及可选分解因子。Core
-     * 在借入工作区上执行局部提取和计算，状态由此对象管理。
+     * @details 每块使用连续行列区间对应的主子矩阵。构造借用规范 CSR 及块分界，让 Core
+     * 提取块 CSR 和逆对角，按需计算 Cholesky 因子。随后分配右端、校正和辅助向量。
+     * 来源数组只借用到构造完成。准备时检查对角、相关的对称性和因子主元。
+     * 预算包含输入快照估计、局部结构、工作向量以及显式计量的准备临时空间。
      *
-     * apply
-     * 允许同一外部向量用于输入和输出，因为先保存内部右端；有限性检查后再向调用方提交。更换矩阵或配置时构造新实例，同一实例的计算须串行。
+     * @par 应用与生命周期
+     * apply() 暂存右端，由 Core 从零计算各块，再根据设备状态确认结果有效后写回。
+     * 输出原有分配被复用，输入输出同一向量时以调用开始时的输入为准。
+     * 实例独占设备资源，使用同一计划的调用须串行。更换矩阵、边界或动作需创建新实例。
      *
-     * @tparam T 实数精度。
+     * @tparam T 局部系数和向量的实数精度。
      *
      * @par 使用示例
-     *
+     * 调用线程已选择矩阵设备。matrix 为规范 32 位 CSR，正对角并满足 SSOR 的数值对称性约束。
      * @code{.cpp}
-     * LocalBlockExecution<double> action(n, nnz, offsets, columns, values, false, blocks,
-     * preconditioner::detail::BlockAction::Ssor, 1.0, 1, budget); action.apply(rhs, x);
+     * #include <Backend/Solver/Shared/LocalBlockExecution.cuh>
+     * #include <array>
+     *
+     * void applyTwoBlocks(const emberfield::CsrMatrix<double>& matrix,
+     *     const emberfield::Vector<double>& rhs, emberfield::Vector<double>& x) {
+     *     const std::array<std::size_t, 3> blocks{0, 2, 4};
+     *     constexpr std::size_t budget = 1 << 20;
+     *     emberfield::iteration::LocalBlockExecution<double> plan(
+     *         4, matrix.nonZeroCount(), matrix.rowOffsets().deviceData(),
+     *         matrix.columnIndices().deviceData(), matrix.deviceValues(),
+     *         false, blocks, emberfield::preconditioner::detail::BlockAction::Ssor, 1.0, 1, budget);
+     *     plan.apply(rhs, x);
+     *     // x 保存四行系统的分块校正。
+     * }
      * @endcode
      */
     template <linalg::Scalar T>
     class LocalBlockExecution {
     public:
         /*!
-         * @brief 校验并建立局部CSR及可选Cholesky因子。
-         * @param[in] rows 阶数。
-         * @param[in] nonzeros 全矩阵非零数。
-         * @param[in] offsets 规范CSR偏移。
-         * @param[in] columns 规范CSR列号。
-         * @param[in] values 有限数值。
-         * @param[in] wide 输入是否64位索引。
-         * @param[in] blocks 严格覆盖全部行的分界。
-         * @param[in] action 固定动作。
-         * @param[in] omega 松弛因子。
-         * @param[in] sweeps SOR扫描数。
-         * @param[in] budget 候选持久及显式临时设备字节预算，包含来源快照估计。
-         * @pre 当前设备正确，输入规范且只读，块大小1..128。
-         * @note 无返回值。
-         * @code{.cpp}
-         * LocalBlockExecution<double> plan(n, nz, rp, ci, av, false, b, preconditioner::detail::BlockAction::Ssor, 1.,
-         * 1, limit);
-         * @endcode
+         * @brief 用调用方提供的 CSR 和块分界建立局部求解计划。
+         *
+         * @details 捕获当前设备和动作元数据。Core 核算预算、校验数值，提取每块保留的条目并按需分解。
+         * 准备完成后为后续右端分配三个等阶缓存，构造失败时所获资源随成员析构释放。
+         *
+         * @param[in] rows 非空方阵的阶数。
+         * @param[in] nonzeros 全矩阵存储条目数。
+         * @param[in] offsets 长度为 rows + 1 的规范 CSR 设备偏移。
+         * @param[in] columns 与系数一一对应的零基设备列索引。
+         * @param[in] values 规范 CSR 的有限系数。
+         * @param[in] wide 为 true 时按 64 位有符号整数解释偏移和列号，为 false 时按 32 位解释。
+         * @param[in] blocks 主机分界表，首尾为 0 和 rows，块长为 1 到 128。
+         * @param[in] action 已校验的块内动作。
+         * @param[in] omega 局部松弛因子。
+         * @param[in] sweeps 单向 SOR 扫描数。
+         * @param[in] budget 候选资源中计量的字节上限。
+         * @pre 当前设备可访问全部 CSR 指针，调用方已准备有效维度、分界和动作参数。
+         * @throws std::invalid_argument 对角、对称性或 Cholesky 主元检查失败。
+         * @throws std::length_error 扫描范围、尺寸或预算超限。
+         * @throws CudaError CUDA 查询、分配或设备计算失败。
          */
         LocalBlockExecution(std::size_t rows, std::size_t nonzeros, const void* offsets, const void* columns,
                             const T* values, bool wide, std::span<const std::size_t> blocks,
@@ -85,26 +95,23 @@ namespace emberfield::iteration {
             state.auxiliary_ = Vector<T>(rows);
         }
         /*!
-         * @brief RAII释放，无参数无额外约束。
-         * @note 无返回值。
-         * @code{.cpp}
-         * {
-         *     LocalBlockExecution<double> plan(n, nz, rp, ci, av, false, b, action, 1., 1, budget);
-         * }
-         * @endcode
+         * @brief 释放此动作关联的设备数据及工作向量。
          */
         ~LocalBlockExecution() = default;
         LocalBlockExecution(const LocalBlockExecution&) = delete; //!< 独占工作区，禁止复制。
         LocalBlockExecution& operator=(const LocalBlockExecution&) = delete; //!< 禁止复制赋值。
         /*!
-         * @brief 从零计算局部动作，支持所有向量存储和别名。
-         * @param[in] rhs 有限输入。
-         * @param[in] x 覆盖输出。
-         * @pre 维度设备匹配，无并发访问。
-         * @note 无返回值；内部错误不提交输出，最终复制失败仅基本保证。
-         * @code{.cpp}
-         * plan.apply(rhs, z);
-         * @endcode
+         * @brief 从零计算当前右端的分块校正并覆盖输出。
+         *
+         * @details 检查向量后进入所属设备，暂存右端，执行局部动作并读取状态。
+         * 数值失败发生在最终复制前，内部工作区可被更新。rhs 和 x 可以引用同一向量。
+         *
+         * @param[in] rhs 局部校正的输入。
+         * @param[out] x 已分配的输出校正，长度和设备与计划相同。
+         * @pre 外部冲突访问已完成，对该实例串行调用。
+         * @throws std::invalid_argument 长度或设备不匹配。
+         * @throws std::runtime_error 输入或局部结果出现非有限值。
+         * @throws CudaError 设备切换、传输或设备计算失败。
          */
         void apply(const Vector<T>& rhs, Vector<T>& x) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::LocalBlockExecution::apply", NvtxColor::Magenta);
@@ -117,7 +124,7 @@ namespace emberfield::iteration {
         }
 
     private:
-        algorithms::local::LocalBlockWorkspace<T> workspace_;
+        algorithms::local::LocalBlockWorkspace<T> workspace_; //!< 独占的局部矩阵、因子、设备状态与工作向量。
     };
 
 

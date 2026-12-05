@@ -1,12 +1,9 @@
 /**
  * @file include/Backend/Solver/LinearAlgebra/CoarseLu.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 提供带部分主元选择的小规模主机 LU 计划。
+ * @brief 提供复用主机部分主元 LU 因子的粗层求解入口。
  *
- * @details 构造函数下载 CSR 系数并调用 Core 生成行主序 LU 因子与行交换表。apply
- * 下载右端项到可重用工作区，按主元交换、前代和回代求解并上传结果。
- *
- * 适合由调用方限制阶数的小系统。资源随计划释放，因子可用于同一系数矩阵的多个右端项。
+ * @details Backend 负责主机矩阵和右端暂存，以及主机和设备之间的数据传输。Core 负责分解及三角求解。
  */
 #pragma once
 #include <Core/Algorithms/Solver/CoarseLu.cuh>
@@ -18,42 +15,44 @@
 namespace emberfield::linalg {
     /**
      * @class emberfield::linalg::CoarseLu
-     * @brief 使用部分主元 LU 求解有界的小规模粗层系统；不依赖 cuSOLVER。
-     * @details 构造时将 CSR 累加为行主序稠密矩阵，记录逐步主元交换并原地保存 LU。
-     * apply 仅应用交换、前代和回代，复用主机右端缓存；不会重新分解矩阵。
-     * 时间开销为构造 O(n^3)、每次求解 O(n^2)，空间 O(n^2)。本类不自行限定 n，
-     * 因而调用者必须在构造之前限制规模。AMG 使用独立的 GPU 粗层接口，不调用本类。
-     * @par 数值与所有权
-     * 不引用来源矩阵，因子由对象独占。主元相对全局最大元素过小或因子非有限时拒绝分解。
-     * 该检查不是条件数估计；病态系统可能需要更高精度或不同粗层策略。
-     * @par 数据传输
-     * apply 下载 rhs 到主机缓存并上传解，支持输入输出别名、保留输出策略与地址。
-     * 同一实例的主机缓存可变，不支持并发 apply；不承担外层收敛判断。
+     * @brief 为小规模非空 CSR 方阵建立可重复使用的主机 LU 计划。
+     *
+     * @details 构造借用 CSR，复制行偏移、列号与系数到主机，建立紧凑行主序 LU 及逐步行交换表。
+     * 分解检查主元能否按其数值尺度使用。构造成功后因子独立于来源矩阵，适合粗层多次求解。
+     * 计划开销随矩阵阶数的平方增长，外层流程负责选择适宜的粗层规模。
+     *
+     * @par 应用与状态
+     * apply() 暂存右端，先按主元表重排，再执行前代与回代，最后复制到预分配的结果向量。
+     * 可将同一个向量作为输入与输出。计划持有可写右端缓存，同一实例须串行调用。
+     * 系数改变时重新构造计划。调用方按外层要求验证最终解的有限性或残差。
+     *
+     * @tparam T 分解与求解的实数精度。
+     *
+     * @par 使用示例
      * @code{.cpp}
-     * CoarseLu<double> coarse(matrix);
-     * coarse.apply(rhs, x);
+     * #include <Backend/Solver/LinearAlgebra/CoarseLu.cuh>
+     *
+     * void solveTwoCoarseSystems(const emberfield::CsrMatrix<double>& matrix,
+     *     const emberfield::Vector<double>& first, const emberfield::Vector<double>& second,
+     *     emberfield::Vector<double>& x, emberfield::Vector<double>& y) {
+     *     emberfield::linalg::CoarseLu<double> plan(matrix);
+     *     plan.apply(first, x);
+     *     plan.apply(second, y);
+     * }
      * @endcode
      */
     template <linalg::Scalar T>
     class CoarseLu {
     public:
         /*!
-         * @brief 下载并分解粗矩阵。
-         *
-         * @details 从 CSR
-         * 获取主机副本，在稠密行主序工作区累加各坐标的系数。采用部分主元选择分解方阵，并记录每一步主元位置。
-         *
-         * 原矩阵完成导入后可释放。计划保留因子及一个右端缓存，后续调用只做三角求解。由于工作区和分解成本随方阵阶数快速增长，调用者应先落实粗层规模预算。
-         *
-         * @throws std::invalid_argument 输入不是非空方阵。
-         *
-         * @tparam I 索引。
-         * @param[in] matrix 粗矩阵。
-         * @pre 方阵，调用者已限制维度。
-         * @note 无返回值。
-         * @code{.cpp}
-         * CoarseLu<double> lu(a);
-         * @endcode
+         * @brief 将粗层 CSR 复制到主机并生成部分主元 LU。
+         * @details 分配阶数平方的因子数组以及等阶的主元和右端缓存。分解异常时，候选成员由析构清理。
+         * @tparam I 来源 CSR 的索引类型。
+         * @param[in] matrix 有限系数的非空 CSR 方阵。
+         * @pre 外部矩阵写入已完成，CSR 满足 Core 分解的结构契约。
+         * @throws std::invalid_argument 矩阵形状、主元或因子未通过检查。
+         * @throws std::length_error 所需因子规模超出可表示或可分配范围。
+         * @note 设备复制和主机分配异常直接传播。
          */
         template <CsrIndex I>
         explicit CoarseLu(const CsrMatrix<T, I>& matrix) :
@@ -68,21 +67,13 @@ namespace emberfield::linalg {
             algorithms::solver::factorCoarseLu<T, I>(n_, offsets, columns, values, lu_, pivots_);
         }
         /*!
-         * @brief 用主机端粗矩阵因子求解一个右端。
-         *
-         * @details
-         * 确认向量的长度和设备，随后将 RHS 下载到复用缓存。Core 使用已构建的 LU
-         * 和主元表，依次进行行交换、前代和回代；完成后将解重新上传到目标。
-         *
-         * 因子只读，新的右端无需重复分解。输入输出可别名，因为在写回前已取得完整输入副本；调用者须避免在同一个对象上并发求解。
-         * @param[in] rhs 右端项。
-         * @param[out] x 输出。
-         * @pre 长度等于粗层维度且设备一致。
-         * @note 本函数无返回值。
-         *
-         * @code{.cpp}
-         * coarse.apply(b, x);
-         * @endcode
+         * @brief 用保存的因子求解一组右端。
+         * @details 同步复制输入到主机缓存，执行三角求解并覆盖输出。允许输入输出引用同一向量。
+         * @param[in] rhs 待求解右端。
+         * @param[out] x 已分配的输出向量，长度等于矩阵阶数。
+         * @pre 两个向量设备兼容，外部冲突访问已完成。实例串行使用。
+         * @throws std::invalid_argument 向量长度或设备不匹配。
+         * @note 复制异常向上层传播。进入最终复制前的失败只影响内部缓存。
          */
         void apply(const Vector<T>& rhs, Vector<T>& x) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::linalg::CoarseLu::apply", emberfield::NvtxColor::Cyan);

@@ -1,12 +1,10 @@
 /**
  * @file include/Backend/Solver/LinearAlgebra/LinearAlgebra.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 汇集 Backend 公开线性代数入口。
+ * @brief 汇集 Backend 的线性代数入口。
  *
- * @details 本头文件导入向量、稠密及稀疏矩阵操作，也提供迭代上下文、逆对角和小规模 LU
- * 入口。算法使用的低层执行视图仍通过具体组件借出。
- *
- * 使用方可按需包含独立头文件，或者通过此入口获取线性代数常用组合。
+ * @details 一次性引入按值返回的运算、表达式重载、迭代上下文、逆对角和主机粗层 LU。重复计算同一 CSR 的乘积可使用
+ * IterationContext 复用计划。
  */
 #pragma once
 #include <Backend/Solver/LinearAlgebra/CoarseLu.cuh>

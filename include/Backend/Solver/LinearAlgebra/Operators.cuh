@@ -1,17 +1,18 @@
 /**
  * @file include/Backend/Solver/LinearAlgebra/Operators.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 提供线性代数的表达式运算符。
+ * @brief 为向量及矩阵提供线性代数表达式。
  *
- * @details 运算符将形状兼容的向量或矩阵表达式转发给具名操作，参数顺序和稀疏或稠密返回类型与对应操作一致。
- *
- * 用户可在需要显式指定系数、区分就地更新或判断存储策略时直接调用具名 API。
+ * @details 重载转发给具名运算并继承其形状、设备及存储策略。复合赋值先构造结果再替换目标分配。
  */
 #pragma once
 #include <Backend/Solver/LinearAlgebra/Operations.cuh>
 
 namespace emberfield {
-    /// 限定为具有受支持浮点类型和线性代数缩放接口的数据结构。
+    /**
+     * @brief 约束参与表达式重载的线性代数对象。
+     * @tparam T 提供 ValueType 和同类型缩放结果的对象类型。
+     */
     template <class T>
     concept LinearObject = requires(const T& value) {
         typename T::ValueType;
@@ -147,15 +148,17 @@ namespace emberfield {
         return linalg::multiply(left, right);
     }
     /*!
-     * @brief 相加后覆盖左对象。
-     * @tparam Object 数据结构类型。
-     * @param[in] left 左对象。
-     * @param[in] right 右对象。
-     * @pre 同二元加法。
-     * @return 左对象引用，保留左策略，底层地址可能改变。
-     * @code{.cpp}
-     * a += b;
-     * @endcode
+     * @brief 用两对象之和替换左对象。
+     *
+     * @details 调用加法产生独立结果，成功后才赋值。两个操作数的形状和设备须匹配。
+     * 新分配生效后，先前借出的数据地址可能失效。
+     *
+     * @tparam Object 支持该运算的线性代数对象。
+     * @param[in,out] left 被替换的左操作数。
+     * @param[in] right 与左操作数同形状的右操作数。
+     * @pre 外部操作已完成，输入满足具名运算的维度与设备契约。
+     * @return 被替换对象的引用。
+     * @note 构造新结果期间发生的异常会在赋值前传播。
      */
     template <LinearObject Object>
     Object& operator+=(Object& left, const Object& right) {
@@ -163,15 +166,17 @@ namespace emberfield {
         return left;
     }
     /*!
-     * @brief 相减后覆盖左对象。
-     * @tparam Object 数据结构类型。
-     * @param[in] left 左对象。
-     * @param[in] right 右对象。
-     * @pre 同二元减法。
-     * @return 左对象引用。
-     * @code{.cpp}
-     * a -= b;
-     * @endcode
+     * @brief 用两对象之差替换左对象。
+     *
+     * @details 调用减法产生独立结果，成功后才赋值。两个操作数的形状和设备须匹配。
+     * 新分配生效后，先前借出的数据地址可能失效。
+     *
+     * @tparam Object 支持该运算的线性代数对象。
+     * @param[in,out] left 被替换的左操作数。
+     * @param[in] right 与左操作数同形状的右操作数。
+     * @pre 外部操作已完成，输入满足具名运算的维度与设备契约。
+     * @return 被替换对象的引用。
+     * @note 构造新结果期间发生的异常会在赋值前传播。
      */
     template <LinearObject Object>
     Object& operator-=(Object& left, const Object& right) {
@@ -179,15 +184,16 @@ namespace emberfield {
         return left;
     }
     /*!
-     * @brief 缩放并覆盖对象。
-     * @tparam Object 数据结构类型。
-     * @param[in,out] value 输入输出。
-     * @param[in] factor 系数。
-     * @pre 同标量乘法。
-     * @return 对象引用。
-     * @code{.cpp}
-     * a *= 2;
-     * @endcode
+     * @brief 用缩放结果替换对象。
+     *
+     * @details 先计算独立缩放结果，再转移分配。 新分配生效后，先前借出的数据地址可能失效。
+     *
+     * @tparam Object 支持该运算的线性代数对象。
+     * @param[in,out] value 被替换的对象。
+     * @param[in] factor 缩放系数。
+     * @pre 外部操作已完成，输入满足具名运算的维度与设备契约。
+     * @return 被替换对象的引用。
+     * @note 构造新结果期间发生的异常会在赋值前传播。
      */
     template <LinearObject Object>
     Object& operator*=(Object& value, typename Object::ValueType factor) {
@@ -195,15 +201,17 @@ namespace emberfield {
         return value;
     }
     /*!
-     * @brief 除以标量并覆盖对象。
-     * @tparam Object 数据结构类型。
-     * @param[in,out] value 输入输出。
-     * @param[in] divisor 除数。
-     * @pre 除数非零，其余同标量除法。
-     * @return 对象引用。
-     * @code{.cpp}
-     * a /= 2;
-     * @endcode
+     * @brief 用标量除法结果替换对象。
+     *
+     * @details 先检查除数，再按其倒数缩放，成功后才赋值。 新分配生效后，先前借出的数据地址可能失效。
+     *
+     * @tparam Object 支持该运算的线性代数对象。
+     * @param[in,out] value 被替换的对象。
+     * @param[in] divisor 非零除数。
+     * @pre 外部操作已完成，输入满足具名运算的维度与设备契约。
+     * @return 被替换对象的引用。
+     * @throws std::domain_error 除数为零。
+     * @note 构造新结果期间发生的异常会在赋值前传播。
      */
     template <LinearObject Object>
     Object& operator/=(Object& value, typename Object::ValueType divisor) {
@@ -211,15 +219,17 @@ namespace emberfield {
         return value;
     }
     /*!
-     * @brief 矩阵乘法后覆盖左矩阵。
-     * @tparam Object 矩阵类型。
-     * @param[in] left 左矩阵。
-     * @param[in] right 右矩阵。
-     * @pre 乘积类型与左对象一致，内维度匹配。
-     * @return 左对象引用，结果可改变形状。
-     * @code{.cpp}
-     * a *= b;
-     * @endcode
+     * @brief 用代数乘积替换左矩阵。
+     *
+     * @details 只有乘积返回同一对象类型时该重载才参与匹配。先构造乘积再赋值，左矩阵的列数可随结果改变。
+     * 新分配生效后，先前借出的数据地址可能失效。
+     *
+     * @tparam Object 支持该运算的线性代数对象。
+     * @param[in,out] left 被替换的左矩阵。
+     * @param[in] right 与左矩阵内维匹配的右矩阵。
+     * @pre 外部操作已完成，输入满足具名运算的维度与设备契约。
+     * @return 被替换对象的引用。
+     * @note 构造新结果期间发生的异常会在赋值前传播。
      */
     template <LinearObject Object>
         requires requires(const Object& left, const Object& right) {

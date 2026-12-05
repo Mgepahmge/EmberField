@@ -1,13 +1,10 @@
 /**
  * @file include/Backend/Case/Conditions.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 建立材料、体源、自然边界、规定温度和初温与自由度的关联。
+ * @brief 将绑定的材料和热条件转换为温度空间上的关联。
  *
- * @details 从已绑定模型和同源有限元空间出发，准备过程生成压缩的体源关联、按来源排序的自然项和唯一的规定温度自由度。
- * Backend 负责将绑定条件与活动单元、网格外侧和自由度对应，提供带来源的候选数据。Core
- * 按自由度一致性规则合并规定温度与初温， 检查共享自由度的覆盖和取值，并通过借用的诊断对象反馈冲突。
- *
- * 冲突、引用错配和配额超限通过准备诊断报告。成功发布的条件对象保持与空间和绑定定义的共享所有权。
+ * @details
+ * 体条件沿活动单元行排列，自然边界沿外侧和定义排列，规定温度与瞬态初值沿全局自由度排列。准备阶段保存可追溯的原定义索引，并检查共享自由度能否接受唯一温度。
  */
 #pragma once
 #include <Backend/Case/PreparationOptions.cuh>
@@ -17,46 +14,48 @@ namespace emberfield::problem {
     class PreparedConditions;
     class ConditionPreparationResult;
     /*!
-     * @brief 合并多个规定温度边界所覆盖的活动自由度。
+     * @brief 从规定温度边界提取并归并全局约束。
      *
      * @details
-     * 从规定温度边界的活动外侧生成候选记录，按自由度和稳定来源排序。每组检查温度场在指定时间窗内是否等价，保存代表温度以及可用于之后时刻采样的压缩来源映射。Backend
-     * 准备几何和来源， Core 负责排序、分组及比较。
+     * 核对原网格、活动行和支持的温度元型。先验证每条规定温度选中的侧有唯一活动母单元，并累计迹自由度访问数。预算检查完成后，每个不同的边界定义与侧组合产生一组提案，温度取瞬态起点或稳态时刻零。
      *
-     * 输入空间保留全部自由度，约束不改变编号。无规定温度时可返回合法的空约束对象，报告冲突或达到预算时返回空 optional。
-     * @param[in] bound 绑定定义。
-     * @param[in] space 同源空间。
-     * @param[in] maxAssociations 提案访问上限。
-     * @param[in] diagnostics 追加诊断。
-     * @pre 正预算。
-     * @return 有值表示成功（可空约束），冲突nullopt；系统异常传播。
+     * 提案按全局自由度、定义下标、母单元和局部侧排序。共享自由度上的场在整个分析区间比较，检查区间端点及曲线节点，对阶跃同时检查左极限。不同来源只有在场值一致时才可共用一个约束。结果保存升序自由度、起始值和去重的定义索引，以便后续重新采样。冲突诊断包含边界来源和可用的持久节点标签。
      *
-     * @code{.cpp}
-     * const auto constraints = buildDirichletConstraints(bound, space, associationLimit, diagnostics);
-     * @endcode
+     * @par 来源归并与空约束
+     *
+     * 同一条边界经多个侧覆盖同一自由度时，只保留一个定义来源。不同定义的比较使用分析区间内的时间节点及分段左极限，因此起点相同、后续发生跳变的条件仍可能冲突。成功时来源段可用于逐步重新取样。无规定温度时偏移数组仍含首项零，便于与非空情况采用相同的分段读法。
+     *
+     * @param[in] bound 提供规定温度定义及活动域的侧拓扑。
+     * @param[in] space 与 bound 共享网格、活动行和离散方式的温度空间。
+     * @param[in] maxAssociations 展开前允许的迹自由度访问总数。
+     * @param[in,out] diagnostics 追加同源、侧、预算和温度冲突诊断。
+     * @return 归并后的约束。没有规定温度时返回含空约束的 optional，检查失败时返回 std::nullopt。
+     * @throws std::invalid_argument maxAssociations 为零。
      */
     [[nodiscard]] std::optional<DirichletConstraints> buildDirichletConstraints(const BoundCase& bound,
                                                                                 const fem::FiniteElementSpace& space,
                                                                                 std::size_t maxAssociations,
                                                                                 Diagnostics& diagnostics);
     /*!
-     * @brief 由单元初温定义建立瞬态全空间温度初值。
+     * @brief 将瞬态单元初温归并为全空间温度向量。
      *
      * @details
-     * 先确定每个活动单元采用默认场还是唯一的区域覆盖，再把单元的绝对温度分配给其局部自由度。多个单元共用的自由度必须得出相同温度。
+     * 检查空间同源性和瞬态初态，再累计所有单元的局部自由度访问数。按活动行登记每个单元的初温覆盖。无覆盖的行取默认温度，每行把同一个绝对温度分配给全部局部自由度。
      *
-     * 所有自由度须被覆盖并与 t0 的规定温度一致。发现冲突会把两方来源写入诊断；调用方只接受成功返回的完整向量。
-     * @param[in] bound 绑定瞬态。
-     * @param[in] space 同源空间。
-     * @param[in] constraints 同源已归并约束。
-     * @param[in] maxAssociations DOF访问上限。
-     * @param[in] diagnostics 追加诊断。
-     * @pre constraints来自相同bound/space。
-     * @return 完整全DOF初温，失败nullopt。
+     * 沿空间的局部到全局映射写入候选初温。同一全局编号被多个单元访问时，要求各值精确相同。随后检查全局编号均有初始值，并逐项比较候选初温和同源规定温度的起点值。冲突诊断尽可能给出定义、活动行或持久节点标签。
      *
-     * @code{.cpp}
-     * auto initial = buildInitialTemperature(bound, space, constraints, associationLimit, diagnostics);
-     * @endcode
+     * @par 冲突的判定范围
+     *
+     * 两个初温覆盖可属于完全不同的活动单元，但连续空间可能把两者映射到同一个顶点自由度。绑定阶段的单元覆盖检查通过后，仍要检查这种跨单元冲突。比较采用实际开尔文值，候选不会对两侧初温做平均。诊断同时说明来源与原网格节点，便于调整覆盖位置或温度。
+     *
+     * @param[in] bound 绑定的瞬态算例。
+     * @param[in] space 与绑定同源的温度空间。
+     * @param[in] constraints 由同一绑定和空间生成的起点约束。
+     * @param[in] maxAssociations 单元局部自由度访问总量上限。
+     * @param[in,out] diagnostics 追加初态缺失、预算、共享温度冲突或覆盖错误。
+     * @pre constraints 的来源索引按 bound 的定义数组解释。
+     * @return 按全局自由度编号排列的开尔文温度。检查失败时返回 std::nullopt。
+     * @throws std::invalid_argument maxAssociations 为零。
      */
     [[nodiscard]] std::optional<std::vector<double>> buildInitialTemperature(const BoundCase& bound,
                                                                              const fem::FiniteElementSpace& space,
@@ -64,85 +63,97 @@ namespace emberfield::problem {
                                                                              std::size_t maxAssociations,
                                                                              Diagnostics& diagnostics);
     /*!
-     * @brief 将绑定的热物理条件整理成组装和时间推进可用的数据。
+     * @brief 在已绑定活动域上准备材料、体源、自然边界、规定温度及初温。
      *
      * @details
-     * 先确认空间与绑定的活动域相符并满足工作配额，随后整理材料行、按单元压缩的体源和按来源排序的外侧项。规定温度按照全局
-     * DOF 唯一化； 瞬态还需构造与规定温度一致的初态。
+     * 先检查几何阈值和资源上限，再检查指针、原网格身份、活动行顺序和元型。支持二维 Triangle3 与三维 Tet4 的连续 P1
+     * 空间。工厂复用绑定侧拓扑，在展开前核对单元数、全局自由度数、母侧使用数和各类关联访问数。
      *
-     * 准备过程保留独立诊断。任何条件冲突都会使候选不能发布，调用方可从结果诊断定位具体边界、单元或 DOF。
-     * @param[in] bound 绑定所有权。
-     * @param[in] space 空间所有权。
-     * @param[in] options 正限额与合法策略。
-     * @pre 原网格不经可变别名修改。
-     * @return 不可变条件或限长诊断；非法策略invalid_argument，资源异常传播。
+     * @par 体条件与自然边界
+     * 材料保持与活动行一一对应。体源按活动行收集，行内的原定义下标排序去重，再写入偏移数组和索引数组。自然边界保留侧索引、母单元局部侧和同序局部及全局迹自由度，按侧下标、定义下标排序。规定温度与自然条件共用同一侧时报告冲突，多个自然条件只在
+     * Add 策略下允许叠加。
      *
-     * @code{.cpp}
-     * auto conditions = prepareConditions(bound, space);
-     * @endcode
+     * @par 约束、初值与结果发布
+     * 将规定温度归并到唯一自由度。瞬态条件还要求共享自由度的初值一致，并与起点规定温度相符。仅当所有检查通过且没有错误诊断时发布只读对象。调用者可查看失败报告后用修正的数据重新准备。
+     *
+     * @par 编号与预算
+     *
+     * 材料、源和自然项分别使用活动行、定义下标和拓扑侧编号。比如第 i 个活动行的源索引区间为 [sourceOffsets()[i],
+     * sourceOffsets()[i + 1])，各索引回查绑定定义中的 sources_。自然项使用局部迹序作积分输入，以全局迹序作散入位置。
+     *
+     * 准备先用关联总访问数限制候选规模，再调用规定温度及初温的独立构建接口。这两个接口各用传入的关联上限检查本次访问。诊断截断后仍会阻止失败候选发布。
+     *
+     * @param[in] bound 已绑定算例的共享所有权。
+     * @param[in] space 同源温度空间的共享所有权。
+     * @param[in] options 几何阈值、规模预算和诊断容量。
+     * @pre 使用期间保持原网格不变。
+     * @return 本次诊断和成功时的完整条件对象。
+     * @throws std::invalid_argument 配置维数、阈值或计数不合法。
+     * @throws std::logic_error 已绑定的材料行或定义索引违反内部不变量。
+     * @see PreparedConditions
      */
     [[nodiscard]] ConditionPreparationResult prepareConditions(std::shared_ptr<const BoundCase> bound,
                                                                std::shared_ptr<const fem::FiniteElementSpace> space,
                                                                const PreparationOptions& options = {});
     /**
      * @class emberfield::problem::DirichletConstraints
-     * @brief 保存规定温度自由度与时间场来源。
+     * @brief 按全局编号保存规定温度、起点值和边界定义来源。
      *
      * @details
-     * dofs_ 严格升序且唯一，temperatures_ 在同一位置保存准备时刻的绝对温度。sourceOffsets_ 与
-     * sourceIndices_ 形成压缩分段，每个约束段保存至少一个边界定义来源，以支持下一次实际时刻的重复条件检查。
+     * dofs() 严格升序，temperatures() 与其同长，单位为开尔文。sourceOffsets() 长度为约束数加一，第 i 段为 [offsets[i],
+     * offsets[i + 1])，其中的 sourceIndices()
+     * 元素引用原边界定义数组。每段非空，来源下标升序去重。空约束保留一个零偏移。
      *
-     * 空间仍包含受约束的自由度。系统准备从本对象读取位置和值，执行消元；瞬态运行可保持位置，重新生成每步温度。
+     * 起点温度用于稳态约束或瞬态初值一致性检查。时间推进可沿相同的 DOF
+     * 和来源索引重新采样。返回的数组引用由约束对象持有，须在对象有效期内使用。
      *
      * @par 使用示例
      *
      * @code{.cpp}
-     * if (auto constraints = buildDirichletConstraints(bound, space, limit, diagnostics)) {
-     *     const auto& fixed = constraints->dofs();
+     * void readConstraintOrigins(const emberfield::problem::BoundCase& bound,
+     *                            const emberfield::fem::FiniteElementSpace& space) {
+     *     emberfield::problem::Diagnostics diagnostics(100);
+     *     const auto fixed = emberfield::problem::buildDirichletConstraints(bound, space, 1000000, diagnostics);
+     *     if (!fixed || diagnostics.hasErrors()) {
+     *         return;
+     *     }
+     *
+     *     const auto& boundaries = bound.data().definition_.boundaries_;
+     *     for (std::size_t i = 0; i < fixed->dofs().size(); ++i) {
+     *         const auto dof = fixed->dofs()[i];
+     *         const auto kelvin = fixed->temperatures()[i];
+     *         const auto firstSource = fixed->sourceOffsets()[i];
+     *         const auto& id = boundaries.at(fixed->sourceIndices()[firstSource]).id_;
+     *         (void)dof;
+     *         (void)kelvin;
+     *         (void)id;
+     *     }
      * }
      * @endcode
      */
     class DirichletConstraints {
     public:
         /*!
-         * @brief 规定温度DOF；无参数无额外前提。
-         * @return 只读值或借用引用。
-         * @code{.cpp}
-         * auto value = obj.dofs();
-         * @endcode
+         * @brief 查询升序排列的受约束全局自由度。
+         * @return 升序排列的受约束全局自由度。
          */
         [[nodiscard]] const std::vector<fem::DofIndex>& dofs() const noexcept { return dofs_; }
 
         /*!
-         * @brief K值；无参数无额外前提。
-         *
-         * @return 只读值或借用引用。
-         *
-         * @code{.cpp}
-         * auto value = obj.temperatures();
-         * @endcode
+         * @brief 查询与 dofs() 逐项对应的起始温度，单位为开尔文。
+         * @return 与 dofs() 逐项对应的起始温度，单位为开尔文。
          */
         [[nodiscard]] const std::vector<double>& temperatures() const noexcept { return temperatures_; }
 
         /*!
-         * @brief 来源段边界；无参数无额外前提。
-         *
-         * @return 只读值或借用引用。
-         *
-         * @code{.cpp}
-         * auto value = obj.sourceOffsets();
-         * @endcode
+         * @brief 查询各约束的来源段偏移。
+         * @return 各约束的来源段偏移。
          */
         [[nodiscard]] const std::vector<std::size_t>& sourceOffsets() const noexcept { return sourceOffsets_; }
 
         /*!
-         * @brief 边界定义索引；无参数无额外前提。
-         *
-         * @return 只读值或借用引用。
-         *
-         * @code{.cpp}
-         * auto value = obj.sourceIndices();
-         * @endcode
+         * @brief 查询按约束分段的边界定义下标。
+         * @return 按约束分段的边界定义下标。
          */
         [[nodiscard]] const std::vector<std::size_t>& sourceIndices() const noexcept { return sourceIndices_; }
 
@@ -158,73 +169,43 @@ namespace emberfield::problem {
     };
     /**
      * @class emberfield::problem::NaturalBoundaryTerm
-     * @brief 连接一条自然边界定义与一个活动域外侧。
+     * @brief 描述一条热流或对流定义在一个活动外侧上的迹关联。
      *
      * @details
-     * definitionIndex_ 指向原算例边界，facetIndex_ 指向活动拓扑中的侧，use_
-     * 指定母元和局部侧。局部迹编号和全局编号逐项对应， 供侧积分和全局符号模板共享顺序。
+     * facetIndex() 指定原绑定拓扑中的唯一外侧，use() 给出该侧的母单元和母局部侧号。parentLocalDofs() 和 globalDofs()
+     * 采用相同迹顺序，第 j 个局部编号经母单元映射得到第 j 个全局编号。局部积分和组装用同一顺序解释侧矩阵与侧向量。
      *
-     * 此对象是一条可重复采样的关系，数值取自本项定义或当前时刻快照。更换空间或拓扑后应重新准备关联。
-     *
-     * @par 使用示例
-     *
-     * @code{.cpp}
-     * const auto& term = conditions.naturalTerms().at(0);
-     * const auto& dofs = term.globalDofs();
-     * @endcode
+     * 同一条件覆盖多个侧时，每侧有独立条目。同一侧允许叠加自然项时，条目按不同定义分别保留。外向热流和对流由原定义辨别，母侧和迹编号提供共同的几何映射。
      */
     class NaturalBoundaryTerm {
     public:
         /*!
-         * @brief 边界定义行；无参数无额外前提。
-         * @return 只读值或借用引用。
-         * @code{.cpp}
-         * auto value = obj.definitionIndex();
-         * @endcode
+         * @brief 查询原边界定义下标。
+         * @return 原边界定义下标。
          */
         [[nodiscard]] std::size_t definitionIndex() const noexcept { return definitionIndex_; }
 
         /*!
-         * @brief 拓扑侧行；无参数无额外前提。
-         *
-         * @return 只读值或借用引用。
-         *
-         * @code{.cpp}
-         * auto value = obj.facetIndex();
-         * @endcode
+         * @brief 查询绑定拓扑中的外侧下标。
+         * @return 绑定拓扑中的外侧下标。
          */
         [[nodiscard]] std::size_t facetIndex() const noexcept { return facetIndex_; }
 
         /*!
-         * @brief 母单元侧；无参数无额外前提。
-         *
-         * @return 只读值或借用引用。
-         *
-         * @code{.cpp}
-         * auto value = obj.use();
-         * @endcode
+         * @brief 查询母单元引用和母局部侧号。
+         * @return 母单元引用和母局部侧号。
          */
         [[nodiscard]] mesh::FacetUse use() const noexcept { return use_; }
 
         /*!
-         * @brief 迹到母局部序；无参数无额外前提。
-         *
-         * @return 只读值或借用引用。
-         *
-         * @code{.cpp}
-         * auto value = obj.parentLocalDofs();
-         * @endcode
+         * @brief 查询迹自由度在母单元中的局部编号。
+         * @return 迹自由度在母单元中的局部编号。
          */
         [[nodiscard]] const std::vector<std::size_t>& parentLocalDofs() const noexcept { return parentLocalDofs_; }
 
         /*!
-         * @brief 有序全局迹DOF；无参数无额外前提。
-         *
-         * @return 只读值或借用引用。
-         *
-         * @code{.cpp}
-         * auto value = obj.globalDofs();
-         * @endcode
+         * @brief 查询与 parentLocalDofs() 同序的全局编号。
+         * @return 与 parentLocalDofs() 同序的全局编号。
          */
         [[nodiscard]] const std::vector<fem::DofIndex>& globalDofs() const noexcept { return globalDofs_; }
 
@@ -241,108 +222,97 @@ namespace emberfield::problem {
     };
     /**
      * @class emberfield::problem::PreparedConditions
-     * @brief 保存同源空间上的材料、源和边界关联。
+     * @brief 持有同一活动温度空间上的全部热物理关联。
      *
      * @details
-     * 每个活动单元有一个材料索引及可变长度体源段。自然项按来源与侧组织，规定温度使用唯一全局编号，瞬态模型还持有全长初值。组装查询这些关系，
-     * 无需每批重新解析区域。
+     * 对象共享绑定及空间，拥有材料行、压缩体源关联、自然项、规定温度和可选初值。各数组有明确索引域。材料及体源偏移使用活动行，自然项引用绑定侧和定义，初温向量则直接按全局自由度编号访问。源行允许为空，此时相邻偏移相等。
      *
-     * 对象共享 BoundCase 和 FiniteElementSpace，提供只读引用。发布前检查冲突和预算；无效候选通过诊断返回。
+     * 自然项保留母元迹编号以便局部积分和全局散入共用。规定温度仍位于全空间中。只有瞬态具有初值，且其受约束槽与起点规定温度逐项相同。工厂发布的共享对象保持只读，后续组件应复用其中的来源和编号。
+     *
+     * @par 读取与复用
+     *
+     * 体积分按活动行从材料表取样，并遍历该行的源索引段。边界积分按自然项查找侧几何以及相应物理场，瞬态组装可保持这些关系并只替换时刻样本。规定温度的来源段和源项的行段分别属于不同的表，二者的偏移和定义索引应成对使用。
      *
      * @par 使用示例
      *
      * @code{.cpp}
-     * auto result = prepareConditions(bound, space);
-     * if (result.ok()) {
-     *     const auto& constraints = result.conditions()->constraints();
+     * void inspectPreparedConditions(const emberfield::problem::CaseDefinition& definition,
+     *                                std::shared_ptr<const emberfield::mesh::Mesh> mesh) {
+     *     using namespace emberfield::problem;
+     *     const auto binding = bindCase(definition, mesh);
+     *     if (!binding.bound_) {
+     *         return;
+     *     }
+     *
+     *     const auto numbered = buildTemperatureSpace(*binding.bound_);
+     *     if (!numbered.space_) {
+     *         return;
+     *     }
+     *
+     *     const auto result = prepareConditions(binding.bound_, numbered.space_);
+     *     if (!result.ok()) {
+     *         return;
+     *     }
+     *
+     *     const auto& conditions = *result.conditions();
+     *     const auto& material = definition.materials_.at(conditions.materialIndices().front());
+     *     const auto firstCellSourceCount = conditions.sourceOffsets()[1] - conditions.sourceOffsets()[0];
+     *     if (conditions.initialTemperature()) {
+     *         const auto firstDofTemperature = conditions.initialTemperature()->front();
+     *         (void)firstDofTemperature;
+     *     }
+     *     (void)material;
+     *     (void)firstCellSourceCount;
      * }
      * @endcode
      */
     class PreparedConditions {
     public:
         /*!
-         * @brief 绑定来源；无参数无额外前提。
-         * @return 只读值或借用引用。
-         * @code{.cpp}
-         * auto value = obj.bound();
-         * @endcode
+         * @brief 查询原绑定的共享指针。
+         * @return 原绑定的共享指针。
          */
         [[nodiscard]] const std::shared_ptr<const BoundCase>& bound() const noexcept { return bound_; }
 
         /*!
-         * @brief 空间来源；无参数无额外前提。
-         *
-         * @return 只读值或借用引用。
-         *
-         * @code{.cpp}
-         * auto value = obj.space();
-         * @endcode
+         * @brief 查询全温度空间的共享指针。
+         * @return 全温度空间的共享指针。
          */
         [[nodiscard]] const std::shared_ptr<const fem::FiniteElementSpace>& space() const noexcept { return space_; }
 
         /*!
-         * @brief 单元材料行；无参数无额外前提。
-         *
-         * @return 只读值或借用引用。
-         *
-         * @code{.cpp}
-         * auto value = obj.materialIndices();
-         * @endcode
+         * @brief 查询与活动行一一对应的材料定义下标。
+         * @return 与活动行一一对应的材料定义下标。
          */
         [[nodiscard]] const std::vector<std::size_t>& materialIndices() const noexcept { return materialIndices_; }
 
         /*!
-         * @brief 单元源关联偏移；无参数无额外前提。
-         *
-         * @return 只读值或借用引用。
-         *
-         * @code{.cpp}
-         * auto value = obj.sourceOffsets();
-         * @endcode
+         * @brief 查询各活动行的体源索引段偏移。
+         * @return 各活动行的体源索引段偏移。
          */
         [[nodiscard]] const std::vector<std::size_t>& sourceOffsets() const noexcept { return sourceOffsets_; }
 
         /*!
-         * @brief 源定义行；无参数无额外前提。
-         *
-         * @return 只读值或借用引用。
-         *
-         * @code{.cpp}
-         * auto value = obj.sourceIndices();
-         * @endcode
+         * @brief 查询按活动行分段的体源定义下标。
+         * @return 按活动行分段的体源定义下标。
          */
         [[nodiscard]] const std::vector<std::size_t>& sourceIndices() const noexcept { return sourceIndices_; }
 
         /*!
-         * @brief 自然侧项；无参数无额外前提。
-         *
-         * @return 只读值或借用引用。
-         *
-         * @code{.cpp}
-         * auto value = obj.naturalTerms();
-         * @endcode
+         * @brief 查询按外侧和定义下标排序的自然积分项。
+         * @return 按外侧和定义下标排序的自然积分项。
          */
         [[nodiscard]] const std::vector<NaturalBoundaryTerm>& naturalTerms() const noexcept { return naturalTerms_; }
 
         /*!
-         * @brief 唯一规定温度；无参数无额外前提。
-         *
-         * @return 只读值或借用引用。
-         *
-         * @code{.cpp}
-         * auto value = obj.constraints();
-         * @endcode
+         * @brief 查询全局规定温度与来源表。
+         * @return 全局规定温度与来源表。
          */
         [[nodiscard]] const DirichletConstraints& constraints() const noexcept { return constraints_; }
 
         /*!
-         * @brief 瞬态全DOF初态；无参数无额外前提。
-         *
-         * @return 只读值或借用引用。
-         *
-         * @code{.cpp}
-         * auto value = obj.initialTemperature();
-         * @endcode
+         * @brief 查询按全局自由度排列的瞬态初温，稳态为空。
+         * @return 按全局自由度排列的瞬态初温，稳态为空。
          */
         [[nodiscard]] const std::optional<std::vector<double>>& initialTemperature() const noexcept {
             return initialTemperature_;
@@ -364,57 +334,34 @@ namespace emberfield::problem {
     };
     /**
      * @class emberfield::problem::ConditionPreparationResult
-     * @brief 条件准备结果，截断诊断也不能变为成功。
-     * @code{.cpp}
-     * // bound 与 space 从同一份输入构建，局部自由度布局已经固定。
-     * const auto result = prepareConditions(bound, space);
-     * if (!result.ok()) {
-     *     const auto& diagnostics = result.diagnostics();
-     *     // 将诊断交给调用者并结束准备。
-     *     return;
-     * }
+     * @brief 返回条件准备候选与限额内保存的诊断。
      *
-     * const auto& conditions = *result.conditions();
-     * const auto& constraints = conditions.constraints();
-     * const auto constrainedCount = constraints.dofs().size();
-     * @endcode
+     * @details
+     * 先调用 ok()
+     * 再读取条件对象。发生数据或预算错误时可读取诊断定位问题。警告允许与成功条件对象共存，截断报告仍记录错误状态。
      */
     class ConditionPreparationResult {
     public:
         /*!
-         * @brief 初始化诊断预算。
-         * @param[in] limit 正上限。
-         * @pre limit>0。
-         * @note 无返回值。
-         * @code{.cpp}
-         * ConditionPreparationResult r(100);
-         * @endcode
+         * @brief 初始化未发布结果与限长诊断。
+         * @param[in] limit 大于零的诊断容量。
          */
         explicit ConditionPreparationResult(std::size_t limit) : diagnostics_(limit) {}
         /*!
-         * @brief 完整条件对象；无参数无额外前提。
-         * @return 只读值或借用引用。
-         * @code{.cpp}
-         * auto value = obj.conditions();
-         * @endcode
+         * @brief 查询条件对象的共享指针，准备失败时为空。
+         * @return 条件对象的共享指针，准备失败时为空。
          */
         [[nodiscard]] const std::shared_ptr<const PreparedConditions>& conditions() const noexcept {
             return conditions_;
         }
         /*!
-         * @brief 本次诊断；无参数无额外前提。
-         * @return 只读值或借用引用。
-         * @code{.cpp}
-         * auto value = obj.diagnostics();
-         * @endcode
+         * @brief 查询本次准备诊断。
+         * @return 本次准备诊断。
          */
         [[nodiscard]] const Diagnostics& diagnostics() const noexcept { return diagnostics_; }
         /*!
-         * @brief 条件是否成功；无参数无额外前提。
-         * @return 只读值或借用引用。
-         * @code{.cpp}
-         * auto value = obj.ok();
-         * @endcode
+         * @brief 判断是否已发布条件对象且没有错误诊断。
+         * @return 成功时为 true。
          */
         [[nodiscard]] bool ok() const noexcept { return conditions_ && !diagnostics_.hasErrors(); }
 

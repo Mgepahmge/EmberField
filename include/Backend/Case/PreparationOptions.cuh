@@ -1,12 +1,10 @@
 /**
  * @file include/Backend/Case/PreparationOptions.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 记录热算例准备所用的几何判据和规模限制。
+ * @brief 定义仿射热几何的数值阈值与条件准备预算。
  *
  * @details
- * 选项由准备调用方配置，参与活动单元、自由度、侧关联和诊断规模检查。几何选项限制仿射单元可接受的数值范围；长度与温度单位取自已绑定模型。
- *
- * 几何、条件和联合工厂共享这组约束，调用者可用同一选项控制不同准备入口得到的候选。
+ * 几何阈值约束归一化行列式、条件数和法向残差。算例定义提供坐标比例、二维厚度和绝对平面容差。
  */
 #pragma once
 #include <cstddef>
@@ -14,11 +12,20 @@
 namespace emberfield::problem {
     /**
      * @struct emberfield::problem::PreparationOptions
-     * @brief 调用者控制的数值门槛与资源预算，不覆盖算例中的单位和厚度。
-     * @code{.cpp}
-     * PreparationOptions o;
-     * o.maxCells_ = 10000;
-     * @endcode
+     * @brief 保存几何判据、条件展开预算和诊断容量。
+     *
+     * @details
+     * 母侧按活动单元的局部侧计数，共享内侧有两个使用记录。条件准备在展开前累计活动行、体源成员、边界侧节点及瞬态单元自由度访问。约束与初温也各有独立的访问预算入口。
+     *
+     * @par 几何阈值及其单位
+     *
+     * 归一化行列式用于识别接近退化的映射，detTolerance_ 默认为机器 epsilon 的 128 倍。maxCondition_ 限制归一化 Jacobian
+     * 与逆矩阵的 Frobenius 范数乘积，默认 1e12。normalTolerance_ 用于外法向的单位长度与相对切向正交性检查，默认
+     * 1e-10。这三项为无量纲。绝对平面容差以米为单位，读取算例分析配置。
+     *
+     * @par 访问量的计数
+     *
+     * 邻接两个母单元的侧消耗两个母侧使用记录。体源成员数按各源覆盖的行累计，边界按每条关联的侧节点数累计。瞬态还需访问每个单元的局部自由度来建立前态，所以同一全局自由度可计入多次。
      */
     struct PreparationOptions {
         double detTolerance_{128 * std::numeric_limits<double>::epsilon()}; //!< 归一化退化门槛。
@@ -31,22 +38,18 @@ namespace emberfield::problem {
         std::size_t maxDiagnostics_{100}; //!< 保存诊断上限，截断仍保留失败。
     };
     /*!
-     * @brief 校验准备策略。
+     * @brief 检查给定空间维数下的几何阈值与准备预算。
      *
      * @details
-     * 按给定维度构造相容的几何检查输入，验证行列式门槛、条件数上限和法向容差。之后检查活动单元、全局自由度、侧、关联和诊断上限均为正。
+     * 按 dimension 选择二维 XY 平面或三维空间。行列式和法向阈值须有限且位于开区间 (0, 1)，Frobenius
+     * 条件数上限须有限且至少为 dimension。五个计数上限须大于零。具体网格的质量由后续几何构建核对。
      *
-     * 该入口只验证准备策略。正式准备仍须结合算例提供的网格、坐标缩放和几何容差，才能判断具体问题是否可以执行。
+     * 调用 prepareConditions() 或 prepareThermalCase()
+     * 时，阈值和计数校验先于上下文或网格质量检查。合法配置下，实际算例超出活动单元或关联预算时，可从各准备结果的诊断读取原因。
      *
-     * @throws std::invalid_argument 维度、几何阈值或资源限额非法。
-     *
-     * @param[in] options 策略。
-     * @param[in] dimension 维数。
-     * @pre 无。
-     * @note 无返回值，非法策略抛invalid_argument。
-     * @code{.cpp}
-     * validatePreparationOptions(o, 2);
-     * @endcode
+     * @param[in] options 待核对的几何阈值及计数限额。
+     * @param[in] dimension 温度空间维数，取 2 或 3。
+     * @throws std::invalid_argument 维数、几何阈值或计数非法。
      */
     void validatePreparationOptions(const PreparationOptions& options, unsigned dimension);
 } // namespace emberfield::problem

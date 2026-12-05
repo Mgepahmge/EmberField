@@ -1,12 +1,10 @@
 /**
  * @file include/Backend/Case/Binding.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 把物理定义和网格归并为可核对的绑定结果。
+ * @brief 将内存算例的活动域和物理条件绑定到共享网格。
  *
  * @details
- * 绑定器解析活动域、材料和边界选择，在共享网格上记录关联、米制坐标和外侧拓扑。绑定结果保留指向原定义索引的映射，后续空间及条件准备可以定位失败的物理对象。
- *
- * 诊断、能力查询和仍待后续阶段验证的条件与绑定对象分开报告。只有检查成功的完整候选才以只读共享对象发布。
+ * 绑定解析物理组成员并建立活动域、材料与条件索引。它核对有效域、外侧拓扑和几何量纲的基本约束，保留定义索引和原网格身份，供空间编号与热条件准备继续使用。
  */
 #pragma once
 #include <Backend/Case/Validation.cuh>
@@ -28,10 +26,7 @@ namespace emberfield::problem {
     };
     /**
      * @struct emberfield::problem::PendingCheck
-     * @brief 显式记录尚未完成的计算前提。
-     * @code{.cpp}
-     * PendingCheck p{PendingKind::Geometry, "检查Jacobian和外法向"};
-     * @endcode
+     * @brief 记录绑定报告中交由后续阶段核对的事项。
      */
     struct PendingCheck {
         PendingKind kind_; //!< 待检阶段。
@@ -39,11 +34,11 @@ namespace emberfield::problem {
     };
     /**
      * @struct emberfield::problem::BoundSelection
-     * @brief 条件到网格单元的去重映射，保持定义顺序。
-     * @code{.cpp}
-     * BoundSelection s;
-     * s.definitionIndex_ = 0;
-     * @endcode
+     * @brief 保存单条定义到网格成员的映射。
+     *
+     * @details
+     * definitionIndex_ 指向映射所属的原定义数组。源和初温覆盖主要使用
+     * cells_。边界在拓扑可用时还记录匹配的活动域侧，侧索引由同一 BindingData 的 topology_ 解释。
      */
     struct BoundSelection {
         std::size_t definitionIndex_{}; //!< 所属定义数组索引。
@@ -52,30 +47,31 @@ namespace emberfield::problem {
     };
     /**
      * @struct emberfield::problem::CapabilityReport
-     * @brief 不同阶段的能力诊断，不使合法定义被误认为可执行。
-     * @code{.cpp}
-     * bool ready = report.executable();
-     * @endcode
+     * @brief 记录当前绑定快照的能力诊断和后续检查。
+     *
+     * @details
+     * 几何、自由度与系统等检查由各后续入口执行。该快照保留绑定时的状态，后续入口各自返回报告。
      */
     struct CapabilityReport {
         Diagnostics diagnostics_; //!< 已知后端不支持的组合。
         std::vector<PendingCheck> pending_; //!< 尚未完成的检查及执行组件。
         /*!
-         * @brief 查询执行前提是否全部成立；无参数无额外前提。
-         * @return 无能力错误且无待检项时为true。
-         * @code{.cpp}
-         * auto ready = r.executable();
-         * @endcode
+         * @brief 判断当前能力报告是否已满足全部执行前提。
+         * @return 无能力错误且无待检项时为 true。
          */
         [[nodiscard]] bool executable() const noexcept { return !diagnostics_.hasErrors() && pending_.empty(); }
     };
     /**
      * @struct emberfield::problem::BindingData
-     * @brief 完整绑定构建值，由bindCase临时构造，不直接公开为已验证结果。
-     * @code{.cpp}
-     * BindingData data;
-     * data.mesh_ = mesh;
-     * @endcode
+     * @brief 持有绑定所需的输入快照和按索引对应的活动域关系。
+     *
+     * @details
+     * active_ 的行序用于 materialIndices_，后者引用 definition_.materials_。三个 BoundSelection
+     * 数组各自引用对应定义类别。侧拓扑按活动单元建立，因而外侧表示只属于一个活动母单元的侧。拓扑和边界关联完整时，绝热列表以相同的侧索引保存未覆盖外侧。
+     *
+     * 实体索引各有自己的作用域。活动行索引的是 active_，其中的 CellRef 才用于查询 Mesh 的块及块内行。materialIndices_
+     * 指向材料表，sources_ 中的 definitionIndex_ 指向源定义。外侧的用途和母单元要从 topology_ 读取，facets_
+     * 中的编号索引的是共享拓扑表。
      */
     struct BindingData {
         std::shared_ptr<const mesh::Mesh> mesh_; //!< 不可变网格所有权。
@@ -92,52 +88,59 @@ namespace emberfield::problem {
     struct BindResult;
     /**
      * @class emberfield::problem::BoundCase
-     * @brief 持有绑定成功的算例快照、网格和活动域关系。
+     * @brief 持有通过绑定检查的算例、活动网格和物理引用。
      *
      * @details
-     * 绑定完成的对象保留定义、只读网格和输入关联，不依赖原定义的生命周期。区域、边界及材料来源用原定义和网格的连续索引记录，坐标已按物理比例转换为米。
+     * 工厂复制定义并共享原网格，使用原网格的块索引、块内行和节点索引记录关系。输入定义离开作用域后仍可使用结果。position()
+     * 按需读取坐标并乘以比例，网格保留原始单位。
      *
-     * 后续空间准备必须复用原网格和相同活动行。绑定成功表示引用和基础关系已核实，后续步骤通过各自的候选继续确认几何、离散与组装条件。
+     * 空间构建沿 active_
+     * 的顺序建立温度自由度。后续准备会验证原网格对象及活动行顺序，因此应从本对象构建空间，并在网格或物理定义变更后重新绑定。data()
+     * 返回值的借用期受对象生命周期限制，复制工厂返回的共享指针可延长其生命周期。
+     *
+     * @par 绑定结果的有效范围
+     *
+     * 绑定成功确认已解析输入关系，capability_ 另外保留后续热计算的支持范围和待检项。调用方可携带同一绑定对象进入
+     * buildTemperatureSpace() 和
+     * prepareThermalCase()，使用各阶段返回值判断编号或热准备是否成功。能力报告为绑定时取得的快照，重新准备会产生自己的阶段诊断。
      *
      * @par 使用示例
      *
      * @code{.cpp}
-     * auto result = bindCase(definition, mesh);
-     * if (result.bound_) {
-     *     auto space = buildTemperatureSpace(*result.bound_);
+     * std::optional<std::array<double, 3>> firstActivePosition(
+     *     const emberfield::problem::CaseDefinition& definition,
+     *     const std::shared_ptr<const emberfield::mesh::Mesh>& mesh) {
+     *     const auto result = emberfield::problem::bindCase(definition, mesh);
+     *     if (!result.bound_) {
+     *         return std::nullopt;
+     *     }
+     *
+     *     const auto& data = result.bound_->data();
+     *     const auto cell = data.active_.front();
+     *     const auto nodes = data.mesh_->connectivity(cell.block_, cell.element_);
+     *     return result.bound_->position(nodes.front());
      * }
      * @endcode
      */
     class BoundCase {
     public:
         /*!
-         * @brief 查询只读绑定数据；无参数无前提。
-         * @return 受当前对象生命周期限制的引用。
-         * @code{.cpp}
-         * auto& d = bound.data();
-         * @endcode
+         * @brief 借用定义快照、网格和已解析关联。
+         * @return 当前绑定对象持有的只读数据引用。
          */
         [[nodiscard]] const BindingData& data() const noexcept { return data_; }
         /*!
-         * @brief 获取已缩放的米制坐标。
-         * @param[in] node 网格连续节点索引。
-         * @pre 索引有效。
-         * @return 新坐标值；越界抛out_of_range。
-         * @code{.cpp}
-         * auto x = bound.position(0);
-         * @endcode
+         * @brief 按连续网格节点索引读取米制坐标。
+         * @param[in] node 零基节点数组索引。
+         * @return 各坐标分量乘以算例坐标比例后的值。
+         * @throws std::out_of_range node 超出节点数组范围。
          */
         [[nodiscard]] std::array<double, 3> position(mesh::Index node) const;
 
     private:
         /*!
-         * @brief 接管已验证的候选结果。
-         * @param[in] data 候选值。
-         * @pre 仅绑定器可调用。
-         * @note 无返回值。
-         * @code{.cpp}
-         * BoundCase c(std::move(data));
-         * @endcode
+         * @brief 移入工厂已经校验的绑定候选。
+         * @param[in] data 准备发布的网格所有权、定义快照和关系表。
          */
         explicit BoundCase(BindingData data) : data_(std::move(data)) {}
         friend BindResult bindCase(const CaseDefinition&, std::shared_ptr<const mesh::Mesh>, CaseLimits);
@@ -145,38 +148,43 @@ namespace emberfield::problem {
     };
     /**
      * @struct emberfield::problem::BindResult
-     * @brief 绑定成功值与诊断；失败不产生半可用对象。
-     * @code{.cpp}
-     * if (result.diagnostics_.hasErrors()) {
-     *     return;
-     * }
-     * @endcode
+     * @brief 保存绑定结果及本次错误和警告。
+     *
+     * @details
+     * 存在绑定错误时 bound_ 为空。成功时也可能有未使用材料、缺省绝热等警告。绑定快照中的能力报告可通过
+     * BoundCase::data() 单独查询。
      */
     struct BindResult {
         std::shared_ptr<const BoundCase> bound_; //!< 成功对象；错误时为空。
         Diagnostics diagnostics_; //!< 身份绑定错误与警告，区别于后端能力报告。
     };
     /*!
-     * @brief 将内存热模型绑定到一份共享网格。
+     * @brief 将内存算例的活动域、材料和热条件解析到共享网格。
      *
      * @details
-     * 先验证算例语义和资源限额，再建立物理组索引、选择活动单元并解析关联。材料须覆盖活动域，边界需能映射到合法的活动域侧；绑定同时为活动节点构造一次米制坐标。
+     * 先校验定义和限额，再检查网格及其分区所有权。不能证明单元完整且唯一归属的多分区或幽灵输入会被拒绝。建立物理组索引后，解析活动域并检查活动单元节点重复、米制坐标范围和二维平面容差。
      *
-     * 候选保留原定义下标与网格标签，供后续空间和条件诊断定位。只有无错误时发布
-     * BoundCase，能力报告中的待处理检查依次交给空间、积分或组装步骤。
-     * @param[in] definition 定义，成功后保存独立快照。
-     * @param[in] mesh 不可变网格共享所有权。
-     * @param[in] limits 记录/选择器/诊断限额。
-     * @pre 限额为正；mesh不得通过其他可变别名被并发修改。
-     * @return 绑定与诊断；输入错误无绑定值，能力不足留在绑定的capability中。
-     * @throws std::invalid_argument 非法限额；标准资源异常向上传递。
+     * @par 材料和体条件
+     * 每个活动单元须被恰好一条材料分配覆盖。源和初温覆盖须引用活动单元，体源可在同一单元上累加，多个初温覆盖选中同一单元会报告错误。结果保留各定义的原始数组下标。
      *
-     * @code{.cpp}
-     * auto binding = bindCase(definition, mesh);
-     * if (binding.bound_) {
-     *     auto space = buildTemperatureSpace(*binding.bound_);
-     * }
-     * @endcode
+     * @par 活动外侧
+     * 边界元素按规范节点键匹配活动域唯一外侧。检查非流形拓扑、规定温度与自然项覆盖，以及自然项叠加策略。侧拓扑和关联完整时收集未覆盖外侧并发出缺省绝热警告。
+     *
+     * @par 预算与诊断顺序
+     *
+     * 物理组索引、各次选择器解析、所有选区返回成员的累计数以及活动拓扑构建，均各自使用
+     * maxValues_。同一条物理组选择重复用于不同定义时，每次返回的成员都计入累计。索引或拓扑超限转换为 /mesh 下的
+     * RESOURCE_LIMIT。
+     *
+     * 低维单元按排序后的节点索引匹配母侧，输入低维单元的节点排列可以不同。同侧多个规定温度需在整个分析区间等价，活动域不同侧共享自由度时的约束一致性随后在温度空间上核对。无法匹配的外侧属于绑定错误，不受支持的元型和边界布局另有能力诊断。
+     *
+     * @param[in] definition 算例定义，绑定候选保存其副本。
+     * @param[in] mesh 共享网格。空指针通过诊断报告。
+     * @param[in] limits 定义、索引、选择器和诊断等预算。
+     * @pre 使用期间保持网格对象及索引不变。
+     * @return 只读绑定和诊断。能力检查记录位于成功对象内部。
+     * @throws std::invalid_argument 任一限额为零。
+     * @see BoundCase
      */
     [[nodiscard]] BindResult bindCase(const CaseDefinition& definition, std::shared_ptr<const mesh::Mesh> mesh,
                                       CaseLimits limits = {});

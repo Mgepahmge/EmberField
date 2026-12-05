@@ -1,13 +1,10 @@
 /**
  * @file include/Backend/Case/Preparation.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 联合准备有限元热几何和物理条件。
+ * @brief 联合准备热几何与物理条件，并提供 CPU 局部积分入口。
  *
  * @details
- * 工厂校验绑定与空间的身份，并分别准备仿射几何和热条件。阶段状态与诊断保留各自的执行结论，只有需要的阶段均成功才返回完整上下文。
- *
- * CPU
- * 局部热积分入口借用该上下文和可选时变参数快照，产出体导热、容量、体源及侧边界贡献。局部结果与全局系统通过组装计划连接。
+ * 联合工厂复用绑定的侧拓扑和原温度空间，分别报告几何、积分规则目录和物理条件的准备状态。体单元积分与自然侧积分借用成功对象，并可接收同一对象的时变参数快照。
  */
 #pragma once
 #include <Backend/Case/Conditions.cuh>
@@ -36,65 +33,96 @@ namespace emberfield::problem {
     class PreparedThermalCase;
     class ThermalCellTerms;
     /*!
-     * @brief 联合准备同一活动域上的热单元几何及物理条件。
+     * @brief 联合准备同一温度空间上的仿射几何和热物理条件。
      *
      * @details
-     * 先检查共享绑定、空间身份以及配置预算，然后分别准备仿射几何和条件。几何失败仍允许收集独立的条件错误。条件给出材料、源、自然边界、规定温度及适用的瞬态初态。
+     * 验证选项后检查输入指针、网格对象身份、活动行顺序、分析维数和连续 P1
+     * 元型。超出单元或全局自由度预算时提前返回。几何阶段共享原空间及绑定的活动侧拓扑，按定义缩放为米制坐标，并检查仿射映射的数值质量。几何求值失败转换为诊断，能定位时附原网格单元标签。
      *
-     * 只有要求的阶段都完成且无错误时发布只读联合对象。返回值保留各阶段状态与诊断，便于调用方调整选项、输入或活动域后重新准备。
-     * @param[in] bound 绑定。
-     * @param[in] space 精确同源空间。
-     * @param[in] options 策略。
-     * @pre 原始Mesh不经别名修改。
-     * @return 本次阶段结果与完整准备对象；不生成A,b。
-     * @throws std::invalid_argument 非法策略；系统异常传播。
+     * 即使几何求值失败，仍核对固定二次体、侧积分规则目录并尝试准备条件。积分兼容阶段只核对规则精度，具体单元与侧的积分在局部积分或组装时进行。条件阶段检查材料、源、自然侧、规定温度及适用的瞬态初值。
      *
-     * @code{.cpp}
-     * const auto prepared = prepareThermalCase(bound, space);
-     * if (prepared.ok()) {
-     *     auto plan = buildThermalAssemblyPlan(prepared.prepared());
-     * }
-     * @endcode
+     * 成功对象持有几何及条件，两者使用同一空间。只在几何和条件均成功且聚合诊断无错误时发布。调用方可查询三个阶段状态，区分提前退出与进入阶段后的失败。
+     *
+     * @par 阶段状态的使用
+     *
+     * 预检失败时各阶段保持
+     * NotRun。几何求值失败后仍尝试条件检查，以便一次取得独立的几何和边界问题。几何阈值影响具体单元是否可用于积分，固定二次目录检查只确认选用规则可满足最低多项式精度。调用方可将
+     * stage() 与带单元标签的诊断合用，再核对 ok() 后取得对象。
+     *
+     * @param[in] bound 原绑定对象的共享所有权。
+     * @param[in] space 与绑定共享原网格、活动顺序和离散方式的温度空间。
+     * @param[in] options 几何质量阈值、展开预算和诊断容量。
+     * @pre 使用期间保持原网格不变。
+     * @return 本次阶段状态、诊断及成功时的联合上下文。
+     * @throws std::invalid_argument 准备选项无效。
+     * @throws std::logic_error 固定二次积分规则目录失效或准备数据违反内部不变量。
      */
     [[nodiscard]] PreparationResult prepareThermalCase(std::shared_ptr<const BoundCase> bound,
                                                        std::shared_ptr<const fem::FiniteElementSpace> space,
                                                        const PreparationOptions& options = {});
     /*!
-     * @brief 在一个活动单元上形成导热、容量和体源局部项。
+     * @brief 对指定活动行积分导热刚度、瞬态容量与体源载荷。
      *
      * @details
-     * 取得二阶物理积分表并读取该行的材料。从采样导热系数形成 K；瞬态路径再形成一致容量
-     * M。每个体源先独立按表积分，然后按来源顺序并入局部载荷。
+     * 先检查可选快照是否来自同一个准备对象，再构造该活动行的二次物理积分表。沿材料映射读取导热系数并形成局部刚度。瞬态还读取体热容或以密度和比热的乘积求得体热容，生成一致容量矩阵。二维各贡献乘以算例厚度，三维采用单位尺度。
      *
-     * 所有项沿母元局部编号排列，输入时变状态必须来自这一准备上下文。结果按值持有，后续可以按符号映射写到全局对象。
-     * @param[in] prepared 联合对象。
-     * @param[in] cellRow 活动行。
-     * @param[in] state 同源时刻快照；空值只接受常量体源。
-     * @pre 来源不变。
-     * @return K、瞬态M及合计体源；数值失败EvaluationError，越界out_of_range。
+     * 沿该活动行的体源索引段逐项采样、积分和受检累加。快照按原源定义下标提供时刻值。无快照时，逐个读取该行的常量源。没有源的行仍返回与局部自由度数等长的零载荷。结果按母单元的局部自由度排列，调用方可使用同一行的全局映射进一步组装。
      *
-     * @code{.cpp}
-     * auto t = evaluateCellTerms(prepared, 0);
-     * @endcode
+     * @par 结果布局及物理尺度
+     *
+     * 导热项用物理梯度积分，容量与体源用形函数值积分。二维按已缩放的面积乘米制厚度，三维直接按体积尺度。局部导热矩阵与一致容量矩阵采用相同的行列顺序，源载荷与该行的局部自由度逐一对应。各源依原定义索引累加以保留来源顺序。
+     *
+     * @param[in] prepared 借用的联合准备对象。
+     * @param[in] cellRow 零基活动行索引。
+     * @param[in] state 可选时刻快照，须由引用 prepared 本体的计划生成。
+     * @return 拥有导热矩阵、可选容量矩阵及总载荷的局部结果。
+     * @throws std::invalid_argument 快照来源错配，或缺少该行时变源所需的快照。
+     * @throws std::out_of_range 活动行越界。
+     * @throws fem::EvaluationError 几何、积分或体热容求值失效。
+     * @see PreparedThermalCase
      */
     [[nodiscard]] ThermalCellTerms evaluateCellTerms(const PreparedThermalCase& prepared, std::size_t cellRow,
                                                      const EvaluatedThermalState* state = nullptr);
     /*!
-     * @brief 计算一个已准备自然边界与其外侧的局部贡献。
+     * @brief 积分一条自然边界在一个活动外侧上的局部贡献。
      *
      * @details
-     * 取得同源外侧积分表，并核对母元、侧号和迹顺序与条件关联一致。外向热流返回局部向量；对流同时返回 H
-     * 和含环境温度的载荷，数值可来自合法的时变快照。
+     * 核对可选快照身份，按自然项索引取出侧关联，再构建二次侧积分表。积分表的母单元、母局部侧号与迹编号顺序须与条件关联相同。二维使用算例厚度缩放，三维采用单位尺度。
      *
-     * 调用方按返回变体解释结果并依据自然项模板组装。自然项顺序和体单元模板由准备计划固定。
-     * @param[in] prepared 联合对象。
-     * @param[in] naturalTermIndex 自然关联行。
-     * @param[in] state 同源时刻快照；空值只接受常量自然条件。
-     * @pre 来源不变。
-     * @return 通量向量或对流组合，数值失败EvaluationError，越界out_of_range。
+     * 热流定义取外向热流密度，返回带负号的载荷向量。对流定义以传热系数形成侧矩阵，并以传热系数与环境温度形成配套载荷。快照按原边界定义下标提供值。省略快照时，本项所需的各个场都须为常量。结果沿关联的迹自由度排列，调用方可据
+     * globalDofs() 解释全局写入位置。
      *
+     * @par 侧项的写入位置
+     *
+     * 对流矩阵和载荷沿同一迹序。调用方可用自然项的 globalDofs()
+     * 配对两者的写入位置。外向热流的正值对应流出域的功率，返回载荷据此使用负号。规定温度由约束表和线性系统工厂处理。
+     *
+     * @param[in] prepared 借用的联合准备对象。
+     * @param[in] naturalTermIndex PreparedConditions::naturalTerms() 中的零基索引。
+     * @param[in] state 可选时刻快照，须由引用 prepared 本体的计划生成。
+     * @return 热流载荷向量或对流矩阵及载荷。
+     * @throws std::invalid_argument 快照来源错配，或缺少该项时变参数所需的快照。
+     * @throws std::out_of_range 自然项索引越界。
+     * @throws std::logic_error 积分表的母侧或迹顺序与关联不符，或自然项意外指向规定温度。
+     * @throws fem::EvaluationError 侧几何或积分求值失效。
+     *
+     * @par 使用示例
+     *
+     * 已取得联合准备对象与有效自然项索引。对于该项包含时变参数的算例，传入同源快照。
      * @code{.cpp}
-     * auto t = evaluateBoundaryTerm(prepared, 0);
+     * std::vector<double> boundaryLoadEntries(const emberfield::problem::PreparedThermalCase& prepared,
+     *                                         std::size_t index,
+     *                                         const emberfield::problem::EvaluatedThermalState* state) {
+     *     using emberfield::thermal::LocalVector;
+     *     using emberfield::thermal::ConvectionContribution;
+     *     const auto term = emberfield::problem::evaluateBoundaryTerm(prepared, index, state);
+     *     if (const auto* outwardFlux = std::get_if<LocalVector>(&term)) {
+     *         return outwardFlux->entries();
+     *     }
+     *
+     *     const auto& convection = std::get<ConvectionContribution>(term);
+     *     return convection.load().entries();
+     * }
      * @endcode
      */
     [[nodiscard]] std::variant<thermal::LocalVector, thermal::ConvectionContribution>
@@ -102,60 +130,72 @@ namespace emberfield::problem {
                          const EvaluatedThermalState* state = nullptr);
     /**
      * @class emberfield::problem::PreparedThermalCase
-     * @brief 组合拥有完整的仿射几何和物理条件。
+     * @brief 共同持有原活动域上的仿射几何和热物理关联。
      *
      * @details
-     * 结果来自同一次联合准备，几何和条件共享活动空间、本体网格及其局部顺序。局部积分可借用该对象查询特定体或侧条目，组装计划用同一来源整理全局模板。
+     * geometry() 与 conditions()
+     * 共享同一份温度空间及其局部顺序，通过条件对象保有绑定和定义。几何描述已缩放的物理单元与侧。条件描述相同活动行上的材料、体源和边界。调用者可以从联合对象读取单元或侧的局部贡献，或复用同一对象创建组装计划。
      *
-     * 对象以共享只读形式保存。调用者可将它交给多个计划；更改网格、条件或空间后重新准备。
+     * 工厂以共享只读指针发布完整上下文。局部时变积分要求快照的计划引用该对象本身。修改网格、活动域、离散设置或条件后，从新输入重新构建绑定、空间和准备对象。
+     *
+     * @par 同源工厂
+     *
+     * 单独得到的几何和条件可以各有自己的生命周期。联合结果从同一次准备中取得两者，供符号组装、时变演化和后处理共享。独立取样可按活动行读取体项，按自然项序号读取边界贡献。后续工厂可据指针身份确认上述对象仍来自同一活动域。
      *
      * @par 使用示例
      *
      * @code{.cpp}
-     * auto result = prepareThermalCase(bound, space);
-     * if (result.ok()) {
-     *     auto plan = buildThermalAssemblyPlan(result.prepared());
+     * std::optional<double> firstConductivityEntry(
+     *     const emberfield::problem::CaseDefinition& definition,
+     *     const std::shared_ptr<const emberfield::mesh::Mesh>& mesh) {
+     *     using namespace emberfield::problem;
+     *     const auto binding = bindCase(definition, mesh);
+     *     if (!binding.bound_) {
+     *         return std::nullopt;
+     *     }
+     *
+     *     const auto numbered = buildTemperatureSpace(*binding.bound_);
+     *     if (!numbered.space_) {
+     *         return std::nullopt;
+     *     }
+     *
+     *     const auto result = prepareThermalCase(binding.bound_, numbered.space_);
+     *     if (!result.ok()) {
+     *         return std::nullopt;
+     *     }
+     *
+     *     // 此路径用于首个活动单元的体源均为常量的算例。
+     *     const auto terms = evaluateCellTerms(*result.prepared(), 0);
+     *     return terms.conductivity().entries().front();
      * }
      * @endcode
      */
     class PreparedThermalCase {
     public:
         /*!
-         * @brief 几何准备；无参数无额外前提。
-         * @return 只读值或借用引用。
-         * @code{.cpp}
-         * auto value = obj.geometry();
-         * @endcode
+         * @brief 查询联合准备的仿射几何对象。
+         * @return 联合准备的仿射几何对象。
          */
         [[nodiscard]] const std::shared_ptr<const fem::PreparedGeometry>& geometry() const noexcept {
             return geometry_;
         }
         /*!
-         * @brief 条件准备；无参数无额外前提。
-         * @return 只读值或借用引用。
-         * @code{.cpp}
-         * auto value = obj.conditions();
-         * @endcode
+         * @brief 查询联合准备的物理条件对象。
+         * @return 联合准备的物理条件对象。
          */
         [[nodiscard]] const std::shared_ptr<const PreparedConditions>& conditions() const noexcept {
             return conditions_;
         }
         /*!
-         * @brief 唯一空间；无参数无额外前提。
-         * @return 只读值或借用引用。
-         * @code{.cpp}
-         * auto value = obj.space();
-         * @endcode
+         * @brief 查询几何与条件共用的温度空间。
+         * @return 几何与条件共用的温度空间。
          */
         [[nodiscard]] const std::shared_ptr<const fem::FiniteElementSpace>& space() const noexcept {
             return geometry_->space();
         }
         /*!
-         * @brief 绑定定义；无参数无额外前提。
-         * @return 只读值或借用引用。
-         * @code{.cpp}
-         * auto value = obj.bound();
-         * @endcode
+         * @brief 查询条件对象所持有的原绑定。
+         * @return 条件对象所持有的原绑定。
          */
         [[nodiscard]] const std::shared_ptr<const BoundCase>& bound() const noexcept { return conditions_->bound(); }
 
@@ -169,81 +209,47 @@ namespace emberfield::problem {
     };
     /**
      * @class emberfield::problem::PreparationResult
-     * @brief 保存本次阶段结论，不修改BoundCase旧pending。
-     * @code{.cpp}
-     * // bound 和 space 是同一算例完成绑定及编号后取得的共享对象。
-     * const auto result = prepareThermalCase(bound, space);
-     * if (!result.ok()) {
-     *     const auto& diagnostics = result.diagnostics();
-     *     // 根据诊断定位准备失败的阶段与输入。
-     *     return;
-     * }
+     * @brief 保存联合准备的阶段结论、诊断和完整上下文。
      *
-     * const auto prepared = result.prepared();
-     * const auto& geometry = prepared->geometry();
-     * // 后续积分继续借用 prepared 持有的几何和条件。
-     * @endcode
+     * @details
+     * 阶段数组按 PreparationStage 的枚举顺序保存。输入预检失败时各阶段仍为 NotRun。几何求值失败时标记 Geometry 为
+     * Failed，随后可继续取得规则目录和条件阶段的结论。ok() 要求三个阶段通过、成功对象存在且没有错误诊断。
      */
     class PreparationResult {
     public:
         /*!
-         * @brief 初始化诊断预算。
-         * @param[in] limit 正预算。
-         * @pre limit>0。
-         * @note 无返回值。
-         * @code{.cpp}
-         * PreparationResult r(100);
-         * @endcode
+         * @brief 初始化限长诊断并将各阶段置为 NotRun。
+         * @param[in] limit 大于零的诊断容量。
          */
         explicit PreparationResult(std::size_t limit) : diagnostics_(limit) {}
         /*!
-         * @brief 完整联合对象；无参数无额外前提。
-         * @return 只读值或借用引用。
-         * @code{.cpp}
-         * auto value = obj.prepared();
-         * @endcode
+         * @brief 查询准备对象的共享指针，准备失败时为空。
+         * @return 准备对象的共享指针，准备失败时为空。
          */
         [[nodiscard]] const std::shared_ptr<const PreparedThermalCase>& prepared() const noexcept { return prepared_; }
         /*!
-         * @brief 本次诊断；无参数无额外前提。
-         * @return 只读值或借用引用。
-         * @code{.cpp}
-         * auto value = obj.diagnostics();
-         * @endcode
+         * @brief 查询本次联合准备诊断。
+         * @return 本次联合准备诊断。
          */
         [[nodiscard]] const Diagnostics& diagnostics() const noexcept { return diagnostics_; }
         /*!
-         * @brief 各阶段状态；无参数无额外前提。
-         * @return 只读值或借用引用。
-         * @code{.cpp}
-         * auto value = obj.stages();
-         * @endcode
+         * @brief 查询按 PreparationStage 枚举顺序排列的阶段状态。
+         * @return 按 PreparationStage 枚举顺序排列的阶段状态。
          */
         [[nodiscard]] const std::array<StageStatus, 3>& stages() const noexcept { return stages_; }
 
         /*!
-         * @brief 查询阶段。
-         *
-         * @param[in] value 阶段枚举。
-         *
-         * @pre 无。
-         * @return 结论，非法枚举out_of_range。
-         *
-         * @code{.cpp}
-         * auto status = r.stage(PreparationStage::Geometry);
-         * @endcode
+         * @brief 查询指定准备阶段的执行结论。
+         * @param[in] value 对应阶段的枚举值。
+         * @return 阶段尚未运行、通过或失败的状态。
+         * @throws std::out_of_range 枚举值超出阶段数组范围。
          */
         [[nodiscard]] StageStatus stage(PreparationStage value) const {
             return stages_.at(static_cast<std::size_t>(value));
         }
         /*!
-         * @brief 判断当前准备是否成功；无参数无额外前提。
-         * @return 三阶段全部通过且有成功对象无错误。
-         * @code{.cpp}
-         * if (r.ok()) {
-         *     use(r.prepared());
-         * }
-         * @endcode
+         * @brief 判断三个阶段是否通过且已发布无错误的准备对象。
+         * @return 成功时为 true。
          */
         [[nodiscard]] bool ok() const noexcept {
             return prepared_ && !diagnostics_.hasErrors() && stages_[0] == StageStatus::Passed &&
@@ -261,43 +267,36 @@ namespace emberfield::problem {
     };
     /**
      * @class emberfield::problem::ThermalCellTerms
-     * @brief 同一个体单元的物理贡献组合，不包含自然侧项。
-     * @code{.cpp}
-     * auto t = evaluateCellTerms(p, 0);
-     * @endcode
+     * @brief 拥有同一活动单元上沿母元局部顺序排列的体积分结果。
+     *
+     * @details
+     * conductivity() 给出局部导热矩阵，capacity() 仅在瞬态包含一致容量矩阵，load()
+     * 给出该单元所有体源的载荷和。cellRow()
+     * 供调用方查找同一准备空间的局部到全局映射。局部数组由结果对象持有，可以在本次积分的工作表销毁后继续读取。
+     *
+     * 将导热与容量写入全局矩阵时，用 cellRow()
+     * 找到其自由度表。局部方阵以该表解释行列，局部源向量以同一表解释分量。体积分不包含自然项，后续完整算子还要沿自然侧关联散入热流和对流贡献。
      */
     class ThermalCellTerms {
     public:
         /*!
-         * @brief 来源活动行；无参数无额外前提。
-         * @return 只读值或借用引用。
-         * @code{.cpp}
-         * auto value = obj.cellRow();
-         * @endcode
+         * @brief 查询局部贡献对应的活动单元行。
+         * @return 局部贡献对应的活动单元行。
          */
         [[nodiscard]] std::size_t cellRow() const noexcept { return cellRow_; }
         /*!
-         * @brief 导热K；无参数无额外前提。
-         * @return 只读值或借用引用。
-         * @code{.cpp}
-         * auto value = obj.conductivity();
-         * @endcode
+         * @brief 查询母单元局部顺序下的导热矩阵。
+         * @return 母单元局部顺序下的导热矩阵。
          */
         [[nodiscard]] const thermal::LocalMatrix& conductivity() const noexcept { return conductivity_; }
         /*!
-         * @brief 瞬态一致容量M；无参数无额外前提。
-         * @return 只读值或借用引用。
-         * @code{.cpp}
-         * auto value = obj.capacity();
-         * @endcode
+         * @brief 查询母单元一致容量矩阵，稳态为空。
+         * @return 母单元一致容量矩阵，稳态为空。
          */
         [[nodiscard]] const std::optional<thermal::LocalMatrix>& capacity() const noexcept { return capacity_; }
         /*!
-         * @brief 合计体源载荷；无参数无额外前提。
-         * @return 只读值或借用引用。
-         * @code{.cpp}
-         * auto value = obj.load();
-         * @endcode
+         * @brief 查询同一母单元的总源载荷。
+         * @return 同一母单元的总源载荷。
          */
         [[nodiscard]] const thermal::LocalVector& load() const noexcept { return load_; }
 
@@ -305,16 +304,11 @@ namespace emberfield::problem {
         friend ThermalCellTerms evaluateCellTerms(const PreparedThermalCase&, std::size_t,
                                                   const EvaluatedThermalState*);
         /*!
-         * @brief 组合本单元的独立项。
-         * @param[in] row 活动行。
-         * @param[in] k 导热。
-         * @param[in] m 可选容量。
-         * @param[in] f 体源合计。
-         * @pre 同序同尺寸。
-         * @note 无返回值。
-         * @code{.cpp}
-         * ThermalCellTerms t(row, k, m, f);
-         * @endcode
+         * @brief 接收同一母元及局部顺序的体积分结果。
+         * @param[in] row 来源活动行。
+         * @param[in] k 导热刚度矩阵。
+         * @param[in] m 瞬态一致容量矩阵，稳态为空。
+         * @param[in] f 按母元局部编号排列的总源载荷。
          */
         ThermalCellTerms(std::size_t row, thermal::LocalMatrix k, std::optional<thermal::LocalMatrix> m,
                          thermal::LocalVector f) :

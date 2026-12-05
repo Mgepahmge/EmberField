@@ -1,7 +1,9 @@
 /**
  * @file include/Backend/Solver/Shared/LocalRelaxation.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 管理分块平滑和预条件校正共用的局部设备资源。
+ * @brief 管理分块平滑器和预条件子共享的局部校正资源。
+ *
+ * @details 资源所有者根据固定配置建立块分界及执行计划，持有规范快照，并提供可重复应用的覆盖式校正。
  */
 #pragma once
 #include <Backend/Solver/LinearAlgebra/CanonicalCsrSnapshot.cuh>
@@ -13,12 +15,13 @@ namespace emberfield {
     namespace iteration {
         /**
          * @struct emberfield::iteration::LocalRelaxationParameters
-         * @brief 保存分块、固定扫描及资源预算，默认使用一次完整SGS动作。
-         * @tparam T 标量。
-         * @code{.cpp}
-         * LocalRelaxationParameters<double> o;
-         * o.blockSize_ = 16;
-         * @endcode
+         * @brief 记录两种分块组件共用的局部准备参数。
+         *
+         * @details 空分界表时按 blockSize_ 生成连续行块，末块可缩短。显式分界须覆盖 0 到矩阵阶数，
+         * 相邻差在 1 到 128 之间。预算包含源矩阵快照估计、局部资源和显式计量的准备空间。
+         * 旧状态与候选并存的内存由调用方另行考虑。
+         *
+         * @tparam T 块内松弛权重的实数精度。
          */
         template <linalg::Scalar T>
         struct LocalRelaxationParameters {
@@ -31,21 +34,64 @@ namespace emberfield {
         };
         /**
          * @class emberfield::iteration::LocalRelaxationResources
-         * @brief 拥有规范化局部计划和可复用校正工作区。
-         * @details 同一资源类型供多个角色实例各自持有。setupSnapshot 成功前保留旧计划，
-         * apply 仅借用右端并覆盖校正向量。局部递推由 Core 提供。
-         * @tparam T 实数精度。
+         * @brief 准备规范系数快照及固定分块校正计划。
+         *
+         * @details setup() 接收普通 CSR，检查原始快照估计后执行规范化。已有规范快照时可调用
+         * setupSnapshot()，分块平滑器用此入口与完整矩阵残差计划共享只读快照。两条路径均建立连续行块，
+         * 构造独占的 LocalBlockExecution，并在候选资源全部就绪后替换当前状态。
+         *
+         * @par 数值条件与结果
+         * 所有动作要求规范矩阵有非零有限对角和有限倒数。SSOR 与 Cholesky 还要求正对角及数值对称性，
+         * Cholesky 继续检查各块因子的正有限主元。apply() 对给定输入返回从零计算的校正，
+         * 平滑器可将完整系统残差交给该接口，再由外层累加校正。
+         *
+         * @par 生命周期
+         * 准备失败后保留最近成功状态。矩阵或分块配置变化后应建立匹配的新状态。
+         * 同一实例上的准备和应用须串行。应用阶段支持外部向量别名，校正经过有限性检查后才开始写回。
+         *
+         * @tparam T 系数和向量的实数精度。
          * @tparam I CSR 索引类型。
+         *
+         * @par 使用示例
+         * matrix 是至少一行的有限 CSR 方阵，满足正对角和 SSOR 数值对称性要求。rhs 和 x 等阶且同设备。
+         * @code{.cpp}
+         * #include <Backend/Solver/Shared/LocalRelaxation.cuh>
+         *
+         * void applyLocalRelaxation(const emberfield::CsrMatrix<double>& matrix,
+         *     const emberfield::Vector<double>& rhs, emberfield::Vector<double>& x) {
+         *     emberfield::iteration::LocalRelaxationParameters<double> options;
+         *     options.blockSize_ = 16;
+         *     emberfield::iteration::LocalRelaxationResources<double, int> resources(options);
+         *     resources.setup(matrix);
+         *     resources.apply(rhs, x);
+         *     // x 保存覆盖式校正，可交给后续运算。
+         * }
+         * @endcode
          */
         template <linalg::Scalar T, CsrIndex I>
         class LocalRelaxationResources {
         public:
-            /** @brief 保存并验证局部参数。 @param[in] options 局部执行配置。 */
+            /**
+             * @brief 保存局部选项并校验与矩阵无关的约束。
+             * @param[in] options 动作、分块设置和候选资源预算。
+             * @throws std::invalid_argument 动作、权重、扫描数、块大小、预算或选项组合非法。
+             */
             explicit LocalRelaxationResources(LocalRelaxationParameters<T> options) : options_(std::move(options)) {
                 validateOptions();
             }
 
-            /** @brief 检查字节预算并冻结输入矩阵。 @param[in] matrix 非空方阵。 */
+            /**
+             * @brief 从普通 CSR 创建规范快照并准备局部计划。
+             *
+             * @details 检查输入形状与原存储条目数对应的快照费用，再创建规范快照。
+             * 后续由 setupSnapshot() 检查实际规范快照及局部计算需求，成功后提交候选。
+             *
+             * @param[in] matrix 借用的有限非空 CSR 方阵。
+             * @pre 矩阵外部写入已完成，实例空闲。
+             * @throws std::length_error 快照估计、实际容量或候选资源预算超限。
+             * @throws std::invalid_argument 矩阵形状、分界或局部数值条件不满足。
+             * @note 设备或分配异常向上层传播，失败保留原状态。
+             */
             void setup(const CsrMatrix<T, I>& matrix) {
                 iteration::validateMatrix(matrix);
                 const auto offsetBytes = emberfield::detail::checkedProduct(matrix.rowCount() + 1, sizeof(I));
@@ -58,20 +104,17 @@ namespace emberfield {
             }
 
             /*!
-             * @brief 借用已有只读快照重新准备局部块状态。
+             * @brief 使用已有规范快照构造候选局部状态。
              *
-             * @details
-             * 根据快照阶数产生默认块边界或验证自定义划分，检查其完整覆盖所有行且每块大小可由设备动作处理。随后传递固定扫描和预算，建立包含局部矩阵与执行器的候选。
+             * @details 在快照设备上生成或验证连续行块。显式分界须从零开始，结束于矩阵阶数，
+             * 每块占 1 到 128 行。核算规范快照占用后建立局部 CSR、逆对角和可选因子。
+             * 候选准备成功后统一提交。传入的快照由新状态持有，其他组件可共享原来的只读快照。
              *
-             * 此入口适合分块平滑器和完整残差上下文共享同一规范
-             * CSR。共享矩阵与单独的局部工作区各有生命周期，应用此块动作与其他共享消费者不应并发写同一状态。
-             * @param[in] snapshot 独立规范快照。
-             * @pre 已发布快照，非空方阵且有限。
-             * @note 本函数无返回值。
-             *
-             * @code{.cpp}
-             * setupSnapshot(frozen);
-             * @endcode
+             * @param[in] snapshot 按值接收的规范快照，可从调用方现有快照共享或移动取得。
+             * @pre 快照描述有限的非空 CSR 方阵，同一实例无并发访问。
+             * @throws std::invalid_argument 形状、块分界、对角、对称性或局部主元检查失败。
+             * @throws std::length_error 计量的设备预算或尺寸超限。
+             * @throws CudaError 设备切换、分配或准备运算失败。
              */
             void setupSnapshot(linalg::detail::CanonicalCsrSnapshot<T, I> snapshot) {
                 const auto& matrix = snapshot.matrix();
@@ -105,23 +148,18 @@ namespace emberfield {
             }
 
             /*!
-             * @brief 用固定的局部块动作从右端生成预条件向量。
+             * @brief 将已准备的局部动作应用于给定输入。
              *
-             * @details
-             * 从当前准备状态取得块内数据和设备资源。各块从零开始执行所配置的正扫、反扫、对称松弛或因子求解；块外项由调用者的全局迭代处理。
+             * @details 每次从零计算各块，完成检查后覆盖目标向量。rhs 与 x 可以引用同一向量。
+             * 同一矩阵的多次应用复用局部数据、因子和所有工作向量。
              *
-             * 内部输入及解使用独立缓存，所以外部 rhs 和 x 可引用同一对象。设备结果通过有限性检查后才复制回
-             * x，输出策略和逻辑长度由调用方保持。
-             * @param[in] rhs 输入残差。
-             * @param[out] x 输出，可别名。
-             * @pre setup成功，尺寸设备匹配，输入有限。
-             * @note 本函数无返回值。
-             * @throws std::logic_error 尚未setup。
-             * @throws std::runtime_error 数值非有限。
-             *
-             * @code{.cpp}
-             * p.apply(r, z);
-             * @endcode
+             * @param[in] rhs 右端或待校正的残差。
+             * @param[out] x 已分配的校正向量。
+             * @pre 外部冲突访问结束。向量与矩阵同阶同设备，实例串行使用。
+             * @throws std::logic_error 尚未准备。
+             * @throws std::invalid_argument 向量尺寸或设备不匹配。
+             * @throws std::runtime_error 输入或局部结果非有限。
+             * @note 设备与传输异常由执行器向上层传播。
              */
             void apply(const Vector<T>& rhs, Vector<T>& x) {
                 EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::LocalRelaxationResources::apply", NvtxColor::Magenta);
@@ -134,24 +172,18 @@ namespace emberfield {
         private:
             /**
              * @struct emberfield::iteration::LocalRelaxationResources::State
-             * @brief 组合不可变来源与独占执行器。
-             * @code{.cpp}
-             * State state(frozen, blocks, options);
-             * @endcode
+             * @brief 持有可共享的只读矩阵快照，以及该实例独占的局部执行计划。
              */
             struct State {
                 linalg::detail::CanonicalCsrSnapshot<T, I> matrix_; //!< 来源独立拥有，只读共享语义。
                 LocalBlockExecution<T> execution_; //!< 局部CSR、因子和工作区。
                 /*!
-                 * @brief 接管快照并建立执行资源。
-                 * @param[in] matrix 快照。
-                 * @param[in] blocks 分界。
-                 * @param[in] o 配置。
-                 * @pre 当前设备正确。
-                 * @note 无返回值。
-                 * @code{.cpp}
-                 * State state(frozen, b, o);
-                 * @endcode
+                 * @brief 保存规范快照并在其设备上建立执行器。
+                 * @param[in] matrix 按值接收的规范 CSR 快照。
+                 * @param[in] blocks 仅在构造期间借用的已验证行分界。
+                 * @param[in] o 已验证的局部动作和预算。
+                 * @pre 当前 CUDA 设备与快照设备一致。
+                 * @note 局部计划准备失败时清理候选成员，异常向上层传播。
                  */
                 State(linalg::detail::CanonicalCsrSnapshot<T, I> matrix, std::span<const std::size_t> blocks,
                       const LocalRelaxationParameters<T>& o) :
@@ -163,12 +195,10 @@ namespace emberfield {
                                o.omega_, o.localSweeps_, o.maxDeviceBytes_) {}
             };
             /*!
-             * @brief 校验不依赖矩阵的配置，无参数。
-             * @pre 无。
-             * @note 无返回值。
-             * @code{.cpp}
-             * validateOptions();
-             * @endcode
+             * @brief 检查固定配置中与矩阵尺寸无关的约束。
+             * @details SOR 接受正扫描数，SSOR 和 Cholesky 固定一次。Cholesky 权重固定为 1。
+             * 自动块长取 1 至 128，显式分界要求 blockSize_ 保持默认 32。
+             * @throws std::invalid_argument 动作、权重、扫描数、块长、分界选项或预算不合要求。
              */
             void validateOptions() const {
                 const bool sor =

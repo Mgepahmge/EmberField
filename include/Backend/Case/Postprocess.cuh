@@ -1,15 +1,10 @@
 /**
  * @file include/Backend/Case/Postprocess.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 计划并执行热传导场、监测和热平衡计算。
+ * @brief 将已接受的温度向量转换为内存结果、监测和热量报告。
  *
  * @details
- * 计划绑定同源的网格、有限元空间与监测定义，保存可重用的单元映射、定位结果和边界积分样本。
- * Core 根据借用的几何、温度、模型和工作区执行点定位、区域统计及热平衡核算。Backend 管理分批计算工作区、
- * 汇总监测值和诊断，并按请求发布内存中的场快照。
- *
- * 稳态和瞬态用同一接口，以时间、初态标记和可选历史向量表达计算上下文。结果以可供调用方保存的内存值返回，文件编码由
- * Frontend 决定。
+ * 后处理计划共享原算例准备对象，复用可视化网格、监测定位与设备工作区。调用方选择是否生成场快照，监测和热平衡使用同一空间和时刻参数。
  */
 #pragma once
 #include <Backend/Case/Assembly.cuh>
@@ -20,46 +15,52 @@ namespace emberfield::problem {
     class ThermalNumericState;
     /**
      * @class emberfield::problem::ThermalPostprocessPlan
-     * @brief 共享准备对象并复用静态映射和定位结果；不持有求解器或文件流。
-     * @details 构造在求解前验证全部监测；P1体积分与Fourier运算采用有界GPU批次。
-     * 独占实现禁止复制，移动后只允许赋值与析构；同实例不可并发evaluate。
+     * @brief 持有可重复使用的热结果几何、监测映射和设备工作区。
      *
-     * @par 重复计算
-     * 监测位置及固定拓扑先行定位并复用。每次评估读取本状态的温度和物理量，按需要生成场数组及能量、区域或探针数据。
+     * @details
+     * 构造时根据活动 P1
+     * 空间准备可视化网格、单元几何与自然边界积分关联，将节点标签、空间点和区域选择预解析为可复用的监测数据。点监测保留局部自由度与插值权重，区域监测保留活动行集合。主机与设备预算均由算例的输出限制给出。
      *
-     * @par 输入与输出
-     * 温度和数值状态必须对应计划所用空间。对于只需要诊断的时刻，调用方可省略完整场构造。文件发布由上层调用方管理。
+     * @par 输入身份和结果
+     * 每次计算接收按全局自由度排列的设备温度。时变结果须使用同源快照。热平衡还要求当前模型和参数快照具有相同身份，瞬态接受步提供前态和实际跨度。结果对象持有自身数据，场快照共享可视化网格，可以在计划释放后继续使用。工作区可移动并应串行使用。
+     *
+     * @par 场布局与诊断
+     *
+     * 输出网格将活动 P1 顶点及单元整理为可视化点和单元。temperature
+     * 是节点场，派生的梯度和热通量是单元场。节点监测使用节点标签定位，坐标监测在母单元上插值，区域监测基于活动单元及其物理体积统计。瞬态储能及热量闭合报告使用原始热模型。
      *
      * @par 使用示例
+     *
      * @code{.cpp}
-     * // prepared 来自已准备的稳态算例，model 是同一算例未消元的装配模型。
-     * emberfield::problem::ThermalPostprocessPlan plan(prepared);
-     * const auto report = plan.evaluate(model, temperature, nullptr, std::nullopt, 0, std::nullopt);
-     * if (report.snapshot_) {
-     *     const auto& frame = *report.snapshot_;
-     *     // 使用 frame 读取节点温度及配置要求的派生场。
+     * emberfield::problem::ThermalFields collectSteadyResults(
+     *     const emberfield::problem::AssembledThermalModel& model,
+     *     const emberfield::Vector<double>& acceptedTemperature) {
+     *     emberfield::problem::ThermalPostprocessPlan postprocess(model.plan()->prepared());
+     *     const auto locations = postprocess.monitorLocations();
+     *     const auto result = postprocess.evaluate(model, acceptedTemperature, nullptr, std::nullopt,
+     *                                              0, std::nullopt);
+     *     (void)locations;
+     *     return result;
      * }
      * @endcode
      */
     class ThermalPostprocessPlan {
     public:
         /*!
-         * @brief 建立静态身份与监测定位。
+         * @brief 根据算例输出请求构建监测和场计算的长期资源。
          *
          * @details
-         * 用准备结果固定温度自由度、可视化点和活动单元的对应关系。根据输出预算预检主机与设备资源，再解析节点、空间点和区域监测的网格位置，准备分批计算的几何与边界缓存。
+         * 核对活动点数、单元数、几何、边界缓存和批工作区预算。建立米制可视化网格，准备活动单元及外侧数据。节点监测验证标签属于活动域，坐标监测定位到活动闭包，区域监测解析选择器并取活动域交集。定位成功后可针对同一算例复用这些映射。
          *
-         * 同一算例的多次求值可以复用这些静态映射。后续只需提供当前温度及对应的时变状态，返回的场快照可与计划分别持有。
+         * @par 建立位置与工作区
          *
-         * @throws std::invalid_argument 准备对象为空或输出定义无法匹配网格。
-         * @throws std::length_error 预处理所需的容量超过配置限制。
+         * 点和节点监测在构造时确定关联和权重，区域监测预先保存活动行。预算检查覆盖主机数据、自然边界缓存和批工作区，避免在每帧重新查找网格成员。构造失败时通过异常报告预算、几何或监测位置问题。
          *
-         * @param[in] prepared 非空同源上下文。
-         * @pre 当前CUDA设备有效。
-         * @note 无返回值。非法监测invalid_argument，超限length_error。
-         * @code{.cpp}
-         * ThermalPostprocessPlan p(prepared);
-         * @endcode
+         * @param[in] prepared 非空的联合准备对象，计划共享其所有权。
+         * @throws std::invalid_argument 对象为空、监测无法定位或区域选择失败。
+         * @throws std::length_error 输出预算不足或计数溢出。
+         * @throws fem::EvaluationError 几何或积分准备失败。
+         * @throws CudaError 无法准备设备工作区。
          */
         explicit ThermalPostprocessPlan(std::shared_ptr<const PreparedThermalCase> prepared);
         ~ThermalPostprocessPlan() noexcept; //!< 自动释放主机状态，不写文件。
@@ -68,120 +69,114 @@ namespace emberfield::problem {
         ThermalPostprocessPlan(const ThermalPostprocessPlan&) = delete; //!< 禁止复制。
         ThermalPostprocessPlan& operator=(const ThermalPostprocessPlan&) = delete; //!< 禁止复制。
         /*!
-         * @brief 查询不可变网格，无参数无额外前提。
-         * @return 共享所有权。
-         * @code{.cpp}
-         * auto g = p.grid();
-         * @endcode
+         * @brief 查询本计划复用的可视化网格。
+         * @return 网格的共享指针引用。
          */
         const std::shared_ptr<const field::VisualizationGrid>& grid() const noexcept;
         /*!
-         * @brief 查询已解析监测位置，无参数无前提。
-         * @return 拥有的类型化位置数组。
-         * @code{.cpp}
-         * auto s = p.monitorLocations();
-         * @endcode
+         * @brief 导出已解析的监测位置。
+         * @return 按监测定义顺序复制的定位信息。
          */
         std::vector<MonitorLocation> monitorLocations() const;
         /*!
-         * @brief 用同源温度向量重建可视化场快照。
+         * @brief 生成指定状态的节点温度和所请求的单元场。
          *
          * @details
-         * 校验规定温度、点数和采样身份后，将节点温度传回主机并按可视化网格顺序保存。配置请求额外字段时，按单元批次重建
-         * P1 温度梯度和热流， 每个单元的派生向量存为三个分量。
+         * 先核对温度的维度、物理约束及时间身份。温度回读为节点开尔文值。若请求温度梯度或热通量，则按输出批大小从同一温度求
+         * P1 单元值，每项输出三个分量，单位分别为 K/m、W/m²。返回的快照持有主机场数据并共享可视化网格。
          *
-         * 返回对象持有共享只读网格和本帧的数据，调用者可随后交给 Frontend
-         * 输出。初态允许在瞬态中以步号零输出。定常快照的时间为空， 时变快照必须与关联的参数时刻一致。
-         * @param[in] temperature 与计划同源且已满足当前规定温度的节点温度。
-         * @param[in] step 可视化记录的步号。
-         * @param[in] time 瞬态采样时间，稳态传空值。
-         * @param[in] initial 是否标记为瞬态初始帧。
-         * @param[in] state 可选时变参数，提供当前规定温度快照。
-         * @pre 示例用于稳态，且温度向量属于计划对应的自由度布局。
-         * @return 含节点温度及配置请求的单元派生场的快照。
-         * @throws std::invalid_argument 参数时间、节点数或采样身份不匹配。
+         * @par 初始帧与采样顺序
          *
-         * @code{.cpp}
-         * const auto frame = postprocess.evaluateThermalFields(temperature, 0, std::nullopt);
-         * @endcode
+         * 瞬态初始场使用步号 0
+         * 和有限时间，稳态传空时刻。节点温度与结果网格点一一对应，三分量单元数组按结果网格单元序排列。输入温度须满足当前参数所对应的精确规定值。
+         *
+         * @param[in] temperature 同源全空间设备温度，单位 K。
+         * @param[in] step 结果步号，初始帧用零。
+         * @param[in] time 瞬态有限时刻，单位 s，稳态为空。
+         * @param[in] initial 是否标记为初始帧。
+         * @param[in] state 同源参数快照。时变算例需要提供，且时刻与 time 一致。
+         * @return 带网格、步号、采样类别和场数组的快照。
+         * @throws std::invalid_argument 温度维度、约束、时间或快照身份不合法。
+         * @throws std::overflow_error 单元派生场不可表示。
+         * @throws CudaError 设备计算或回读失败。
          */
         field::FieldSnapshot evaluateThermalFields(const Vector<double>& temperature, std::uint64_t step,
                                                    std::optional<double> time, bool initial = false,
                                                    const EvaluatedThermalState* state = nullptr);
         /*!
-         * @brief 按算例配置评估节点、空间点和区域监测。
+         * @brief 在给定温度上计算算例定义的监测量。
          *
          * @details
-         * 节点和空间点使用构造时定位的自由度与权重，将温度送入批量插值。区域监测按选定单元归约温度最值、体积积分或储热量，温度平均值由温度积分除以区域体积。
+         * 校验当前温度与规定值后，把预定位的节点和坐标监测组织成设备插值样本。区域监测沿选定活动单元分批归约，并按定义选择温度极值、平均值或储能。结果保持监测定义及各区域统计项的顺序，温度单位
+         * K，储能单位 J。
          *
-         * 结果按配置顺序返回，每个区域统计量对应一条监测记录。计划保有固定映射，调用者提供与该网格相容的温度及可选时变参数。
-         * @param[in] temperature 按计划自由度布局存放的节点温度。
-         * @param[in] state 提供时变规定温度的可选参数快照。
-         * @pre 监测计划与温度、时变参数属于同一个算例。
-         * @return 带监测标识、字段、单位和数值的监测记录序列。
-         * @throws std::invalid_argument 温度维数或参数来源不相容。
-         * @throws std::overflow_error 监测结果不是有限值。
+         * 节点采样由一个全局自由度给出，坐标采样用预存局部插值权重。区域平均值按物理体积加权。单个区域定义若配置多个统计量，会按其配置顺序返回多条带同一
+         * ID 的值。
          *
-         * @code{.cpp}
-         * const auto readings = postprocess.evaluateMonitors(temperature, &numeric.parameters());
-         * @endcode
+         * @param[in] temperature 按全局编号排列的设备温度。
+         * @param[in] state 可选同源快照，时变算例必需。
+         * @return 按定义顺序组织的监测结果。
+         * @throws std::invalid_argument 温度、约束或来源不匹配。
+         * @throws std::overflow_error 监测值不可表示。
+         * @throws CudaError 插值、归约或回读失败。
          */
         std::vector<MonitorValue> evaluateMonitors(const Vector<double>& temperature,
                                                    const EvaluatedThermalState* state = nullptr);
         /*!
-         * @brief 用未消元模型复核离散热量平衡。
+         * @brief 计算模型的离散功率、热收支及容差状态。
          *
          * @details
-         * 用空间矩阵作用于候选温度并扣除载荷。瞬态再用热容量矩阵计算温度变化率对应的储热功率；规定温度自由度上的残差用于恢复约束边界交换热量。体源、
-         * 指定通量与对流分项使用当前时刻的参数和温度。
+         * 核对模型来自本计划共享的准备对象，且 state
+         * 指向模型确切持有的快照。瞬态非初始结果需要前态温度与正有限跨度，有时变快照时还检查前后计划及时间差。稳态和初始路径省略历史向量与跨度。
          *
-         * 开启能量输出时生成各分项及平衡判据。存在热容量矩阵时可计算储热量；初态可以报告储热量而无需上一时刻温度。计算使用尚未施加消元的模型，
-         * 时变参数指针须与模型持有的快照一致。
-         * @param[in] model 本计划对应的未消元装配模型。
-         * @param[in] temperature 当前满足约束的节点温度。
-         * @param[in] previous 正常瞬态步的上一已接受温度，稳态或初态传空指针。
-         * @param[in] dt 正常瞬态步的实际时间跨度，稳态或初态传空值。
-         * @param[in] initial 是否按初态评估。
-         * @param[in] state 模型持有的当前参数快照，固定模型传空指针。
-         * @param[in] previousState 上一时刻参数，时变正常步必须提供。
-         * @pre 示例中的稳态模型和温度来自同一准备对象。
-         * @return 按算例输出配置填充的热量平衡报告。
-         * @throws std::invalid_argument 模型、温度、参数身份或时间跨度不相容。
+         * 启用热平衡时，从离散矩阵和载荷求功率，结合体源、自然边界和规定温度反力汇总。体源与自然边界使用同一时刻快照取样。按算例的绝对及相对容差记录闭合结果。禁用时返回默认报告。
          *
-         * @code{.cpp}
-         * const auto report = postprocess.evaluateHeatBalance(steadyModel, temperature, nullptr, std::nullopt);
-         * @endcode
+         * @par 功率符号及初始状态
+         *
+         * 规定温度的外向功率取受约束行残差和的相反数。瞬态储热功率来自 M
+         * 乘前后温差，再除以实际跨度。闭合误差为储热功率、规定热流、对流和规定温度反力之和减去体源功率，报告以 W
+         * 表示。容差采用绝对项加相对项乘各功率绝对值的最大值，超出时返回 warning
+         * 状态。初始报告可以包含储能、热源与自然边界功率，闭合误差需在接受步上计算。
+         *
+         * @param[in] model 同源未消元热模型。
+         * @param[in] temperature 当前全空间设备温度，单位 K。
+         * @param[in] previous 瞬态非初始步的历史温度，其余情形为空。
+         * @param[in] dt 瞬态非初始步的实际跨度，单位 s。
+         * @param[in] initial 是否求初始状态的报告。
+         * @param[in] state 模型持有的确切参数快照，可为空。
+         * @param[in] previousState 历史温度对应的同源快照。
+         * @return 各功率分量、可用的闭合误差及容差结论。
+         * @throws std::invalid_argument 模型、温度、约束、历史或快照不相容。
+         * @throws std::overflow_error 功率、误差或容差不可表示。
+         * @throws CudaError 设备计算或回读失败。
          */
         HeatBalanceReport evaluateHeatBalance(const AssembledThermalModel& model, const Vector<double>& temperature,
                                               const Vector<double>* previous, std::optional<double> dt,
                                               bool initial = false, const EvaluatedThermalState* state = nullptr,
                                               const EvaluatedThermalState* previousState = nullptr);
         /*!
-         * @brief 将同一温度状态的场、监测和热量平衡汇总为一份结果。
+         * @brief 汇总当前温度结果的场、极值、监测和热平衡。
          *
          * @details
-         * 先校验时间身份和自由度布局。请求可视化帧时从节点温度记录获得全局最值，省略帧时按单元批归约最值。两种路径都会继续计算配置的监测和热量平衡，
-         * 调用者可以据此独立安排写帧频率。
+         * 先核对结果时刻及快照。生成场时直接从节点温度数组读取极值。省略场时用设备工作区分批归约极值。随后计算监测和热平衡。所有结果使用同一温度和参数快照，调用者可将返回值交给结果发布层。
          *
-         * 模型形式由调用方提供时间和参数快照。数值状态形式取出同源模型和当前时刻后进入同一计算流程，可用于普通瞬态步或步号零的初态。成功返回后，
-         * 结果由调用方保存或发布。
-         * @param[in] model 本计划对应且尚未消元的装配模型。
-         * @param[in] temperature 当前满足约束的温度。
-         * @param[in] previous 普通瞬态步的上一接受温度，其余场景传空指针。
-         * @param[in] dt 普通瞬态步的实际步长，其余场景传空值。
-         * @param[in] step 结果步号，初态为零。
-         * @param[in] time 瞬态结果时刻，稳态传空值。
-         * @param[in] initial 是否评估瞬态初态。
-         * @param[in] includeFrame 是否同时重建可视化字段。
-         * @param[in] state 装配模型持有的当前参数，固定模型传空指针。
-         * @param[in] previousState 与前一接受温度对应的参数快照。
-         * @pre 普通瞬态步须同时提供匹配的前态与实际步长。
-         * @return 温度最值、监测记录、热量平衡和可选的可视化场快照。
-         * @throws std::invalid_argument 输入违反来源、时间或温度布局契约。
+         * includeFrame 为 false
+         * 时仍执行极值归约、监测和热平衡，可以用于只记录时序摘要的调用。启用场输出时，主机节点数组通过快照继续持有，结果网格由共享指针保留。
          *
-         * @code{.cpp}
-         * const auto results = postprocess.evaluate(model, temperature, nullptr, std::nullopt, 0, std::nullopt);
-         * @endcode
+         * @param[in] model 同源未消元热模型。
+         * @param[in] temperature 当前全空间设备温度，单位 K。
+         * @param[in] previous 瞬态非初始步所需的历史温度。
+         * @param[in] dt 瞬态非初始步的实际跨度，单位 s。
+         * @param[in] step 结果步号，初始状态用零。
+         * @param[in] time 瞬态结果时刻，单位 s，稳态为空。
+         * @param[in] initial 是否计算瞬态初始结果。
+         * @param[in] includeFrame 是否创建完整场快照。
+         * @param[in] state 由 model 持有的确切参数快照，常量模型可为空。
+         * @param[in] previousState 与前态温度同源的参数快照。
+         * @return 可选场快照与本次计算的极值、监测和热平衡。
+         * @throws std::invalid_argument 温度、时间、模型或快照不相容。
+         * @throws std::overflow_error 后处理结果不可表示。
+         * @throws CudaError 设备计算或回读失败。
          */
         ThermalFields evaluate(const AssembledThermalModel& model, const Vector<double>& temperature,
                                const Vector<double>* previous, std::optional<double> dt, std::uint64_t step,
@@ -189,29 +184,25 @@ namespace emberfield::problem {
                                const EvaluatedThermalState* state = nullptr,
                                const EvaluatedThermalState* previousState = nullptr);
         /*!
-         * @brief 将同一温度状态的场、监测和热量平衡汇总为一份结果。
+         * @brief 从瞬态数值状态读取确切的末态模型与快照并汇总结果。
          *
          * @details
-         * 先校验时间身份和自由度布局。请求可视化帧时从节点温度记录获得全局最值，省略帧时按单元批归约最值。两种路径都会继续计算配置的监测和热量平衡，
-         * 调用者可以据此独立安排写帧频率。
+         * 使用 numeric
+         * 中的同一份快照取得结果时刻及规定温度，转交模型重载。候选步需提供已接受前态和正跨度，初始结果用步号零并省略前态和跨度。
          *
-         * 模型形式由调用方提供时间和参数快照。数值状态形式取出同源模型和当前时刻后进入同一计算流程，可用于普通瞬态步或步号零的初态。成功返回后，
-         * 结果由调用方保存或发布。
-         * @param[in] numeric 带同源装配模型、当前参数和时刻的数值状态。
-         * @param[in] temperature 当前满足约束的温度。
-         * @param[in] previous 普通瞬态步的上一接受温度，其余场景传空指针。
-         * @param[in] previousState 与前一接受温度对应的参数快照。
-         * @param[in] dt 普通瞬态步的实际步长，其余场景传空值。
-         * @param[in] step 结果步号，初态为零。
-         * @param[in] initial 是否评估瞬态初态。
-         * @param[in] includeFrame 是否同时重建可视化字段。
-         * @pre 普通瞬态步须同时提供匹配的前态与实际步长。
-         * @return 温度最值、监测记录、热量平衡和可选的可视化场快照。
-         * @throws std::invalid_argument 输入违反来源、时间或温度布局契约。
-         *
-         * @code{.cpp}
-         * const auto results = postprocess.evaluate(numeric, temperature, &previous, &previousState, dt, step);
-         * @endcode
+         * @param[in] numeric 已组装的瞬态数值状态。
+         * @param[in] temperature 与其时刻对应的全空间设备温度。
+         * @param[in] previous 历史设备温度，初始结果为空。
+         * @param[in] previousState 与历史温度及演化计划匹配的快照。
+         * @param[in] dt 候选步实际跨度，初始结果为空。
+         * @param[in] step 结果步号。
+         * @param[in] initial 是否标记初始状态。
+         * @param[in] includeFrame 是否生成完整场快照。
+         * @return 可选场快照、极值、监测与热平衡。
+         * @throws std::logic_error numeric 已被移出。
+         * @throws std::invalid_argument 模型、温度、步号或历史不相容。
+         * @throws std::overflow_error 后处理结果不可表示。
+         * @throws CudaError 设备计算或回读失败。
          */
         ThermalFields evaluate(const ThermalNumericState& numeric, const Vector<double>& temperature,
                                const Vector<double>* previous, const EvaluatedThermalState* previousState,

@@ -1,12 +1,10 @@
 /**
  * @file include/Backend/Case/Session.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 提供内存算例的分阶段运行会话。
+ * @brief 提供内存热算例的准备入口与执行会话。
  *
  * @details
- * 会话依次接受校验、准备、组装、系统构建、求解及结果生成请求，握有各阶段共享资源。稳态通过单系统入口运行，瞬态先取得候选步，再在结果被接受后提交历史和游标。
- *
- * 构建和进度以阶段报告及观察者与调用方交换。Frontend 按自己的文件和交互策略消费内存结果。
+ * 准备入口串联绑定、温度空间和热几何条件准备。运行会话持有组装、求解及后处理资源，管理稳态候选或瞬态步的求解、复核和提交。调用方负责消费内存结果及决定何时停止。
  */
 #pragma once
 #include <Backend/Case/ComputeLimits.cuh>
@@ -16,10 +14,10 @@
 namespace emberfield::problem {
     /**
      * @struct emberfield::problem::CaseStageDiagnostics
-     * @brief 阶段诊断，不带文件对象。
-     * @code{.cpp}
-     * auto stage = result.diagnostics_[0].stage_;
-     * @endcode
+     * @brief 保存一个准备阶段的标识及原诊断。
+     *
+     * @details
+     * 阶段标识按运行次序为 binding、space 和 preparation。最后一项可能是本次执行到的失败阶段。
      */
     struct CaseStageDiagnostics {
         std::string stage_; //!< binding、space或preparation。
@@ -27,72 +25,44 @@ namespace emberfield::problem {
     };
     /**
      * @struct emberfield::problem::CasePreparation
-     * @brief 只有完整准备成功才返回prepared。
-     * @code{.cpp}
-     * // definition 是内存算例，mesh 是与它对应的只读网格。
-     * const auto preparation = prepareCase(definition, mesh);
-     * if (!preparation.prepared_) {
-     *     for (const auto& stage : preparation.diagnostics_) {
-     *         // 按阶段记录 stage.stage_ 与 stage.diagnostics_.entries()。
-     *     }
-     *     return;
-     * }
+     * @brief 保存成功的联合准备对象和已执行阶段的报告。
      *
-     * CaseSession session(preparation.prepared_);
-     * session.assemble();
-     * @endcode
+     * @details
+     * prepared_ 为空时，可沿 diagnostics_
+     * 查询执行到的阶段及错误。成功时报告仍可能包含警告。结果使用共享所有权，可直接传给会话或独立组装入口。
      */
     struct CasePreparation {
         std::shared_ptr<const PreparedThermalCase> prepared_; //!< 成功准备上下文或空。
         std::vector<CaseStageDiagnostics> diagnostics_; //!< 已运行阶段的诊断，保留阶段顺序。
     };
     /*!
-     * @brief 绑定并准备内存算例，不加载文件。
+     * @brief 从内存定义和网格准备后续计算共用的热上下文。
      *
-     * @details 首先校验物理定义与共享网格的活动域及边界关系，然后为活动域建立
-     * 温度自由度和局部映射。最后准备几何、积分及热条件。每个阶段只在所需前一
-     * 阶段成功后运行，诊断按运行顺序保存。
+     * @details
+     * 按绑定、空间编号和联合准备的顺序执行，每个阶段使用自身预算并留下独立诊断。上游阶段未发布对象时，立即返回已有报告。联合准备成功时发布共享对象，供会话形成符号计划和数值模型。
      *
-     * 得到非空的准备对象后可创建 CaseSession。算例准备建立的是离散输入，
-     * 全局数值模型和时间候选在运行会话中创建。
+     * @par 诊断消费
      *
-     * @param[in] definition 物理定义。
-     * @param[in] mesh 共享不可变网格。
-     * @param[in] limits 计算预算。
-     * @pre 网格不经其他别名修改，当前CUDA设备有效。
-     * @return 成功时包含完整准备对象。失败时准备对象为空，并携带已执行阶段的诊断。
-     * @note 资源异常向调用方传播。
-     * @code{.cpp}
-     * // 网格和定义已由调用方加载，limits 为本次准备的资源预算。
-     * const auto result = prepareCase(definition, mesh, limits);
-     * if (!result.prepared_) {
-     *     for (const auto& stage : result.diagnostics_) {
-     *         // 将阶段名和各诊断条目交给界面。
-     *     }
-     *     return;
-     * }
+     * 依次保存 binding、space 和 preparation
+     * 下的报告。若出现数据错误，最后一项通常是阻止进入下一阶段的报告。调用方可将每条诊断连同阶段交给日志、界面或其他内存消费者。prepared_
+     * 为非空时可把结果交给 CaseSession、符号计划或独立取样入口。
      *
-     * CaseSession session(result.prepared_);
-     * session.assemble();
-     * // 组装成功后可以开始第一段候选求解。
-     * @endcode
+     * @param[in] definition 内存定义，成功绑定会保存快照。
+     * @param[in] mesh 共享的不可变网格。
+     * @param[in] limits 按阶段配置的预算，组装预算由后续会话使用。
+     * @return 准备对象及实际执行阶段的报告。
+     * @throws std::invalid_argument 某个已进入阶段的预算或阈值非法。
+     * @throws std::logic_error 准备所依赖的内部不变量被破坏。
+     * @see CaseSession
      */
     CasePreparation prepareCase(const CaseDefinition& definition, std::shared_ptr<const mesh::Mesh> mesh,
                                 const CaseComputeLimits& limits = {});
     /**
      * @class emberfield::problem::CaseScheduleError
-     * @brief 时间调度预检失败，FrontEnd可将其映射为输入错误。
-     * @code{.cpp}
-     * // session 已由瞬态准备对象创建。
-     * try {
-     *     session.assemble();
-     * }
-     * catch (const CaseScheduleError& error) {
-     *     const std::string message = error.what();
-     *     // 将调度预检错误交给调用者，结束该次运行。
-     *     return;
-     * }
-     * @endcode
+     * @brief 报告会话构造瞬态时间游标时的调度失败。
+     *
+     * @details
+     * assemble() 包装初始化游标期间传播的标准异常，并保留原异常说明。调用方可用该类型区别调度失败与数值组装失败。
      */
     class CaseScheduleError : public std::runtime_error {
     public:
@@ -100,66 +70,80 @@ namespace emberfield::problem {
     };
     /**
      * @class emberfield::problem::CaseSession
-     * @brief 在内存中编排热算例的组装、求解及候选步提交。
+     * @brief 管理一次热算例运行的设备资源、候选与已接受历史。
      *
-     * @details 会话保留准备好的算例、全局热模型、线性求解会话和后处理计划。Frontend
-     * 通过这个接口组织文件发布，库调用方也可以把结果交给自己的消费者。
+     * @details
+     * 构造时共享准备对象并建立后处理和求解会话。assemble()
+     * 为稳态组装一次常量模型，为瞬态建立事件游标、固定体项、起点参数和初温。已组装的瞬态会话可在首个候选前单独读取初始结果。
      *
-     * @par 执行顺序
-     * assemble 建立全局模型并预检时间调度。每个候选步依次执行 beginStep、buildSystem、setupSolve 和
-     * solve。瞬态使用上次提交的温度和当前实际步长。稳态只有一个候选。
+     * @par 候选与接受
+     * 每步按 beginStep()、buildSystem()、setupSolve()、solve()、check()、fields()、commitStep()
+     * 执行。投影后的真实残差有限且不超过阈值才允许读取候选结果。fields() 计算所请求结果，commitStep()
+     * 才推进时间并携带候选温度作为历史前态。稳态采用同样的接受流程，提交后没有下一候选。
      *
-     * @par 接受条件
-     * solve 收敛后调用 check，对解投影规定温度并重新计算接受残差。复核达标后调用
-     * fields，以计算热量诊断、监测和可选的完整场。调用方成功消费结果后再执行
-     * commitStep。提交是更新历史温度和时刻的边界。
+     * @par 资源复用和生命周期
+     * 瞬态按参数变化复用已有组装数据，后向 Euler
+     * 系统计划检查空间矩阵、容量和实际跨度。求解器按矩阵修订和跨度决定是否重新
+     * setup。会话独占可写状态并串行使用。两个观察者均由调用方持有，须覆盖会话回调。返回的模型和步引用反映会话当前状态，跨步保留数据时应取得自己的值或共享所有权。
      *
-     * @par 借用与失败
-     * 会话通过共享指针持有算例。可选观察者须在会话使用期间有效，各方法须串行调用。组装异常、数值失败或消费者失败时可以销毁会话，未提交的候选没有推进历史。
+     * @par 稳态、瞬态及观测
+     *
+     * 稳态的一次候选使用空时间槽。瞬态 start_ 对应的初始状态来自已验证初温，可用 fields(includeFrame, true)
+     * 在开始第一步前取得。每个瞬态候选在步末冻结物理参数。下一时间候选可以用 nextStep()
+     * 预览，时间表由游标管理。事件可能缩短实际跨度，组装与求解应使用同一个 TimeStep。
+     *
+     * 停止迭代时，调用方可以结束当前会话。迭代失败、残差复核失败或后处理抛出异常的候选都无法通过完整提交前置条件。组装模型和候选系统属于运行资源，fields()
+     * 返回的场、监测及热平衡供上层保存或发布。热平衡的 warning 状态由调用方处理，提交契约检查的是残差和后处理是否完成。
      *
      * @par 使用示例
+     *
      * @code{.cpp}
-     * // prepared 是 prepareCase 返回的非空准备结果。
-     * emberfield::problem::CaseSession session(prepared);
-     * session.assemble();
-     * while (session.beginStep()) {
-     *     session.buildSystem();
-     *     session.setupSolve();
-     *     const auto report = session.solve();
-     *     if (report.status_ != emberfield::SolveStatus::Converged) {
-     *         break;
+     * #include <cmath>
+     *
+     * bool solvePreparedCase(
+     *     std::shared_ptr<const emberfield::problem::PreparedThermalCase> prepared,
+     *     const emberfield::problem::ThermalAssemblyOptions& options,
+     *     std::vector<emberfield::problem::ThermalFields>& accepted) {
+     *     emberfield::problem::CaseSession session(prepared, options);
+     *     session.assemble();
+     *
+     *     while (session.beginStep()) {
+     *         session.buildSystem();
+     *         session.setupSolve();
+     *         const auto solve = session.solve();
+     *         if (solve.status_ != emberfield::SolveStatus::Converged) {
+     *             return false;
+     *         }
+     *
+     *         const auto [residual, tolerance] = session.check();
+     *         if (!std::isfinite(residual) || residual > tolerance) {
+     *             return false;
+     *         }
+     *
+     *         auto result = session.fields(true);
+     *         session.commitStep();
+     *         accepted.push_back(std::move(result));
      *     }
-     *     const auto [residual, tolerance] = session.check();
-     *     if (!std::isfinite(residual) || residual > tolerance) {
-     *         break;
-     *     }
-     *     auto fields = session.fields(false);
-     *     // 消费 fields 成功后提交。
-     *     session.commitStep();
+     *     return true;
      * }
      * @endcode
      */
     class CaseSession {
     public:
         /*!
-         * @brief 根据已准备的热算例创建独占执行会话。
+         * @brief 建立后处理定位与求解配置，并借用可选观察者。
          *
          * @details
-         * 准备对象决定网格、自由度顺序、材料和时间定义。构造过程建立共享该输入的后处理定位，并依据算例中的线性求解选项创建求解会话。系统组装及初态建立留给
-         * assemble，使调用者可以分别计时和呈现进度。
+         * 构造时准备可视化网格、监测映射和后处理工作区，并根据线性配置选择求解器。符号及数值模型在 assemble() 中建立。
          *
-         * 两个观察器均为可选借用。组装进度描述当前批次的工作，迭代观察器由线性求解入口在求解期间调用。观察器与会话的运行须由调用者串行安排。
-         * @param[in] prepared 非空的算例准备结果。
-         * @param[in] options 组装计划使用的批处理和设备限制。
-         * @param[in] progress 组装进度观察器，空指针表示不报告。
-         * @param[in] iteration 线性求解迭代观察器，空指针表示不报告。
-         * @pre 观察器若非空，必须在会话使用期间有效。
-         * @throws std::invalid_argument 准备对象为空，或下层拒绝无效输入。
-         *
-         * @code{.cpp}
-         * CaseSession session(prepared, options, progress, iteration);
-         * session.assemble();
-         * @endcode
+         * @param[in] prepared 非空联合准备对象。
+         * @param[in] options 后续符号及数值组装配置。
+         * @param[in,out] progress 可空的组装观察者。
+         * @param[in,out] iteration 可空的求解迭代观察者。
+         * @pre 借用的观察者须覆盖会话中的回调。
+         * @throws std::invalid_argument 准备对象为空，或后处理定位、求解器配置非法。
+         * @throws std::length_error 后处理预算或求解器计数超限。
+         * @throws CudaError 创建设备资源失败。
          */
         explicit CaseSession(std::shared_ptr<const PreparedThermalCase> prepared, ThermalAssemblyOptions options = {},
                              ProgressObserver* progress = nullptr, IterationObserver<double>* iteration = nullptr);
@@ -167,210 +151,166 @@ namespace emberfield::problem {
         CaseSession(const CaseSession&) = delete; //!< 独占运行状态。
         CaseSession& operator=(const CaseSession&) = delete; //!< 禁止覆盖运行。
         /*!
-         * @brief 为会话构造共享的组装计划和热模型。
+         * @brief 组装稳态模型或建立瞬态起始模型。
          *
          * @details
-         * 从成功准备的内存算例建立符号计划。稳态路径得到未消元模型；瞬态路径使用相应的演化计划和执行上下文组织固定矩阵及后续时间样本。
+         * 稳态执行符号及数值组装。瞬态建立事件计划与时间游标，组装起点参数对应的模型，并将规定的初温上传为历史向量。成功后可生成候选。组装异常可能留下部分运行资源，调用方可销毁会话并用原准备对象创建新会话。
          *
-         * 会话持有准备和组装资源，调用方通过公开阶段入口继续系统构建和求解。任何失败按会话阶段状态传播，不产生可继续提交的部分结果。
-         * @pre 尚未组装。
-         * @note 本函数无返回值。
+         * @par 启动后的状态
          *
-         * @code{.cpp}
-         * session.assemble();
-         * @endcode
+         * 稳态模型可立即进入唯一候选。瞬态初始化还会把起始模型和参数保存在会话中，上传全温度空间初值后才形成可用于首步的历史。完成后
+         * plannedSteps() 返回事件切分后的步数，eventCount() 返回区间内部事件数量。
+         *
+         * @throws std::logic_error 已存在组装模型。
+         * @throws CaseScheduleError 初始化瞬态时间游标失败。
+         * @throws std::invalid_argument 组装选项或参数快照无效。
+         * @throws std::length_error 组装预算不足。
+         * @throws fem::EvaluationError 局部积分失败。
+         * @throws CudaError 设备操作失败。
          */
         void assemble();
         /*!
-         * @brief 打开下一段候选热求解。
+         * @brief 开始一个尚未接受的稳态候选或瞬态时间步。
          *
          * @details
-         * 稳态允许提交一次求解。瞬态先从游标查看下一段，并以该段的终点时间求值材料源项与边界条件，再将变化应用于数值装配上下文。系统、
-         * 求解与后处理标志在进入新候选时重新建立。
+         * 稳态仅有一个可提交候选。瞬态读取游标候选，在步末时刻取样并组装相应数值模型。成功时清除上一候选的系统及检查标记，随后可构建系统。历史温度和游标要等
+         * commitStep() 才推进。
          *
-         * 这一步保留已接受的温度和参数作为历史。后续需要按 buildSystem、setupSolve、solve、check、fields
-         * 的顺序取得并检验候选，最终通过 commitStep 推进历史。
-         * @pre 会话已成功 assemble，且上一候选已经完成提交。
-         * @return 已打开候选时返回真，稳态已提交或瞬态时间表已耗尽时返回假。
-         * @throws std::logic_error 尚未装配或仍有待提交候选。
+         * 瞬态成功时 step() 记录当前候选的编号、起止时刻和实际跨度。model()
+         * 此时指向候选末态模型，前一接受温度仍供本步构建历史右端。重复预览 nextStep() 会沿当前已接受游标给出同一候选。
          *
-         * @code{.cpp}
-         * if (session.beginStep()) {
-         *     session.buildSystem();
-         * }
-         * @endcode
+         * @retval true 已开始候选。
+         * @retval false 稳态已提交或瞬态已到终点。
+         * @throws std::logic_error 尚未组装或已有待提交候选。
+         * @throws std::overflow_error 时间跨度或组装值不可表示。
+         * @throws CudaError 候选组装设备操作失败。
          */
         bool beginStep();
         /*!
-         * @brief 为当前候选系统准备求解器、初猜与残差复核资源。
+         * @brief 为已构建的候选系统准备求解器和初猜。
          *
          * @details
-         * 将当前离散系统和矩阵修订号交给线性求解会话。瞬态额外传入实际步长和已接受的温度。求解器据此决定是否复用矩阵相关资源，并按配置从历史温度复制初猜或清零。
+         * 向求解会话传递矩阵修订和可选实际步长。瞬态可按配置使用上一个已接受温度，稳态使用零初猜。成功后可以调用
+         * solve()。
          *
-         * 初始化成功后才开放 solve。候选系统、右端和历史温度仍由当前热会话持有。检查和后处理将读取同一候选的求解结果。
-         * @pre 已开始候选步并成功建立系统，本步尚未准备求解器。
-         * @note 本函数无返回值。
-         * @throws std::logic_error 候选状态或调用顺序不合法。
+         * 求解会话在修订号及实际跨度均未变化时复用已有矩阵资源。候选初猜每次初始化，因此右端变化也能搭配原矩阵资源重新求解。
          *
-         * @code{.cpp}
-         * session.buildSystem();
-         * session.setupSolve();
-         * @endcode
+         * @throws std::logic_error 系统未建立、没有候选或已经准备。
+         * @throws std::invalid_argument 系统、预条件动作或历史向量不相容。
+         * @throws CudaError 设备计划或向量初始化失败。
          */
         void setupSolve();
         /*!
-         * @brief 为稳态会话建立待求解线性系统。
+         * @brief 按当前候选构造已施加温度约束的线性系统。
          *
          * @details
-         * 以组装后的热模型检查连通分量和规定温度，再构造并保存已消元的全局矩阵与右端。此阶段只准备输入给后续求解，不向调用方承诺已收敛解。
+         * 稳态检查分量锚定并施加规定温度。瞬态借用已接受温度和起点快照，以末态模型及实际跨度形成后向 Euler
+         * 系统。空间矩阵、容量及确切跨度匹配时复用系统计划，再生成当前右端。
          *
-         * 如果是瞬态，系统跟随 beginStep 产生，历史必须在候选被接受后经 commitStep 更新。
-         * @pre beginStep成功且尚未构建系统。
-         * @note 本函数无返回值。
+         * 系统矩阵计划的复用要同时匹配计划身份、空间矩阵地址、容量矩阵地址和精确实际跨度。即使命中，仍会从最新载荷、前态及末态规定温度重新形成右端。
          *
-         * @code{.cpp}
-         * session.buildSystem();
-         * @endcode
+         * @throws std::logic_error 无候选或系统已建立。
+         * @throws std::domain_error 稳态存在未锚定分量。
+         * @throws std::invalid_argument 模型、前态或时间数据不相容。
+         * @throws std::overflow_error 离散或消元结果不可表示。
+         * @throws CudaError 设备系统构建失败。
          */
         void buildSystem();
         /*!
-         * @brief 无副作用查看下一时间段，无参数。
-         * @pre 已组装且为瞬态。
-         * @return 下一步或终点空值。
-         * @code{.cpp}
-         * auto step = session.nextStep();
-         * @endcode
+         * @brief 预览瞬态游标当前可提出的区间。
+         * @return 当前候选步，抵达终点时为空。查询保留游标位置。
+         * @throws std::logic_error 瞬态游标不可用。
+         * @throws std::length_error 剩余步数预算不足。
+         * @throws std::overflow_error 候选跨度不可表示。
          */
         std::optional<TimeStep> nextStep() const;
         /*!
-         * @brief 执行当前待求解系统并返回终止报告。
+         * @brief 求解当前候选并记录迭代收敛状态。
          *
          * @details
-         * 调用已准备的线性求解组件并保存该次近似温度及终止报告。初值、维度和设备与当前候选系统匹配；观察者可以同步接收标量进度。
+         * 使用本候选的系统右端，近似温度由内部求解会话持有。只有迭代收敛后才可投影并复核。未收敛时已接受历史仍停在原位置。
          *
-         * 调用方根据报告决定是否进入后处理。对瞬态，成功计算候选温度与推进已接受历史是不同阶段，只有 commitStep
-         * 推进本步。
-         * @pre setupSolve成功。
-         * @return 求解报告。
+         * 未收敛结果保留候选内部近似解，候选仍处于待解决状态。再次调用时以当前近似解为起点。只有 SolveStatus::Converged
+         * 使 check() 可以继续执行。
          *
-         * @code{.cpp}
-         * // 本步已经 beginStep 并 buildSystem。
-         * session.setupSolve();
-         * const auto report = session.solve();
-         * if (report.status_ != emberfield::SolveStatus::Converged) {
-         *     // 记录 report.residualNorm_，本候选未达到求解条件。
-         *     return;
-         * }
-         *
-         * const auto [residual, tolerance] = session.check();
-         * if (std::isfinite(residual) && residual <= tolerance) {
-         *     const auto fields = session.fields(false);
-         *     // 成功消费 fields 后才推进已接受的状态。
-         *     session.commitStep();
-         * }
-         * @endcode
+         * @return 求解结果，包括迭代状态、次数和残差信息。
+         * @throws std::logic_error 未准备当前求解或候选已经收敛。
+         * @throws CudaError 设备求解失败。
          */
         SolveResult<double> solve();
         /*!
-         * @brief 规定温度投影及真实残差复核，无参数。
+         * @brief 投影规定温度并复核当前候选的真实残差。
          *
          * @details
-         * 将线性求解器报告收敛的候选温度投影至规定温度集合。稳态采用准备好的固定约束，时变步采用本步末时刻的约束。随后在投影后的候选上重新计算真实残差及与本次右端相匹配的验收阈值。
+         * 按当前步终点的约束值或稳态规定值投影温度。用实际系统重算残差范数，并与绝对容差和相对容差乘右端范数中的较大值比较。有限残差不超过阈值时才标记为通过。
          *
-         * 只有有限残差不超过阈值时，才开放候选的后处理。调用者可检查这对数值，为失败的候选给出诊断，或在满足阈值时继续生成结果。
+         * 复核是在当前候选被精确写回规定温度之后进行。返回的数值应由调用方读取以决定是否继续。失败候选在 fields() 和
+         * commitStep() 的前置状态检查中被拒绝。
          *
-         * @throws std::logic_error 没有正在处理且已收敛的候选。
-         *
-         * @pre solve已收敛。
-         * @return 残差与阈值。
-         * @code{.cpp}
-         * auto [r, tol] = session.check();
-         * @endcode
+         * @return 依次为真实残差二范数和接受阈值。
+         * @throws std::logic_error 候选尚未收敛。
+         * @throws std::invalid_argument 候选向量或约束数据无效。
+         * @throws CudaError 投影或设备残差计算失败。
          */
         std::pair<double, double> check();
         /*!
-         * @brief 从候选温度或瞬态初值生成场、监测和热平衡结果。
+         * @brief 计算瞬态初始结果或已通过残差复核的候选结果。
          *
          * @details
-         * 普通候选使用 check
-         * 已投影并验收的温度。瞬态额外带入前一步温度、旧时刻的参数和实际步长，以便在同一自由度布局上评估储热项。
-         * includeFrame 仅控制可视化场快照，热量平衡和监测仍按配置求值。
+         * 初始路径仅在瞬态组装后、开启候选前且尚未提交时使用。候选路径要求 check()
+         * 通过，瞬态会借用已接受前态及实际步长计算热平衡。关闭场快照时仍求监测、极值和热平衡。候选后处理成功后允许提交。
          *
-         * 初态入口用于装配后且第一次推进前，以步号零和初始温度生成独立结果。普通候选成功后会标记后处理完成，供调用者在消费结果之后提交。
-         * @param[in] includeFrame 是否生成可视化场快照。
-         * @param[in] initial 是否读取尚未推进的瞬态初始状态。
-         * @pre 普通候选已通过真实残差复核，或处于已装配且尚未开始候选的瞬态初始状态。
-         * @return 包含热平衡、监测及可选场快照的本次结果。
-         * @throws std::logic_error 会话当前不能读取请求的状态。
+         * @par 结果读取与提交
          *
-         * @code{.cpp}
-         * const auto [residual, tolerance] = session.check();
-         * if (std::isfinite(residual) && residual <= tolerance) {
-         *     const auto fields = session.fields(true);
-         *     session.commitStep();
-         * }
-         * @endcode
+         * 初始结果用步号 0，读取后仍可开始第一步。候选后处理成功记录完成标志，得到的结果在 commitStep()
+         * 后仍可由调用方保留。热平衡和监测可以在没有场快照时正常生成。
+         *
+         * @param[in] includeFrame 为 true 时生成可视化场快照。
+         * @param[in] initial 为 true 时读取步号零对应的瞬态初始结果。
+         * @return 可选场快照、监测、热平衡和温度范围。
+         * @throws std::logic_error 当前会话位置不允许读取所选状态。
+         * @throws std::invalid_argument 后处理输入或时间身份不相容。
+         * @throws std::overflow_error 后处理结果不可表示。
+         * @throws CudaError 设备后处理失败。
          */
         ThermalFields fields(bool includeFrame, bool initial = false);
         /*!
-         * @brief 提交已完成的瞬态步及相应历史。
+         * @brief 提交已经复核且完成后处理的候选步。
          *
          * @details
-         * 只有当前候选满足会话要求时才接受时间游标并将其温度作为下一步历史。会话将本步的候选状态和此前的已接受状态分开保存，
-         * 以允许在消费者失败时终止或按相应路径重试。
+         * 瞬态先复制候选温度，接受时间区间后移入历史并更新前态快照。稳态将唯一候选标记为已提交。随后退出待提交状态，可再次查询是否还有后继候选。
          *
-         * Frontend 应在确认本步结果已被所需消费者接受后再调用。重复提交以及阶段不匹配按会话契约拒绝。
-         * @pre 当前候选已复核且fields成功，消费者成功。
-         * @note 本函数无返回值。
+         * 游标接受成功后，下一步使用本次候选温度及其参数作为历史。会话保留最近读取的步信息，已接受与待提交状态由后续
+         * beginStep() 和提交顺序管理。
          *
-         * @code{.cpp}
-         * session.commitStep();
-         * @endcode
+         * @throws std::logic_error 没有待提交候选，或尚未通过复核并完成后处理。
+         * @throws CudaError 复制历史温度失败。
          */
         void commitStep();
         /*!
-         * @brief 查询计划步数，无参数。
-         * @pre 已组装。
-         * @return 稳态1或预检的实际步数。
-         * @code{.cpp}
-         * auto n = session.plannedSteps();
-         * @endcode
+         * @brief 查询时间游标计数的计划步数。
+         * @return 瞬态调度初始化后的实际计划步数，游标未建立时为 1。
          */
         std::size_t plannedSteps() const noexcept;
         /*!
-         * @brief 查询内部时间表节点数，无参数。
-         * @pre 已组装。
-         * @return 瞬态内部事件数，稳态0。
-         * @code{.cpp}
-         * auto n = session.eventCount();
-         * @endcode
+         * @brief 查询分析区间内部的事件数。
+         * @return 严格位于起止时刻之间的事件数量，演化计划未建立时为零。
          */
         std::size_t eventCount() const noexcept;
         /*!
-         * @brief 当前候选时间段，无参数。
-         * @pre 已组装。
-         * @return 稳态空值或借用候选。
-         * @code{.cpp}
-         * auto step = session.step();
-         * @endcode
+         * @brief 借用会话当前保存的时间步槽。
+         * @return 瞬态候选信息的引用，槽值会随候选切换更新。
          */
         const std::optional<TimeStep>& step() const noexcept;
         /*!
-         * @brief 查询同源模型，无参数。
-         * @pre 已组装。
-         * @return 只读借用。
-         * @code{.cpp}
-         * auto& model = session.model();
-         * @endcode
+         * @brief 借用会话当前的已组装模型。
+         * @pre 已成功调用 assemble()。
+         * @return 当前模型的引用。瞬态开始新候选时会更新模型。
          */
         const AssembledThermalModel& model() const noexcept;
         /*!
-         * @brief 借用后处理计划，无参数。
-         * @pre 会话存活。
-         * @return 只读计划。
-         * @code{.cpp}
-         * auto& plan = session.postprocess();
-         * @endcode
+         * @brief 借用会话的后处理计划。
+         * @return 可查询可视化网格和监测定位的只读引用。
          */
         const ThermalPostprocessPlan& postprocess() const noexcept;
 

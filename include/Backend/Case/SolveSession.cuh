@@ -1,12 +1,11 @@
 /**
  * @file include/Backend/Case/SolveSession.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 将热模型的线性系统接入可复用求解器。
+ * @brief 管理算例线性求解器、预条件资源和候选温度的残差复核。
  *
- * @details 会话根据求解选项建立迭代组件和预条件器，按系统与版本组织准备及重复求解。当前解、残差报告和迭代观察数据用于
- * Case 层的阶段推进。
- *
- * Backend 决定何时替换矩阵相关资源，Core 完成具体数值迭代。调用方应依据返回状态判断当前结果是否进入后处理。
+ * @details
+ * SolveSession 根据线性选项创建求解器，并按矩阵修订与实际步长复用 setup
+ * 结果。投影与真实残差计算独立于求解器的收敛状态，由调用方决定是否接受候选解。
  */
 #pragma once
 #include <Backend/Thermal/LinearSystem/Operations.cuh>
@@ -16,145 +15,133 @@
 namespace emberfield::problem {
     /**
      * @class emberfield::problem::SolveSession
-     * @brief 为热算例复用线性求解资源并维护本次候选解。
+     * @brief 独占一个算例的线性求解和真实残差复核资源。
      *
      * @details
-     * 将候选系统绑定到已配置的求解器，准备初值，保存候选解以及投影和接受残差检查所需的资源。由上层会话决定何时接受候选。
+     * 构造时固定方法、预条件类型、容差及初猜策略。prepare()
+     * 绑定系统矩阵并选择初猜。求解时借用当前系统右端，候选温度写入会话内部向量。收敛后用 projectAndCheck()
+     * 将规定温度恢复为精确约束值，并计算投影后的二范数残差。
      *
-     * @par 复用键
-     * prepare
-     * 用矩阵修订和实际步长识别已准备的矩阵。相同键须对应同一离散矩阵。右端项变化可以复用矩阵资源，修改步长或修订时重新准备。
+     * 修订号和可选实际步长构成 setup
+     * 复用键。调用者负责在同一键下保持矩阵不变。会话可重复准备不同右端并复用设备缓冲，但调用需串行。观察者由调用方持有且须覆盖订阅期。候选引用须在会话有效期内使用，后续操作可更新其内容。
      *
-     * @par 调用顺序与失败
-     * prepare 成功后以同一系统的右端项调用 solve。收敛后用 projectAndCheck 投影规定温度并计算真实残差，再与 tolerance
-     * 的结果比较。prepare 失败后须重新成功准备。candidate 借用内部向量，访问须发生在下一次 prepare
-     * 前。观察者由调用方持有，同一实例须串行调用。
+     * @par 接受结果与历史温度
+     *
+     * 投影会覆盖候选的规定温度槽，因此接受检查使用投影后的向量。读取候选并复制到历史前态前，需同时满足求解状态收敛、复核残差有限以及不超过阈值。独立会话可用于同一矩阵的多个右端，每次先
+     * prepare() 来明确重设初猜。
      *
      * @par 使用示例
+     *
      * @code{.cpp}
-     * // options 为已验证的选项，system 是已经构建的稳态系统。
-     * emberfield::problem::SolveSession session(options);
-     * session.prepare(system, 0, {}, nullptr);
-     * const auto result = session.solve(system.rhs());
-     * if (result.status_ == emberfield::SolveStatus::Converged) {
-     *     const auto residual = session.projectAndCheck(system.rhs(), constrainedDofs, prescribedValues);
-     *     if (std::isfinite(residual) && residual <= session.tolerance(system.rhs())) {
-     *         const auto& temperature = session.candidate();
-     *         // 在下一次 prepare 前使用 temperature。
+     * #include <cmath>
+     *
+     * std::optional<emberfield::Vector<double>> solveConstantSystem(
+     *     const emberfield::systems::LinearSystem& system,
+     *     const emberfield::problem::LinearOptions& options,
+     *     std::span<const std::uint64_t> dofs,
+     *     std::span<const double> values) {
+     *     emberfield::problem::SolveSession session(options);
+     *     session.prepare(system, 0, std::nullopt, nullptr);
+     *     const auto result = session.solve(system.rhs());
+     *     if (result.status_ != emberfield::SolveStatus::Converged) {
+     *         return std::nullopt;
      *     }
+     *
+     *     const double residual = session.projectAndCheck(system.rhs(), dofs, values);
+     *     if (!std::isfinite(residual) || residual > session.tolerance(system.rhs())) {
+     *         return std::nullopt;
+     *     }
+     *     return session.candidate();
      * }
      * @endcode
      */
     class SolveSession {
     public:
         /*!
-         * @brief 创建固定配置会话。
+         * @brief 按算例配置创建迭代求解器并订阅可选观察者。
          *
-         * @details 依据选项选择线性求解实现和预条件配置，并把可选迭代观察器交给求解器。矩阵、步长与初猜由之后的 prepare
-         * 绑定，因此可用同一会话服务于一系列时间步。
+         * @details
+         * 将算例选项转换为 CG 或 BiCGStab 选项，并选择恒等、对角或分块预条件动作。预条件器针对具体矩阵的 setup 延迟到
+         * prepare()。
          *
-         * 观察器由外部持有，回调发生在求解期间。调用者需保持其有效，并确保回调不重入该求解会话。
-         *
-         * @param[in] options 已验证求解选项。
-         * @param[in,out] observer 可空借用迭代观察者。
-         * @pre 观察者存活覆盖会话，不重入。
-         * @note 无；非法配置抛invalid_argument或length_error。
-         * @code{.cpp}
-         * SolveSession session(options, &observer);
-         * @endcode
+         * @param[in] options 经过算例校验的线性求解、预条件和初猜配置。
+         * @param[in,out] observer 可空的迭代观察者，须覆盖会话内求解调用。
+         * @throws std::length_error 迭代上限或分块局部扫描次数超出 int 范围。
+         * @throws std::invalid_argument 预条件类型或配置无效，例如 CG 搭配单向 SOR。
          */
         explicit SolveSession(LinearOptions options, IterationObserver<double>* observer = nullptr);
         ~SolveSession() noexcept; //!< 释放全部执行资源，无参数、额外前提或返回值。
         SolveSession(const SolveSession&) = delete; //!< 不复制绑定状态。
         SolveSession& operator=(const SolveSession&) = delete; //!< 不复制资源。
         /*!
-         * @brief 把离散系统绑定为当前候选并初始化求解向量。
+         * @brief 绑定当前矩阵执行资源，并为本次求解设置初猜。
          *
          * @details
-         * 以修订号和可选实际步长作为矩阵身份，任一发生变化时重新建立求解器和残差复核的设备上下文。调用方必须在矩阵数值、结构或设备发生影响复用的变化时提供新的身份。
+         * 先撤销旧候选的就绪和收敛状态。矩阵修订号或实际步长变化时重建求解 setup
+         * 和复核计划。候选及残差工作向量在尺寸、设备相同时复用。仅在选择 PreviousStep
+         * 且提供前态时复制前态，其余情况清零。成功结束后允许 solve()。
          *
-         * 会话按右端的设备与长度复用候选与残差向量。配置要求沿用上一步且 previous
-         * 可用时复制该温度，否则清零。入口先撤销可求解状态， 只有准备全部成功后才能进入 solve。
-         * @param[in] system 当前线性系统。
-         * @param[in] revision 调用方维护的矩阵修订号。
-         * @param[in] dt 参与缓存身份比较的实际时间步长，稳态传空值。
-         * @param[in] previous 可选的已接受温度，若被采用须与右端设备及维度兼容。
-         * @pre 同一修订号和步长只能复用兼容的系统矩阵。
-         * @note 本函数无返回值。
+         * @par 矩阵修订与就绪状态
          *
-         * @code{.cpp}
-         * session.prepare(system, revision, dt, &previous);
-         * const auto result = session.solve(system.rhs());
-         * @endcode
+         * 修订只标识矩阵更新，右端发生变化时可以继续使用原修订和实际步长。准备过程中先置为未就绪，资源初始化或前态复制失败后应以有效输入再次调用
+         * prepare()。当前候选和残差工作区可跨成功调用继续使用。
+         *
+         * @param[in] system 待解系统，用其矩阵建立计划，用右端确定向量大小和设备。
+         * @param[in] revision 调用方管理的矩阵修订号。
+         * @param[in] dt 瞬态实际步长，稳态为空。
+         * @param[in] previous 可空的同尺寸、同设备历史温度。
+         * @pre 相同 revision 和 dt 对应同一矩阵。
+         * @throws std::invalid_argument 矩阵、预条件参数或初猜形状与设备不相容。
+         * @throws CudaError 设备资源或向量操作失败。
          */
         void prepare(const systems::LinearSystem& system, std::size_t revision, std::optional<double> dt,
                      const Vector<double>* previous);
         /*!
-         * @brief 求解当前右端并在会话内保存候选向量。
+         * @brief 从当前候选初猜开始求解，并记录是否收敛。
          *
          * @details
-         * 底层迭代法使用 prepare
-         * 设置的预条件、工作区与初猜。每次调用先撤销已有收敛标志，按实际终止状态重新标记。候选向量由会话持有，可通过
-         * candidate 借用。
+         * 每次调用先清除收敛标记，再将求解结果写入候选向量。只有结果状态为 Converged
+         * 才允许投影复核。若直接重复调用，以上一次保留的向量为起点。
          *
-         * 迭代报告收敛后可调用
-         * projectAndCheck，在施加规定温度的最终候选上计算真实残差。调用者负责据此决定是否接受候选。
-         * @param[in] rhs 与本次绑定系统匹配的设备右端向量。
-         * @pre 当前候选已成功 prepare。
-         * @return 含终止状态、迭代计数和残差信息的求解结果。
-         * @throws std::logic_error 会话未就绪。
-         *
-         * @code{.cpp}
-         * const auto result = session.solve(system.rhs());
-         * @endcode
+         * @param[in] rhs 与 prepare() 所绑定矩阵相容的右端。
+         * @return 迭代次数、收敛状态和求解器报告的残差。
+         * @throws std::logic_error 尚未成功准备。
+         * @throws std::invalid_argument 右端与当前系统不相容。
+         * @throws CudaError 设备求解操作失败。
          */
         SolveResult<double> solve(const Vector<double>& rhs);
         /*!
-         * @brief 投影规定温度并计算实际离散残差的二范数。
+         * @brief 将候选温度投影到规定值并重算真实残差。
          *
          * @details
-         * 以成对自由度和温度覆盖已收敛候选中的规定自由度。在投影后的温度上重新计算当前线性系统的右端减矩阵向量乘积，复用会话持有的残差空间。
+         * 把规定温度写入候选解对应槽位，再用已绑定的实际系统矩阵计算 b − Ax
+         * 并取二范数。该入口返回数值，接受判断由调用方结合 tolerance() 执行。
          *
-         * 返回值可与 tolerance 比较，验收的是后续将交付或推进的投影后状态。调用后 candidate
-         * 引用的是更新后的向量，先前借出的底层指针可能失效。
-         * @param[in] rhs 当前系统的设备右端。
-         * @param[in] dofs 被规定温度约束的全局自由度。
-         * @param[in] values 与 dofs 等长且同序的规定温度。
-         * @pre 当前求解状态为 Converged。
+         * @par 两次残差的含义
+         *
+         * 求解结果中的残差对应迭代结束的候选。规定温度投影之后，保持实际用于求解的系统矩阵和右端来重新计算残差，以核对最终要保留的向量。多次调用将反复使用投影后的候选。
+         *
+         * @param[in] rhs 当前系统右端。
+         * @param[in] dofs 受约束全局编号。
+         * @param[in] values 与 dofs 同序的规定温度，单位 K。
          * @return 投影后真实残差的二范数。
-         * @throws std::logic_error 会话未就绪或候选未收敛。
-         *
-         * @code{.cpp}
-         * const auto residual = session.projectAndCheck(system.rhs(), dofs, values);
-         * const auto accepted = std::isfinite(residual) && residual <= session.tolerance(system.rhs());
-         * @endcode
+         * @throws std::logic_error 当前候选未准备或未收敛。
+         * @throws std::invalid_argument 向量或温度约束不合法。
+         * @throws CudaError 投影或残差计算失败。
          */
         double projectAndCheck(const Vector<double>& rhs, std::span<const std::uint64_t> dofs,
                                std::span<const double> values);
         /*!
-         * @brief 按求解配置计算真实残差的验收阈值。
-         *
-         * @details
-         * 用本会话的设备范数计算当前右端二范数，并乘以相对容限，再与绝对容限取较大者。右端范数为零时保留绝对容限。
-         *
-         * 可将阈值与投影后的真实残差一起用于判断当前热步是否接受。比较时应使用同一系统的右端，避免将不同尺度的残差与阈值混用。
-         * @param[in] rhs 与当前准备状态兼容的设备右端向量。
-         * @pre 当前会话已经成功 prepare。
-         * @return max(绝对容限，相对容限乘以右端二范数)。
-         * @throws std::logic_error 会话未就绪。
-         *
-         * @code{.cpp}
-         * const auto threshold = session.tolerance(system.rhs());
-         * @endcode
+         * @brief 求当前右端对应的残差接受阈值。
+         * @param[in] rhs 与已准备矩阵相容的右端。
+         * @return 绝对容差与相对容差乘右端二范数两者中的较大值。
+         * @throws std::logic_error 尚未成功准备。
+         * @throws CudaError 设备范数计算失败。
          */
         double tolerance(const Vector<double>& rhs);
         /*!
-         * @brief 借用尚未提交的解，无参数。
-         * @pre prepare成功。
-         * @return 只读候选，存活至下次prepare。
-         * @code{.cpp}
-         * auto& x = session.candidate();
-         * @endcode
+         * @brief 借用内部候选温度向量。
+         * @return 当前候选存储的引用。后续准备、求解和投影会更新其内容。
          */
         const Vector<double>& candidate() const noexcept;
 

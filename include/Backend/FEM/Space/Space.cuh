@@ -1,12 +1,10 @@
 /**
  * @file include/Backend/FEM/Space/Space.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 构造不可变的有限元活动单元空间和全局自由度编号。
+ * @brief 构建连续一阶有限元空间及网格与自由度之间的编号映射。
  *
  * @details
- * 工厂核对活动单元引用、局部键和连接布局，再从唯一网格顶点形成连续全局编号。空间保存按活动行排列的局部自由度及母元引用，供侧访问和后续符号组装查询。
- *
- * 空间共享原网格；全局编号以拓扑节点身份确定，即使不同节点具有相同几何坐标也保留其独立身份。
+ * 空间构建器检查活动单元和参考元键，管理局部连接工作区与不可变结果。几何求值、迹自由度查询和符号组装借用同一套活动行与全局编号。
  */
 #pragma once
 #include <Core/DataStructure/FEM/ReferenceElement.cuh>
@@ -24,10 +22,11 @@ namespace emberfield::fem {
     };
     /**
      * @struct emberfield::fem::DofInfo
-     * @brief 全局自由度的来源，不强迫未来所有自由度都关联一个节点。
-     * @code{.cpp}
-     * auto node = space.dofInfo(0).node_;
-     * @endcode
+     * @brief 保存全局自由度在参考元和网格上的来源。
+     *
+     * @details
+     * 当前空间为每个活动顶点建立一个标量自由度，node_
+     * 总是保存零基网格节点索引。持久节点标签可在原网格对应节点记录中读取。
      */
     struct DofInfo {
         DofKind kind_{DofKind::Vertex}; //!< 来源类别。
@@ -54,11 +53,10 @@ namespace emberfield::fem {
     };
     /**
      * @struct emberfield::fem::SpaceIssue
-     * @brief 单条空间诊断，可携带单元与局部自由度位置。
-     * @code{.cpp}
-     * SpaceIssue issue;
-     * issue.code_ = SpaceIssueCode::EmptyActive;
-     * @endcode
+     * @brief 记录编号警告或错误，并在可定位时附上原网格单元与局部位置。
+     *
+     * @details
+     * cell_ 使用原网格的块号和块内行，localDof_ 使用单元局部顺序。例如重复节点可同时携带母单元及重复位置。
      */
     struct SpaceIssue {
         SpaceIssueCode code_{SpaceIssueCode::EmptyActive}; //!< 稳定问题代码。
@@ -69,11 +67,11 @@ namespace emberfield::fem {
     };
     /**
      * @struct emberfield::fem::SpaceLimits
-     * @brief 限制空间构建的工作量；所有上限必须为正。
-     * @code{.cpp}
-     * SpaceLimits limits;
-     * limits.maxCells_ = 100;
-     * @endcode
+     * @brief 分别限制活动行、局部展开、全局编号和诊断条数。
+     *
+     * @details
+     * 两个三角形共边时，共有六个局部顶点访问和四个唯一全局自由度，分别计入 maxLocalDofs_ 和
+     * maxGlobalDofs_。诊断达到上限后保留错误和截断状态。
      */
     struct SpaceLimits {
         std::size_t maxCells_{1000000}; //!< 活动单元上限。
@@ -84,12 +82,12 @@ namespace emberfield::fem {
     class FiniteElementSpace;
     /**
      * @struct emberfield::fem::SpaceBuildResult
-     * @brief 事务构建结果；错误时不发布空间，截断后仍保留错误标志。
-     * @code{.cpp}
-     * if (result.space_) {
-     *     use(*result.space_);
-     * }
-     * @endcode
+     * @brief 保存最终空间和限长构建诊断。
+     *
+     * @details
+     * 只有无错误时发布只读空间。周期或分区关系未被应用时，可以同时返回局部空间与警告。hasErrors_
+     * 汇总本次收到的所有错误，truncated_
+     * 表示有诊断未保存。调用方可以独立检查报告，对于必须处理周期或分布式关系的场景应由上层决定是否采用结果。
      */
     struct SpaceBuildResult {
         std::shared_ptr<const FiniteElementSpace> space_; //!< 成功发布的只读空间。
@@ -99,123 +97,109 @@ namespace emberfield::fem {
     };
     /**
      * @class emberfield::fem::FiniteElementSpace
-     * @brief 组合拥有映射并共享只读Mesh的未约束标量空间。
-     * @details 不删除Dirichlet节点，不读取物性、不计算Jacobian，不合并周期节点。
-     * 调用者保证共形无悬挂网格；构建通过不等于几何、约束或可解性检查通过。
-     * 构建后只读查询可并发；底层Mesh不得通过其他别名替换、移动或修改。
-     * 复制深复制映射；移动后来源只允许析构或赋值。所有span受当前对象寿命限制。
+     * @brief 共享活动网格并拥有连续 P1 标量空间的映射表。
      *
-     * @par 编号和兼容性
-     * 活动体单元引用的顶点获得连续的全局自由度号。边界到体自由度的映射依赖同源网格和活动域，调用方以此对齐积分数据、局部模板和全局矩阵。
+     * @details
+     * 二维使用完整 Triangle3，三维使用完整
+     * Tet4，同一实例中的活动单元维数一致。按原网格的连续节点索引升序对参与的顶点编号。同一节点被多个单元引用时，共享一个全局自由度。坐标重合的不同节点仍分别编号。
      *
-     * @par 失败与资源
-     * 构建阶段验证拓扑、活动单元、范围和可支持的单元类型。空间映射只在相应网格和编号契约下使用。规定温度在最终线性系统中处理。
+     * @par 活动行、局部号和全局号
+     * cells() 保持构建时的活动行序。cellDofs(e) 按母单元原有连接次序返回局部顶点到全局自由度的映射。cellPosition()
+     * 用原网格 CellRef 查询活动行，nodeDof() 接收原网格中的零基节点索引，dofInfo()
+     * 可以从全局自由度反查节点。活动行交换会改变逐单元数组次序，而同一顶点集合的全局编号依然按节点索引确定。
+     *
+     * @par 所有权与下游复用
+     * 空间保存网格的共享所有权及活动序列和元型键的副本。查询返回的引用或 span
+     * 应在对应对象有效期内使用。边界迹由母单元局部侧顺序提取，后续可用同一编号准备约束和符号组装。周期、幽灵和分区关系由上层显式处理。
      *
      * @par 使用示例
+     *
      * @code{.cpp}
-     * auto dofs = result.space_->cellDofs(0);
+     * std::vector<emberfield::fem::DofIndex> firstActiveCellDofs(
+     *     std::shared_ptr<const emberfield::mesh::Mesh> mesh,
+     *     std::span<const emberfield::mesh::CellRef> active,
+     *     std::span<const emberfield::fem::ElementKey> keys) {
+     *     using namespace emberfield::fem;
+     *     const auto built = buildFiniteElementSpace(mesh, active, keys);
+     *     if (!built.space_) {
+     *         return {};
+     *     }
+     *
+     *     const auto row = built.space_->cellPosition(active.front());
+     *     if (!row) {
+     *         return {};
+     *     }
+     *
+     *     const auto dofs = built.space_->cellDofs(*row);
+     *     return {dofs.begin(), dofs.end()};
+     * }
      * @endcode
      */
     class FiniteElementSpace {
     public:
         /*!
-         * @brief 获取维数；无参数无额外前提。
-         * @return 2或3。
-         * @code{.cpp}
-         * auto d = s.dimension();
-         * @endcode
+         * @brief 查询活动参考单元的共同拓扑维数。
+         * @return 二维三角形空间为 2，三维四面体空间为 3。
          */
         [[nodiscard]] unsigned dimension() const noexcept { return dimension_; }
         /*!
-         * @brief 获取单元数；无参数无额外前提。
-         * @return 活动单元数。
-         * @code{.cpp}
-         * auto n = s.cellCount();
-         * @endcode
+         * @brief 查询空间纳入的活动单元数。
+         * @return 活动行数。
          */
         [[nodiscard]] std::size_t cellCount() const noexcept { return cells_.size(); }
         /*!
-         * @brief 获取DOF数；无参数无额外前提。
-         * @return 全局DOF数。
-         * @code{.cpp}
-         * auto n = s.dofCount();
-         * @endcode
+         * @brief 查询全局连续标量自由度总数。
+         * @return 活动顶点去重后得到的全局向量长度。
          */
         [[nodiscard]] std::size_t dofCount() const noexcept { return dofInfo_.size(); }
         /*!
-         * @brief 借用Mesh；无参数无额外前提。
-         * @return 对象寿命内的只读引用。
-         * @code{.cpp}
-         * auto& m = s.mesh();
-         * @endcode
+         * @brief 借用构建空间所用的网格。
+         * @return 原共享网格的只读引用。
          */
         [[nodiscard]] const mesh::Mesh& mesh() const noexcept { return *mesh_; }
         /*!
-         * @brief 借用活动顺序；无参数无额外前提。
-         * @return 对象寿命内的只读span。
-         * @code{.cpp}
-         * auto c = s.cells();
-         * @endcode
+         * @brief 借用原网格单元引用序列。
+         * @return 按活动输入顺序保存的视图，随空间对象有效。
          */
         [[nodiscard]] std::span<const mesh::CellRef> cells() const noexcept { return cells_; }
         /*!
-         * @brief 获取一行局部到全局映射。
-         * @param[in] cell 空间内行号，非单元tag。
-         * @pre cell小于cellCount。
-         * @return 只读span；越界抛out_of_range。
-         * @code{.cpp}
-         * auto row = s.cellDofs(0);
-         * @endcode
+         * @brief 查询活动行的局部到全局编号。
+         * @param[in] cell 零基活动行号，范围为 [0, cellCount())。
+         * @return 按母单元连接顺序排列的只读视图，随空间对象有效。
+         * @throws std::out_of_range 活动行越界。
          */
         [[nodiscard]] std::span<const DofIndex> cellDofs(std::size_t cell) const;
         /*!
-         * @brief 二分定位活动单元。
-         * @param[in] cell Mesh中的单元位置。
-         * @pre 无。
-         * @return 可选空间行号；非活动单元为空，不抛输入异常。
-         * @code{.cpp}
-         * auto e = s.cellPosition({0, 0});
-         * @endcode
+         * @brief 按网格单元身份二分定位活动行。
+         * @param[in] cell 原网格的块索引和块内行。
+         * @return 对应的零基活动行。查无该单元时为空。
          */
         [[nodiscard]] std::optional<std::size_t> cellPosition(mesh::CellRef cell) const noexcept;
         /*!
-         * @brief 查询单元有限元键。
-         * @param[in] cell 空间内行号。
-         * @pre cell有效。
-         * @return 键值；越界抛out_of_range。
-         * @code{.cpp}
-         * auto k = s.elementKey(0);
-         * @endcode
+         * @brief 查询活动单元的元型、基函数族和阶次。
+         * @param[in] cell 零基活动行号。
+         * @return 该行的参考元目录键。
+         * @throws std::out_of_range 活动行越界。
          */
         [[nodiscard]] ElementKey elementKey(std::size_t cell) const { return elementKeys_.at(cell); }
         /*!
-         * @brief 借用DOF来源。
-         * @param[in] dof 全局编号。
-         * @pre dof有效。
-         * @return 只读引用；越界抛out_of_range。
-         * @code{.cpp}
-         * auto& info = s.dofInfo(0);
-         * @endcode
+         * @brief 按全局编号查询自由度来源。
+         * @param[in] dof 零基全局自由度编号。
+         * @return 源信息的只读引用，随空间对象有效。
+         * @throws std::out_of_range 全局编号越界。
          */
         [[nodiscard]] const DofInfo& dofInfo(DofIndex dof) const;
         /*!
-         * @brief 查询活动顶点的DOF。
-         * @param[in] node Mesh节点位置。
-         * @pre node在Mesh内。
-         * @return 可选编号；未参与节点为空，节点越界抛out_of_range。
-         * @code{.cpp}
-         * auto i = s.nodeDof(0);
-         * @endcode
+         * @brief 查询网格节点在空间中的全局自由度。
+         * @param[in] node 原网格节点的零基数组索引。
+         * @return 对应自由度。有效节点未参与活动空间时为空。
+         * @throws std::out_of_range 原网格节点索引越界。
          */
         [[nodiscard]] std::optional<DofIndex> nodeDof(mesh::Index node) const;
 
     private:
         /*!
-         * @brief 仅构建器可创建候选。无参数；前提是发布前完成所有字段。
-         * @note 无返回值，无分配。
-         * @code{.cpp}
-         * FiniteElementSpace candidate;
-         * @endcode
+         * @brief 为构建器创建尚待填充的空间候选。
          */
         FiniteElementSpace() = default;
         friend SpaceBuildResult buildFiniteElementSpace(std::shared_ptr<const mesh::Mesh>,
@@ -231,58 +215,49 @@ namespace emberfield::fem {
         std::vector<std::pair<mesh::CellRef, std::size_t>> cellLookup_; //!< 按CellRef排序的空间行查询。
     };
     /*!
-     * @brief 将代码转换为稳定字符串；无动态分配。
-     * @param[in] code 诊断代码。
-     * @pre 无。
-     * @return 静态字符串，未知枚举返回SPACE_UNKNOWN。
-     * @code{.cpp}
-     * auto text = spaceIssueName(issue.code_);
-     * @endcode
+     * @brief 将诊断枚举转换为稳定的静态字符串。
+     * @param[in] code 空间问题代码。
+     * @return 诊断名称。未知枚举对应 SPACE_UNKNOWN。
      */
     [[nodiscard]] const char* spaceIssueName(SpaceIssueCode code) noexcept;
     /*!
-     * @brief 构造共享网格上的连续一阶有限元编号。
+     * @brief 为活动单元构造连续一阶标量有限元空间。
      *
      * @details
-     * 验证输入长度、活动单元范围和参考元素布局，拒绝单元重复、局部节点重复以及等价全连接的重复单元。根据局部顶点身份排序去重，确定全局自由度顺序并整理查找表。
+     * 先检查网格、活动表与元型键数组的关联及资源上限。逐行验证单元引用、统一维数和完整一阶几何布局。构建器分别检查重复
+     * CellRef、单元内重复节点以及不同单元引用相同完整节点集合的情况。顶点连接按原顺序记录，拓扑重复判定使用节点身份。
      *
-     * 仅在全部检查通过后发布不可变空间。局部编号仍沿母元原顺序，物理坐标相同的不同拓扑节点各自独立。周期、分区等关系的处理边界通过诊断说明。
-     * @param[in] mesh 共享只读网格。
-     * @param[in] active 唯一有效、同维的活动单元。
-     * @param[in] elements 每活动单元的有限元键。
-     * @param[in] limits 正资源预算。
-     * @pre 调用者保证几何共形无悬挂，且不通过别名修改底层Mesh；输入span只在调用期借用。
-     * @return 完整空间或限长诊断；非法输入和超限不发布部分空间。
-     * @throws std::invalid_argument 非法限额；标准资源异常传播。无设备操作。
+     * @par 编号与查找表
+     * 按节点索引排序去重后产生全局自由度，验证唯一编号规模。局部编号表沿每个单元原连接顺序填充，活动行保留输入次序。另建按
+     * CellRef 排序的辅助查找表，便于原网格单元身份反查活动行。
      *
-     * @code{.cpp}
-     * const auto result = buildFiniteElementSpace(mesh, active, keys, limits);
-     * if (result.space_) {
-     *     const auto first = result.space_->cellDofs(0);
-     * }
-     * @endcode
+     * @par 诊断和发布
+     * 异常的网格输入、预算超限或元型错配进入结果诊断。周期或分区关系存在时报告 UnappliedRelations
+     * 警告，空间仍按本地连接构建。保留错误标志独立于诊断容量，只有全部必要检查通过才移入共享空间。后续物理入口可以对该空间执行自己的适用性检查。
+     *
+     * @param[in] mesh 非空网格的共享所有权。空指针形成诊断。
+     * @param[in] active 非空活动单元引用数组，顺序成为空间行序。
+     * @param[in] elements 与 active 逐行对应的连续 Lagrange P1 元型键。
+     * @param[in] limits 活动行、局部和全局自由度及诊断上限。
+     * @return 空间或失败报告。成功时也可能附有未应用网格关系的警告。
+     * @throws std::invalid_argument 任一限额为零。
      */
     [[nodiscard]] SpaceBuildResult buildFiniteElementSpace(std::shared_ptr<const mesh::Mesh> mesh,
                                                            std::span<const mesh::CellRef> active,
                                                            std::span<const ElementKey> elements,
                                                            SpaceLimits limits = {});
     /*!
-     * @brief 按母单元侧参数顺序提取全局DOF，不排序、不判断外边界。
+     * @brief 沿母单元参考侧顺序取得迹自由度的全局编号。
      *
      * @details
-     * 先将母单元身份定位到活动空间行。由参考元查询局部侧的迹自由度次序，再使用母单元的局部到全局映射取得每个迹基函数的自由度。
+     * 先用 FacetUse::cell_ 查找活动行，再通过该行元型和局部侧号取得参考侧上的母元局部自由度表。按表从 cellDofs()
+     * 收集全局编号，原顺序可直接用于组装侧载荷或局部矩阵。网格拓扑侧键采用排序后的节点身份，而迹序由此处的母元侧规则确定。一个共享侧可从两个不同的
+     * FacetUse 分别查询。
      *
-     * 返回次序与参考元侧定义一致，可用于侧积分的局部矩阵和载荷散布。共享侧的另一局部侧选择可能对应不同的次序。
-     *
-     * @throws std::out_of_range 母单元不属于活动空间或局部侧索引越界。
-     *
-     * @param[in] space 有效空间。
-     * @param[in] use 活动母单元及其局部侧号。
-     * @pre 母单元属于空间，侧号有效。
-     * @return 独立拥有的侧DOF数组；非法引用抛out_of_range，分配异常传播。
-     * @code{.cpp}
-     * auto ids = facetDofs(space, {{0, 0}, 2});
-     * @endcode
+     * @param[in] space 含该母单元的有限元空间。
+     * @param[in] use 原网格母单元引用和零基局部侧号。
+     * @return 独立拥有的迹自由度数组，保留参考侧顺序。
+     * @throws std::out_of_range 母单元未参与空间或局部侧编号越界。
      */
     [[nodiscard]] std::vector<DofIndex> facetDofs(const FiniteElementSpace& space, mesh::FacetUse use);
 } // namespace emberfield::fem

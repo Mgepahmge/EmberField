@@ -1,12 +1,10 @@
 /**
  * @file include/Backend/Case/Assembly.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 准备热传导全局组装计划并生成未消元模型。
+ * @brief 组织热算例的符号组装和常量参数模型的设备数值组装。
  *
- * @details 按有限元空间的体单元和自然边界项建立有序模板，再由 FEM 符号组装确定 CSR 结构及局部条目到全局槽的映射。
- * 数值组装按工作预算处理体积分与侧积分批次，将导热、对流、容量及外载荷写入对应的全局存储。
- *
- * 计划引用同一准备上下文，矩阵和载荷由每次组装结果持有。稳态模型省略容量，时变模型通过演化上下文提供参数快照及数值版本。
+ * @details
+ * 符号阶段保留活动单元与自然项的散入顺序。数值阶段按预算分批调用热积分，形成空间算子、瞬态容量和全局载荷。时变演化也复用同一符号计划。
  */
 /**
  * @namespace emberfield::problem::detail
@@ -23,11 +21,11 @@
 namespace emberfield::problem {
     /**
      * @struct emberfield::problem::ThermalAssemblyOptions
-     * @brief 有界流式组装选项。
-     * @code{.cpp}
-     * ThermalAssemblyOptions o;
-     * o.batchElements_ = 256;
-     * @endcode
+     * @brief 配置符号组装规模和设备积分批规模。
+     *
+     * @details
+     * limits_ 供通用符号计划检查模板、自由度等全局规模。gpuLimits_ 约束设备积分的实体数及平坦数组长度。实际批长还受
+     * batchElements_、剩余实体及自然项类型连续段限制。
      */
     struct ThermalAssemblyOptions {
         assembly::AssemblyLimits limits_; //!< 全局符号预算。
@@ -39,45 +37,44 @@ namespace emberfield::problem {
     }
     /**
      * @class emberfield::problem::ThermalAssemblyPlan
-     * @brief 保存由同一热准备对象派生的可复用符号计划。
+     * @brief 共享热准备对象和可复用的符号散入计划。
      *
      * @details
-     * 计划把体单元行和自然侧行按数值装配需要的顺序连成统一模板。多个局部矩阵或载荷条目可以指向同一全局槽，实际合并由累加器按该计划执行。
+     * 前 cellCount 个模板对应活动行，其后的模板对应自然项序列。符号计划用这些模板建立统一 CSR
+     * 图、局部到全局写入映射和自由度连通分量。构建计划后，可对同一网格、空间及物理关联反复进行组装，也可在瞬态上下文中复用设备映射。准备对象和图的生命由共享所有权维持。
      *
-     * 对象持有准备结果及 FEM
-     * 符号计划的共享所有权。构造成功后可以被多个独立数值阶段借用；需要更换空间编号、模板顺序或工作预算时构造新计划。
+     * @par 模板与数值的对应
+     *
+     * 设活动行数为 n，局部体项的模板编号等于活动行，编号为 j 的自然项使用模板 n +
+     * j。热流模板参与统一符号图，但求值时只累加载荷。瞬态容量使用同一图，侧模板所对应的容量数值仍为零贡献。符号结构由连接关系决定，可由多次同源数值组装复用。
      *
      * @par 使用示例
      *
      * @code{.cpp}
-     * auto plan = buildThermalAssemblyPlan(prepared);
-     * auto model = assembleThermalModel(plan);
+     * emberfield::problem::AssembledThermalModel assembleConstantModel(
+     *     std::shared_ptr<const emberfield::problem::PreparedThermalCase> prepared) {
+     *     emberfield::problem::ThermalAssemblyOptions options;
+     *     options.batchElements_ = 512;
+     *     const auto plan = emberfield::problem::buildThermalAssemblyPlan(prepared, options);
+     *     return emberfield::problem::assembleThermalModel(plan);
+     * }
      * @endcode
      */
     class ThermalAssemblyPlan {
     public:
         /*!
-         * @brief 准备上下文，无参数无额外前提。
-         * @return 共享只读对象。
-         * @code{.cpp}
-         * auto p = a.prepared();
-         * @endcode
+         * @brief 查询符号计划对应的算例上下文。
+         * @return 原联合准备对象的共享指针引用。
          */
         const std::shared_ptr<const PreparedThermalCase>& prepared() const noexcept { return prepared_; }
         /*!
-         * @brief 符号计划，无参数无额外前提。
-         * @return 共享只读对象。
-         * @code{.cpp}
-         * auto p = a.plan();
-         * @endcode
+         * @brief 查询公共符号图和散入映射。
+         * @return 通用组装计划的共享指针引用。
          */
         const std::shared_ptr<const assembly::AssemblyPlan>& plan() const noexcept { return plan_; }
         /*!
-         * @brief 批与预算选项，无参数无额外前提。
-         * @return 只读引用。
-         * @code{.cpp}
-         * auto o = a.options();
-         * @endcode
+         * @brief 查询构造时保存的组装配置。
+         * @return 符号和设备批预算的只读引用。
          */
         const ThermalAssemblyOptions& options() const noexcept { return options_; }
 
@@ -90,45 +87,47 @@ namespace emberfield::problem {
     };
     /**
      * @class emberfield::problem::AssembledThermalModel
-     * @brief 拥有未消元的全局热传导模型。
+     * @brief 持有施加规定温度前的设备矩阵和全局热载荷。
      *
      * @details
-     * spatial 是导热和对流共同贡献的空间算子。瞬态情况下 capacity 保存一致容量，load 存放包含自然侧及体源的外载荷。
-     * 一次组装的矩阵和向量与同一符号计划对齐，时变对象另保留参数快照。
+     * spatial() 是导热与对流矩阵之和。load()
+     * 包含体源、外向热流和对流环境温度项。瞬态还携带与空间算子使用同一符号图的容量矩阵。系统构建器使用这些原始项形成稳态或时间离散系统，并另行施加约束。
      *
-     * 上层可在不破坏原组装结果的前提下构造带约束的线性系统。热平衡使用原模型和实际温度，按需取回未消元反力。
+     * 复制模型共享只读矩阵、向量和来源。时变组装发布带参数快照的模型，后处理使用同一快照解释载荷。旧模型仍持有其组装时的矩阵和载荷，即便演化上下文后来更新了缓存。
+     *
+     * @par 从组装到系统
+     *
+     * 稳态工厂以空间项和载荷生成系统，瞬态工厂另外使用容量、实际步长及前一步温度。消元作用于派生系统，热平衡使用模型的原始矩阵与载荷计算规定温度反力。已有模型副本可通过各自的共享所有权跨组装保留。
      *
      * @par 使用示例
      *
      * @code{.cpp}
-     * auto model = assembleThermalModel(plan);
-     * auto system = buildThermalSteadySystem(model);
+     * std::size_t assembledTemperatureRows(const emberfield::problem::AssembledThermalModel& model) {
+     *     const auto& stiffness = model.spatial();
+     *     const auto& capacity = model.capacity();
+     *     if (capacity) {
+     *         return capacity->rowCount();
+     *     }
+     *     return stiffness.rowCount();
+     * }
      * @endcode
      */
     class AssembledThermalModel {
     public:
         /*!
-         * @brief 来源计划，无参数无额外前提。
-         * @return 共享只读对象。
-         * @code{.cpp}
-         * auto p = m.plan();
-         * @endcode
+         * @brief 查询模型的符号来源。
+         * @return 热组装计划的共享指针引用。
          */
         const std::shared_ptr<const ThermalAssemblyPlan>& plan() const noexcept { return plan_; }
         /*!
-         * @brief 数值来源快照；无参数无前提。
-         * @return 静态模型为空，动态模型持有精确参数身份。
-         * @code{.cpp}
-         * auto p = m.parameters();
-         * @endcode
+         * @brief 查询数值组装携带的参数快照。
+         * @return 瞬态演化快照的共享指针引用，常量工厂的结果为空。
          */
         const std::shared_ptr<const EvaluatedThermalState>& parameters() const noexcept { return parameters_; }
         /*!
-         * @brief 空间矩阵，无参数无额外前提。
-         * @return S的只读引用。
-         * @code{.cpp}
-         * auto& s = m.spatial();
-         * @endcode
+         * @brief 查询未消元的空间算子。
+         * @return 导热与对流矩阵和的只读设备引用。
+         * @throws std::logic_error 模型已经移出。
          */
         const assembly::Matrix& spatial() const {
             if (!spatial_) {
@@ -137,11 +136,9 @@ namespace emberfield::problem {
             return *spatial_;
         }
         /*!
-         * @brief 一致容量，无参数无额外前提。
-         * @return 瞬态有值。
-         * @code{.cpp}
-         * auto& c = m.capacity();
-         * @endcode
+         * @brief 查询模型的容量项。
+         * @return 瞬态一致容量矩阵的只读引用，稳态为空。
+         * @throws std::logic_error 模型已经移出。
          */
         const std::optional<assembly::Matrix>& capacity() const {
             if (!capacity_) {
@@ -150,11 +147,9 @@ namespace emberfield::problem {
             return *capacity_;
         }
         /*!
-         * @brief 完整载荷，无参数无额外前提。
-         * @return f的只读引用。
-         * @code{.cpp}
-         * auto& f = m.load();
-         * @endcode
+         * @brief 查询未消元的全局载荷。
+         * @return 体源与自然边界合计载荷的只读设备引用。
+         * @throws std::logic_error 模型已经移出。
          */
         const Vector<double>& load() const {
             if (!load_) {
@@ -174,60 +169,59 @@ namespace emberfield::problem {
         std::shared_ptr<const EvaluatedThermalState> parameters_; //!< 动态来源快照，静态模型为空。
     };
     /*!
-     * @brief 构造热模型的全局符号映射并保存其来源。
+     * @brief 按准备空间建立热矩阵与载荷的符号组装计划。
      *
      * @details
-     * 从已准备空间收集每个体单元的有序全局 DOF，再按自然项的迹顺序追加侧模板。FEM 组装计划建立完整 CSR
-     * 模式和确定性的局部槽， 并为热系统检查准备连通分量标签。
+     * 预检上下文、批预算、模板总数和单体积分所需的标量容量。之后按活动行提取局部到全局自由度表，按自然项顺序追加侧迹模板，保留侧模板基址为活动行数。通用符号工厂据此建立
+     * CSR 结构和散入映射。计划持有准备对象与选项，供后续数值工厂使用。
      *
-     * 计划共享准备对象及规范编号，任务随后可以用同一映射组装不同时间的系数。改变活动域或模板顺序时应使用重新准备的符号计划。
-     * @param[in] prepared 已成功准备的上下文。
-     * @param[in] options 正预算及批大小。
-     * @pre 网格和绑定对象不经可变别名修改。
-     * @return 共享只读计划。
-     * @throws std::invalid_argument 空上下文或非法选项；计数超限length_error，资源异常传播。
+     * @par 资源与返回状态
      *
-     * @code{.cpp}
-     * auto plan = buildThermalAssemblyPlan(prepared);
-     * auto model = assembleThermalModel(plan);
-     * @endcode
+     * 模板计数预检包含每条自然项，即使两个自然项共用同一侧也分别计数。统一 CSR
+     * 结构会归并相同全局坐标，局部模板仍保持独立散入映射。因此模板数、CSR
+     * 非零项上限以及批内标量上限有各自的含义。这里返回只读符号计划，设备数值累加器由后续工厂建立。
+     *
+     * @param[in] prepared 非空联合准备对象。
+     * @param[in] options 全局符号与局部设备积分预算。
+     * @return 只读共享计划。
+     * @throws std::invalid_argument 输入为空或资源配置非法。
+     * @throws std::length_error 模板数、符号规模或最小积分批超出预算。
+     * @see ThermalAssemblyPlan
      */
     [[nodiscard]] std::shared_ptr<const ThermalAssemblyPlan>
     buildThermalAssemblyPlan(std::shared_ptr<const PreparedThermalCase> prepared, ThermalAssemblyOptions options = {});
     /*!
-     * @brief 在固定符号计划上组装未消元的热传导模型。
+     * @brief 组装常量参数模型，使用空进度观察者。
      *
      * @details
-     * 按设备及批次预算分别形成体导热、容量和体源贡献，再处理按自然侧模板映射的通量与对流。共享的累加映射把局部结果归并到空间矩阵和载荷；
-     * 瞬态模型另外保存一致容量。
+     * 通过带观察者的重载执行相同的批积分和设备散入。时变算例使用 ThermalEvolutionContext 组装指定时刻。
      *
-     * 返回值提供独立未消元候选，便于后续检查分量及施加规定温度。带观察者的重载在已知批处理阶段同步报告进度，数值异常会阻止候选发布。
-     * @param[in] plan 成功的符号计划。
-     * @pre 当前CUDA设备有效且来源不变；所有源和边界为常量。
-     * @return 只读共享S/M/f的模型，只在全部成功后发布；时变算例使用演化上下文。
-     * @throws std::invalid_argument 空计划；积分、数值和CUDA异常传播。
-     *
-     * @code{.cpp}
-     * auto model = assembleThermalModel(plan);
-     * @endcode
+     * @param[in] plan 非空的热组装计划。
+     * @return 持有设备空间算子、载荷和可选容量的模型。
+     * @throws std::invalid_argument 计划为空或定义含时变参数。
+     * @see ThermalAssemblyPlan
      */
     [[nodiscard]] AssembledThermalModel assembleThermalModel(std::shared_ptr<const ThermalAssemblyPlan> plan);
     /*!
-     * @brief 在固定符号计划上组装未消元的热传导模型。
+     * @brief 执行常量参数体项与自然侧项的批积分和全局设备组装。
      *
      * @details
-     * 按设备及批次预算分别形成体导热、容量和体源贡献，再处理按自然侧模板映射的通量与对流。共享的累加映射把局部结果归并到空间矩阵和载荷；
-     * 瞬态模型另外保存一致容量。
+     * 先检查模型适合常量取样。体批按模板行连续推进，将导热和源载荷散入空间累加器，瞬态容量写入独立累加器。侧批在预算内按相邻同类条件切分，热流只写载荷，对流同时写空间矩阵和载荷。体源及侧项均使用符号计划的固定映射。
      *
-     * 返回值提供独立未消元候选，便于后续检查分量及施加规定温度。带观察者的重载在已知批处理阶段同步报告进度，数值异常会阻止候选发布。
-     * @param[in] plan 符号计划。
-     * @param[in,out] observer 可空借用观察者。
-     * @pre 同原重载，观察者存活覆盖调用。
-     * @return 完整热模型，数值流程不变。
+     * 观察者接收体和侧的初始总量与已完成批计数，正常结束时退出侧进度。全部累加完成后才返回拥有数值的结果。规定温度在构建最终线性系统时施加。
      *
-     * @code{.cpp}
-     * auto m = assembleThermalModel(plan, &observer);
-     * @endcode
+     * @par 数值资源和进度
+     *
+     * 每次调用创建本次组装的空间累加器，瞬态另建独立容量累加器。局部矩阵对应的 CSR
+     * 目标槽由符号计划确定，批贡献从设备缓冲直接散入。进度计数以已完成散入的活动行或自然项为单位。若批积分或散入失败，调用不发布数值模型，调用方仍持有原符号计划。
+     *
+     * @param[in] plan 非空热组装计划。
+     * @param[in,out] observer 可空进度观察者，借用至调用返回。
+     * @return 同源空间算子、载荷和瞬态容量模型。
+     * @throws std::invalid_argument 计划为空或算例含时变参数。
+     * @throws fem::EvaluationError 局部积分失败。
+     * @throws CudaError 设备资源或数值组装失败。
+     * @see buildThermalAssemblyPlan
      */
     [[nodiscard]] AssembledThermalModel assembleThermalModel(std::shared_ptr<const ThermalAssemblyPlan> plan,
                                                              ProgressObserver* observer);

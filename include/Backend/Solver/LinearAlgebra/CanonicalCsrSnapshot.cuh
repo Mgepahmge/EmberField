@@ -1,13 +1,9 @@
 /**
  * @file include/Backend/Solver/LinearAlgebra/CanonicalCsrSnapshot.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 发布独立的只读规范 CSR 快照。
+ * @brief 管理可供多个消费者共享的规范 CSR 快照。
  *
- * @details
- * 导入流程根据来源矩阵建立无可写别名的规范存储，检查全部系数有限后将候选发布为共享只读对象。共享方可基于同一快照建立独立
- * SpMV 资源。
- *
- * 快照复制共享存储所有权，原始矩阵修改只影响原矩阵。调用方通过重新导入发布包含新数据的快照。
+ * @details freezeCanonical 在源设备生成独立矩阵，检查规范化后的数值，再交给只读所有者。
  */
 #pragma once
 #include <Backend/Solver/LinearAlgebra/Operations.cuh>
@@ -18,58 +14,64 @@ namespace emberfield::linalg::detail {
     template <Scalar T, CsrIndex I>
     class CanonicalCsrSnapshot;
     /*!
-     * @brief 导入独立规范快照，只有成功规范化及有限校验后才发布。
+     * @brief 在源矩阵设备建立独立的规范快照。
      *
-     * @details 在来源设备上建立规范 CSR
-     * 候选，按稀疏坐标归并重复项并检查规范化后的全部数值。有效候选以只读矩阵发布，可供不同求解资源共享。
+     * @details 进入源矩阵设备，调用 Core 生成排序且已归并重复项的 CSR，再检查归并后系数是否有限。
+     * 只有候选通过检查才建立共享所有权。原矩阵可在函数成功返回后释放或更新。
      *
-     * 调用过程中借用原矩阵，成功后快照与原矩阵独立。后续修改原矩阵不会更新快照，调用者须重新导入才能反映新的系数。
-     *
-     * @throws std::invalid_argument 输入无法规范化或候选矩阵含非有限系数。
-     *
-     * @tparam T Scalar精度。
-     * @tparam I CSR索引。
-     * @param[in] matrix 合法通用CSR。
-     * @pre 调用期间输入无并发写。
-     * @return 独立只读快照，原输入随后可销毁或修改。
-     * @code{.cpp}
-     * auto frozen = freezeCanonical(matrix);
-     * @endcode
+     * @tparam T 系数精度。
+     * @tparam I CSR 索引类型。
+     * @param[in] matrix 提供结构与系数的矩阵。
+     * @pre 源矩阵的外部写入已完成。
+     * @return 共同拥有规范矩阵的快照。
+     * @throws std::invalid_argument 规范化后的系数含 NaN 或无穷大，或输入违反规范化条件。
+     * @throws std::length_error 输入超出规范化支持的容量。
+     * @note 设备操作及分配错误向调用方传播，候选资源由局部对象清理。
      */
     template <Scalar T, CsrIndex I>
     CanonicalCsrSnapshot<T, I> freezeCanonical(const CsrMatrix<T, I>& matrix);
     /**
      * @class emberfield::linalg::detail::CanonicalCsrSnapshot
-     * @brief 多消费者共享只读拥有的CSR，复制不复制数组。
-     * @tparam T Scalar精度。
-     * @tparam I CSR索引。
+     * @brief 共同持有一份独立的只读规范矩阵。
+     *
+     * @details 使用 freezeCanonical() 从来源生成快照。多个 SpMV 计划或局部块组件可以复制快照
+     * 来分别持有同一矩阵。复制只共享所有权。矩阵数据与来源分配独立，来源上的后续修改不会更新快照。
+     * 矩阵系数或结构变化时重新创建快照，并为新快照准备相关计划。
+     *
+     * @par 借用和失效
+     * matrix() 返回常量引用。在持有者有效且至少有一份快照存活期间可使用关联矩阵。
+     * 传入计划后，计划自行持有该快照。应在移动后的对象重新赋值后再对它调用 matrix()。
+     *
+     * @tparam T 矩阵系数精度。
+     * @tparam I CSR 索引类型。
+     *
+     * @par 使用示例
      * @code{.cpp}
-     * auto frozen = freezeCanonical(matrix);
-     * auto shared = frozen;
+     * #include <Backend/Solver/LinearAlgebra/CanonicalCsrSnapshot.cuh>
+     *
+     * bool shareCanonicalMatrix(const emberfield::CsrMatrix<double>& matrix) {
+     *     auto snapshot = emberfield::linalg::detail::freezeCanonical(matrix);
+     *     const auto consumer = snapshot;
+     *     return &consumer.matrix() == &snapshot.matrix();
+     * }
      * @endcode
      */
     template <Scalar T, CsrIndex I>
     class CanonicalCsrSnapshot {
     public:
         /*!
-         * @brief 读取拥有的矩阵，无参数无额外约束。
-         * @return 只读借用，生命周期由快照覆盖。
-         * @code{.cpp}
-         * auto& matrix = frozen.matrix();
-         * @endcode
+         * @brief 借用快照持有的规范矩阵。
+         * @return 只读矩阵引用，至少一份快照存活期间有效。
+         * @pre 当前对象持有矩阵。
          */
         const CsrMatrix<T, I>& matrix() const noexcept { return *matrix_; }
 
     private:
         friend CanonicalCsrSnapshot<T, I> freezeCanonical<T, I>(const CsrMatrix<T, I>&);
         /*!
-         * @brief 接管已检查候选。
-         * @param[in] matrix 独占候选。
-         * @pre 无外泄写别名且规范有限。
-         * @return 无。
-         * @code{.cpp}
-         * CanonicalCsrSnapshot next(std::move(matrix));
-         * @endcode
+         * @brief 接管已完成校验的矩阵分配。
+         * @param[in] matrix 按值接收的规范 CSR，所有权转入共享对象。
+         * @throws std::bad_alloc 创建共享对象失败。
          */
         explicit CanonicalCsrSnapshot(CsrMatrix<T, I> matrix) :
             matrix_(std::make_shared<const CsrMatrix<T, I>>(std::move(matrix))) {}

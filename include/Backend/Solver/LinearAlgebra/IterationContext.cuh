@@ -1,12 +1,9 @@
 /**
  * @file include/Backend/Solver/LinearAlgebra/IterationContext.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 管理迭代求解的 CSR 快照、SpMV 计划和 cuBLAS 资源。
+ * @brief 管理迭代算法借用的矩阵及向量执行资源。
  *
- * @details 上下文可接收通用 CSR 或已有规范快照，在矩阵设备上建好可复用乘法计划与 BLAS 句柄。operations 提供不含所有权的
- * Core 运算对象， 供求解递推借用。
- *
- * 同一实例上的运算应串行，销毁上下文会结束借用。多次迭代可在原矩阵不变的前提下复用执行资源。
+ * @details 上下文聚合规范 CSR、SpMV 计划和 BLAS 资源。反复调用时可重用执行资源与调用方提供的向量分配。
  */
 #pragma once
 #include <Backend/Solver/LinearAlgebra/SpmvPlan.cuh>
@@ -17,49 +14,51 @@
 namespace emberfield::linalg {
     /**
      * @class emberfield::linalg::IterationContext
-     * @brief 持有规范化矩阵快照，复用 cuBLAS/cuSPARSE 资源；不可复制。
-     * @tparam T 浮点类型。
-     * @tparam I CSR 索引。
-     * @details 输入工作向量必须为相同设备上的 global 向量。方法为同步操作。
-     * @par 资源与复用
-     * 构造时规范化并深拷贝矩阵，分配 cuBLAS/cuSPARSE 句柄、SpMV 描述符、占位向量和工作区。
-     * 后续 multiply 仅重新绑定输入输出地址，不重新分配描述符或工作区。
-     * 本类通过组合拥有这些资源，不继承矩阵；调用者可在构造完成后销毁原矩阵。
-     * @par 契约与同步
-     * 这是面向迭代缓存的低层接口，主动要求 global 向量；高层组件负责其他策略的暂存。
-     * 默认流执行并同步返回，自动选择所属设备并恢复调用方设备。描述符绑定可变，
-     * 因而同一实例不可并发调用。multiply/residual 输出不允许与输入别名。
-     * @par 适用范围
-     * 支持矩形 SpMV，向量长度受 cuBLAS 的 int 接口限制。零非零数矩阵走清零路径。
-     * 不包含收敛判断、平滑次数或多层递归，所有算法控制属于调用组件。
+     * @brief 持有与一份规范 CSR 绑定的迭代执行上下文。
+     *
+     * @details 可以从普通 CSR 创建独立的规范快照，或按值接收现有快照，与其他组件共享矩阵存储。
+     * 两条构造路径均为本实例建立 SpMV 计划与 BLAS 资源。数据在矩阵所属设备上准备。
+     * 构造完成后，普通 CSR 来源可释放。矩阵变更后需要新上下文。
+     *
+     * @par 借用与复用
+     * operations() 返回轻量借用对象，算法可在同一上下文反复计算矩阵向量积、残差及向量更新。
+     * 这些原语使用调用方提供的输出和工作向量。通常要求全局存储，非空向量与矩阵同设备。
+     * copy() 直接使用向量传输接口，遵循其尺寸和设备约束。描述符和工作区可变，因此使用同一上下文须串行。
+     *
+     * @par 生命周期与失败边界
+     * 上下文独占执行状态。借用对象须在上下文及其资源有效期间使用。
+     * 构造异常会清理候选资源，计算异常可在写入一部分数据后传播。
+     * 调用方应在提交运算前建立与外部流的依赖。
+     *
+     * @tparam T 系数及向量的实数精度。
+     * @tparam I CSR 索引类型。
      *
      * @par 使用示例
      * @code{.cpp}
-     * // x、y 是矩阵所在设备上的全局向量，长度分别等于列数和行数。
-     * IterationContext<double> context(matrix);
-     * context.multiply(x, y);
-     * const auto norm = context.norm(y);
+     * #include <Backend/Solver/LinearAlgebra/IterationContext.cuh>
+     *
+     * double measureResidual(const emberfield::CsrMatrix<double>& matrix,
+     *     const emberfield::Vector<double>& rhs, const emberfield::Vector<double>& x,
+     *     emberfield::Vector<double>& residual) {
+     *     emberfield::linalg::IterationContext<double> context(matrix);
+     *     auto operations = context.operations();
+     *     operations.residual(rhs, x, residual);
+     *     return operations.norm(residual);
+     * }
      * @endcode
      */
     template <Scalar T, CsrIndex I = int>
     class IterationContext {
     public:
         /*!
-         * @brief 建立矩阵快照及库资源。
-         *
-         * @details 检查行列的库尺寸，在源矩阵所属设备上冻结一份规范快照。以新快照初始化 SpMV 计划、BLAS
-         * 句柄及所需描述符和工作区，供后续迭代复用。
-         *
-         * 构造完成后可释放原矩阵，快照由上下文独立持有。源系数若发生变化，应创建新的上下文；已有视图不能被用来重新绑定矩阵。
-         *
-         * @throws std::length_error 行数或列数超出计算库接口范围。
-         *
-         * @param[in] matrix 有限值 CSR。
-         * @pre CUDA 设备可用，维度不超过 INT_MAX。
-         * @note 无返回值。
-         * @code{.cpp}
-         * IterationContext<double> context(matrix);
-         * @endcode
+         * @brief 从普通 CSR 准备独立规范快照和执行资源。
+         * @details 校验库尺寸，在矩阵设备规范化 CSR 并验证系数有限性，然后创建 SpMV 和 BLAS 资源。
+         * 准备失败时清理候选资源。
+         * @param[in] matrix 来源矩阵，借用到构造返回。
+         * @pre 外部矩阵写入已完成。
+         * @throws std::length_error 行列数或输入规模超出相关运算范围。
+         * @throws std::invalid_argument 无法规范化或结果出现非有限系数。
+         * @note 设备、数学库及内存分配异常向调用方传播。
          */
         explicit IterationContext(const CsrMatrix<T, I>& matrix) {
             operators::detail::librarySize(matrix.rowCount());
@@ -68,21 +67,11 @@ namespace emberfield::linalg {
             impl_ = std::make_unique<Impl>(detail::freezeCanonical(matrix));
         }
         /*!
-         * @brief 共享独立规范快照，不重复导入或复制矩阵。
-         *
-         * @details
-         * 从已有快照读出矩阵维度和设备，在同设备建立本实例的执行对象。矩阵数据通过共享快照保留，避免为多次设备乘法准备重复的规范副本。
-         *
-         * 本实例独立持有可重绑的描述符及工作区。两个上下文可借用同一快照，各自的执行状态仍受自身生命周期与串行使用契约约束。
-         *
-         * @throws std::length_error 行数或列数超出计算库接口范围。
-         *
-         * @param[in] snapshot 已发布快照。
-         * @pre 维度不超过INT_MAX，CUDA设备有效。
-         * @note 无。
-         * @code{.cpp}
-         * IterationContext<double> context(frozen);
-         * @endcode
+         * @brief 共享已有规范快照并建立独立执行资源。
+         * @details 进入快照设备，为本上下文创建描述符、乘法暂存和 BLAS 资源。
+         * @param[in] snapshot 按值接收的有效规范快照。
+         * @throws std::length_error 行列数超出计算库尺寸范围。
+         * @note 设备、数学库及内存分配异常向调用方传播。
          */
         explicit IterationContext(detail::CanonicalCsrSnapshot<T, I> snapshot) {
             operators::detail::librarySize(snapshot.matrix().rowCount());
@@ -91,175 +80,123 @@ namespace emberfield::linalg {
             impl_ = std::make_unique<Impl>(std::move(snapshot));
         }
         /*!
-         * @brief 释放所属设备上的资源，无参数、无额外约束。
-         * @note 无返回值。
-         * @code{.cpp}
-         * {
-         *     IterationContext<double> context(matrix);
-         * }
-         * @endcode
+         * @brief 释放迭代上下文所持的计划和库资源。
          */
         ~IterationContext() noexcept = default;
         IterationContext(const IterationContext&) = delete; //!< 禁止复制库资源。
         IterationContext& operator=(const IterationContext&) = delete; //!< 禁止复制库资源。
         /*!
-         * @brief 获取矩阵快照，无参数、无额外约束。
-         * @return 只读矩阵。
-         * @code{.cpp}
-         * auto n = context.matrix().rowCount();
-         * @endcode
+         * @brief 借用绑定的规范矩阵。
+         * @return 当前快照中的只读矩阵引用。
          */
         const CsrMatrix<T, I>& matrix() const noexcept { return impl_->spmv_.matrix(); }
         /*!
-         * @brief 获取无所有权的原语接口。无参数。
-         * @pre 上下文存活，不并发调用。
-         * @return 借用资源值。
-         * @code{.cpp}
-         * auto op = context.operations();
-         * @endcode
+         * @brief 借出矩阵与 BLAS 运算接口。
+         * @return 借用当前计划和句柄的原语对象，其使用期受上下文约束。
          */
         operators::IterationOperations<T, I> operations() const noexcept {
             return operators::IterationOperations<T, I>(impl_->blas_.borrow(impl_->spmv_.view()));
         }
         /*!
-         * @brief 利用既有 SpMV 计划同步计算矩阵向量积。
-         *
-         * @details
-         * 计算原语检查向量形状、全局设备存储和读写别名，按当前 x、y 重绑描述符后执行
-         * A*x。上下文已经分配描述符与工作区，复用不依赖 x 与 y 保持上次地址。
-         *
-         * 输出在返回时可用于下一步原语，矩阵模式为空时走清零路径。换用不同系数需要新的快照和执行计划。
-         * @param[in] x 输入。
-         * @param[out] y 输出。
-         * @pre 维度匹配，不别名，global 存储且同设备。
-         * @note 本函数无返回值。
-         *
-         * @code{.cpp}
-         * context.multiply(x, y);
-         * @endcode
+         * @brief 使用已准备的稀疏计划计算 A*x。
+         * @param[in] x 全局存储的输入向量，长度等于矩阵列数。
+         * @param[out] y 全局存储的输出向量，长度等于矩阵行数。
+         * @pre 非空向量属于计划设备，输入输出独立，外部冲突访问已完成。
+         * @throws std::invalid_argument 形状、设备、存储或别名检查失败。
+         * @note CUDA 或库异常向调用方传播。
          */
         void multiply(const Vector<T>& x, Vector<T>& y) { return operations().multiply(x, y); }
         /*!
-         * @brief 基于快照计算真实残差并覆盖输出。
-         *
-         * @details
-         * 先计算 out=A*x，再把 out 取负并累加当前 RHS，得到 rhs-A*x。真实残差可用于求解终止验证或与递推残差对照。
-         *
-         * 右端项在全部步骤完成前都需要有效，out 不可与 rhs 或 x 别名。操作同步返回并重用已准备的矩阵和 BLAS 资源。
-         * @param[in] rhs 右端项。
-         * @param[in] x 当前解。
-         * @param[out] out 输出。
-         * @pre 维度匹配，同设备 global 向量，输出不与任一输入别名。
-         * @note 本函数无返回值。
-         *
-         * @code{.cpp}
-         * context.residual(rhs, x, out);
-         * @endcode
+         * @brief 计算并覆盖输出为 rhs - A*x。
+         * @details 先写入矩阵乘积，再取负并累加右端。中途计算失败时，out 可能保存部分结果。
+         * @param[in] rhs 原系统右端，长度等于行数。
+         * @param[in] x 当前近似解，长度等于列数。
+         * @param[out] out 已分配的残差向量，长度等于行数。
+         * @pre 向量使用全局存储，非空向量在计划设备上。out 与两个输入独立，外部冲突访问已完成。
+         * @throws std::invalid_argument 形状、设备、存储或别名检查失败。
+         * @throws std::length_error 所需运算超出库计数范围。
+         * @note CUDA 或库异常向调用方传播。
          */
         void residual(const Vector<T>& rhs, const Vector<T>& x, Vector<T>& out) {
             return operations().residual(rhs, x, out);
         }
         /*!
-         * @brief 将工作向量清零。
-         * @param[in,out] x 输入输出。
-         * @pre 同设备 global 向量。
-         * @note 无返回值。
-         * @code{.cpp}
-         * context.clear(x);
-         * @endcode
+         * @brief 同步清零已分配的全局存储向量。
+         * @param[out] x 待清零的向量，非空时须属于计划设备。
+         * @note 设备或清零错误向调用方传播。
          */
         void clear(Vector<T>& x) { return operations().clear(x); }
         /*!
-         * @brief 复制借用向量而不改变输出存储。
-         * @param[in] source 输入。
-         * @param[out] target 输出。
-         * @pre 等长同设备global。
-         * @note 无。
-         * @code{.cpp}
-         * context.copy(a, b);
-         * @endcode
+         * @brief 将源向量复制到目标已有分配。
+         * @details 直接使用向量传输接口，目标保留自身策略及地址。自复制由存储层处理。
+         * @param[in] source 输入向量。
+         * @param[out] target 等长目标，非空时须与源同设备。
+         * @pre 外部冲突访问已完成。
+         * @throws std::invalid_argument 两向量长度或设备不匹配。
+         * @throws CudaError 传输失败。
          */
         void copy(const Vector<T>& source, Vector<T>& target) { target.copyDataFrom(source); }
 
         /*!
-         * @brief 执行 y+=alpha*x。
-         *
-         * @param[in] alpha 系数。
-         *
-         * @param[in] x 输入。
-         *
-         * @param[out] y 输出。
-         * @pre 等长 global 向量，同设备。
-         *
-         * @note 无返回值。
-         *
-         * @code{.cpp}
-         * context.axpy(1, x, y);
-         * @endcode
+         * @brief 同步累加 y += alpha*x。
+         * @param[in] alpha 缩放系数。
+         * @param[in] x 源向量。
+         * @param[in,out] y 等长累加目标。
+         * @pre 向量满足底层全局存储、设备和别名要求。
+         * @note 库、形状及执行异常向调用方传播。
          */
         void axpy(T alpha, const Vector<T>& x, Vector<T>& y) { return operations().axpy(alpha, x, y); }
         /*!
-         * @brief 执行 x*=alpha。
-         * @param[in] alpha 系数。
-         * @param[in,out] x 输入输出。
-         * @pre global 向量，同设备。
-         * @note 无返回值。
-         * @code{.cpp}
-         * context.scale(2, x);
-         * @endcode
+         * @brief 同步将 x 原位乘以 alpha。
+         * @param[in] alpha 缩放系数。
+         * @param[in,out] x 计划设备上的全局存储向量。
+         * @note 底层执行异常向调用方传播。
          */
         void scale(T alpha, Vector<T>& x) { return operations().scale(alpha, x); }
         /*!
-         * @brief 计算点积。
-         * @param[in] x 输入。
-         * @param[in] y 输入。
-         * @pre 等长 global 向量，同设备。
-         * @return 点积。
-         * @code{.cpp}
-         * auto d = context.dot(x, y);
-         * @endcode
+         * @brief 计算两个实数向量的内积。
+         * @param[in] x 左向量。
+         * @param[in] y 等长右向量。
+         * @return 已同步的主机内积，空向量时为零。
+         * @pre 非空向量使用计划设备上的全局存储。
          */
         T dot(const Vector<T>& x, const Vector<T>& y) { return operations().dot(x, y); }
         /*!
-         * @brief 计算二范数。
-         * @param[in] x 输入。
-         * @pre global 向量，同设备。
-         * @return 二范数。
-         * @code{.cpp}
-         * auto n = context.norm(x);
-         * @endcode
+         * @brief 计算向量的二范数。
+         * @param[in] x 全局存储向量，非空时属于计划设备。
+         * @return 已同步的主机二范数，空向量时为零。
          */
         T norm(const Vector<T>& x) { return operations().norm(x); }
         /*!
-         * @brief 用已计算的乘积执行一次逐点 Jacobi 校正。
-         *
-         * @details
-         * 每个自由度读取旧乘积、右端项、逆对角及当前解，用权重乘局部残差后原位更新 x。本函数接受上层预先计算的 A*x，
-         * 因此不会在更新过程中再次读取正在改写的近似解计算邻接项。
-         *
-         * 调用方按完整扫描顺序先执行乘法。权重及逆对角的数学适用性由算法与准备阶段保证。
-         * @param[in] weight 松弛系数。
-         * @param[in] inverse 逆对角线。
-         * @param[in] rhs 右端项。
-         * @param[in] product 已计算的 A*x。
-         * @param[in,out] x 输入输出。
-         * @pre 等长 global 向量且同设备。
-         * @note 本函数无返回值。
-         *
-         * @code{.cpp}
-         * context.jacobi(0.7, inverse, rhs, product, x);
-         * @endcode
+         * @brief 用已有矩阵乘积执行一次带权 Jacobi 更新。
+         * @details 将 weight 乘以 inverse 与 rhs - product 的逐点乘积，再累加至 x。
+         * @param[in] weight 本轮校正权重。
+         * @param[in] inverse 逆对角。
+         * @param[in] rhs 原系统右端。
+         * @param[in] product 与当前 x 对应的已有矩阵乘积。
+         * @param[in,out] x 当前近似解及更新目标。
+         * @pre 向量等长并使用计划设备上的全局存储。x 与只读输入独立。
+         * @note CUDA 或输入检查异常向调用方传播。
          */
         void jacobi(T weight, const Vector<T>& inverse, const Vector<T>& rhs, const Vector<T>& product, Vector<T>& x) {
             return operations().jacobi(weight, inverse, rhs, product, x);
         }
 
     private:
+        /*!
+         * @struct emberfield::linalg::IterationContext::Impl
+         * @brief 持有 SpMV 计划与 BLAS 句柄的内部资源组。
+         */
         struct Impl {
+            /*!
+             * @brief 用规范快照构造稀疏计划并建立 BLAS 资源。
+             * @param[in] snapshot 按值传入的有效快照。
+             * @pre 当前设备与快照设备一致。
+             */
             explicit Impl(detail::CanonicalCsrSnapshot<T, I> snapshot) : spmv_(std::move(snapshot)) {}
 
-            detail::SpmvPlan<T, I> spmv_;
-            execution::BlasHandle blas_{true};
+            detail::SpmvPlan<T, I> spmv_; //!< 持有快照及描述符和工作区。
+            execution::BlasHandle blas_{true}; //!< 迭代向量原语所用的 BLAS 资源。
         };
         std::unique_ptr<Impl> impl_; //!< 独占矩阵及执行资源。
     };
