@@ -103,35 +103,6 @@ namespace emberfield::algorithms::thermal {
         }
         s = next;
     }
-    std::optional<problem::TimeStep> nextFixedTimeStep(const problem::TimeOptions& t, double current,
-                                                       std::size_t completed) {
-        if (!std::isfinite(t.start_) || !std::isfinite(t.end_) || !std::isfinite(t.step_) || t.end_ <= t.start_ ||
-            t.step_ <= 0 || !t.maxSteps_ || !std::isfinite(current) || current < t.start_ || current > t.end_ ||
-            completed > t.maxSteps_) {
-            throw std::invalid_argument("时间推进参数错误");
-        }
-        if (current == t.end_) {
-            return std::nullopt;
-        }
-        if (completed == t.maxSteps_) {
-            throw std::length_error("时间推进超过maxSteps");
-        }
-        // 从起点与整数步号计算名义终点，避免反复加step积累时间漂移。
-        const long double nominal = static_cast<long double>(t.start_) +
-            static_cast<long double>(completed + 1) * static_cast<long double>(t.step_);
-        double end = static_cast<double>(std::min(nominal, static_cast<long double>(t.end_)));
-        // 合并名义终点舍入造成的微小余步，无法前进仍然报错。
-        const double snap = 8 * std::numeric_limits<double>::epsilon() * std::max(std::abs(t.end_), std::abs(current));
-        if (end > current && end < t.end_ && t.end_ - end <= snap) {
-            end = t.end_;
-        }
-        const double duration = end - current;
-        if (!std::isfinite(end) || !std::isfinite(duration) || end <= current || end > t.end_) {
-            throw std::overflow_error("时间步无法有限且严格地推进");
-        }
-        return problem::TimeStep{completed + 1, current, end, duration};
-    }
-
     void sampleThermalParameters(const problem::CaseDefinition& def, double time, std::vector<double>& sources,
                                  std::vector<double>& primary, std::vector<double>& ambient,
                                  std::vector<double>& prescribed) {

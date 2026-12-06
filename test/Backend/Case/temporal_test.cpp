@@ -2,7 +2,7 @@
 
 #include <Backend/Case/Postprocess.cuh>
 #include <Backend/Case/Temporal.cuh>
-#include <Backend/Solver/Iterative/Cg.cuh>
+#include <Backend/Solver/Iterative/Pcg.cuh>
 #include <Core/DataStructure/Case/ScalarField.cuh>
 #include <Frontend/IO/Case/Case.cuh>
 #include <Frontend/IO/Case/Write.cuh>
@@ -351,7 +351,7 @@ namespace {
             auto system = buildThermalStepSystem(numeric, temperature, old, *step);
             PcgSolverOptions<double> options;
             options.relativeTolerance_ = 1e-12;
-            Cg<double, assembly::Index> cg(options);
+            Pcg<double, assembly::Index> cg(options);
             cg.setup(system.matrix());
             auto next = temperature;
             ASSERT_EQ(cg.apply(system.rhs(), next).status_, SolveStatus::Converged);
@@ -420,7 +420,7 @@ namespace {
                 auto system = buildThermalStepSystem(numeric, temperature, old, *step);
                 PcgSolverOptions<double> options;
                 options.relativeTolerance_ = 1e-13;
-                Cg<double, assembly::Index> solver(options);
+                Pcg<double, assembly::Index> solver(options);
                 solver.setup(system.matrix());
                 if (solver.apply(system.rhs(), temperature).status_ != SolveStatus::Converged) {
                     throw std::runtime_error("独立时间收敛测试求解失败");

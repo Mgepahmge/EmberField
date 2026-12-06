@@ -1,6 +1,6 @@
 
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
-#include <Backend/Solver/Iterative/Cg.cuh>
+#include <Backend/Solver/Iterative/Pcg.cuh>
 #include <Backend/Solver/Preconditioner/BlockRelaxation.cuh>
 #include <Backend/Solver/Preconditioner/Diagonal.cuh>
 #include <Backend/Solver/Preconditioner/Identity.cuh>
@@ -339,7 +339,7 @@ namespace {
         Vector<double> rhs(right), x(std::vector<double>(5));
         PcgSolverOptions<double> cg;
         cg.relativeTolerance_ = 1e-11;
-        Cg<double> solver(cg, std::make_unique<BlockRelaxation<double>>());
+        Pcg<double> solver(cg, std::make_unique<BlockRelaxation<double>>());
         solver.setup(a);
         EXPECT_EQ(solver.apply(rhs, x).status_, SolveStatus::Converged);
         BlockRelaxationPreOptions<double> o;

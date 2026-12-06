@@ -8,7 +8,7 @@
  */
 #pragma once
 #include <Backend/Solver/LinearAlgebra/CoarseLu.cuh>
-#include <Backend/Solver/LinearAlgebra/Diagonal.cuh>
 #include <Backend/Solver/LinearAlgebra/IterationContext.cuh>
 #include <Backend/Solver/LinearAlgebra/Operations.cuh>
 #include <Backend/Solver/LinearAlgebra/Operators.cuh>
+#include <Core/Algorithms/Solver/Diagonal.cuh>

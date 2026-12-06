@@ -236,7 +236,7 @@ namespace {
                 io::ResultArchive second(directory, temp.path_ / "case.json", io::makeArchiveMetadata(c, model, plan)),
                 std::runtime_error);
             archive.accepted(0, {});
-            io::StepRecord record;
+            problem::StepRecord record;
             record.solve_ = SolveResult<double>{SolveStatus::Converged, 0, 0, 0};
             record.acceptedResidual_ = 0;
             archive.publishStep(record, &fields, true);
@@ -279,7 +279,7 @@ namespace {
         ThermalPostprocessPlan plan(p);
         io::ResultArchive archive(temp.path_ / "run", temp.path_ / "case.json",
                                   io::makeArchiveMetadata(c, model, plan));
-        io::StepRecord r;
+        problem::StepRecord r;
         r.kind_ = "failedAttempt";
         r.status_ = "nonFinite";
         r.solve_ = SolveResult<double>{SolveStatus::NonFinite, 2, INFINITY, INFINITY};
@@ -331,7 +331,7 @@ namespace {
         io::ResultArchive archive(temp.path_ / "run", temp.path_ / "case.json",
                                   io::makeArchiveMetadata(c, model, plan));
         archive.accepted(0, 0);
-        io::StepRecord r;
+        problem::StepRecord r;
         r.kind_ = "initial";
         r.status_ = "provided";
         r.time_ = 0;

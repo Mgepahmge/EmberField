@@ -181,32 +181,6 @@ namespace emberfield::algorithms::thermal {
     void acceptTimeStep(const problem::TimeOptions& options, std::span<const double> events,
                         const problem::TimeStep& step, problem::ThermalScheduleState& state);
     /*!
-     * @brief 根据名义步序号构造下一个实际时间步。
-     *
-     * @details
-     * 从起点加整数步号乘名义步长得到候选终点，以长双精度计算该中间量；随后裁切到给定终点。在终点附近吸收纯舍入造成的微小余步，
-     * 同时要求新时刻仍有限并严格晚于当前已接受时刻。
-     *
-     * 时间已经达到终点时返回空值。调用方可以先查看候选，只有接受后才将当前时刻和已完成步数推进到新值。
-     *
-     * 该路径的吸附阈值取
-     * 8*epsilon*max(abs(end),abs(current))。即使配置合法，时间尺度悬殊或双精度舍入也可能使候选与当前位置相同，此时由严格推进检查报告错误。
-     *
-     * @param[in] t 有限的起止时间、正步长和正的步数上限。
-     * @param[in] current 当前已接受时间，单位 s。
-     * @param[in] completed 已提交步数。
-     * @return 下一个候选时间步或在终点返回空值。
-     * @throws std::invalid_argument 时间范围、步长或当前位置不合法。
-     * @throws std::length_error 步数超过上限。
-     * @throws std::overflow_error 时间步无法有限且严格推进。
-     *
-     * @code{.cpp}
-     * auto candidate = nextFixedTimeStep(options, acceptedTime, acceptedSteps);
-     * @endcode
-     */
-    std::optional<problem::TimeStep> nextFixedTimeStep(const problem::TimeOptions& t, double current,
-                                                       std::size_t completed);
-    /*!
      * @brief 在单个时刻采样各源和边界的实际物理参数。
      *
      * @details

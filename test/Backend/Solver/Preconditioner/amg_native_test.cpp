@@ -1,5 +1,5 @@
-#include <Backend/Solver/LinearAlgebra/CsrFactory.cuh>
 #include <Core/Algorithms/Solver/AmgHierarchy.cuh>
+#include <Core/Operators/Sparse/CsrFactory.cuh>
 
 
 #include <Backend/Solver/Iterative/BiCgStab.cuh>

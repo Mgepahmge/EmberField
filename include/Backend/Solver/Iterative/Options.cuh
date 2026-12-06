@@ -48,11 +48,6 @@ namespace emberfield {
         int residualRefreshInterval_{50}; //!< 正整数，默认每 50 轮刷新一次真实残差。
     };
 
-    template <linalg::Scalar T>
-    using CgOptions = PcgSolverOptions<T>; //!< 兼容已有 CG 调用。
-
-    template <linalg::Scalar T>
-    using BiCgStabOptions = BiCgStabSolverOptions<T>; //!< 兼容已有 BiCGStab 调用。
 
     /**
      * @struct emberfield::RichardsonSolverOptions

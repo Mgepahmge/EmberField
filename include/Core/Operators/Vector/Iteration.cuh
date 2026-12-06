@@ -147,7 +147,7 @@ namespace emberfield::operators {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::linalg::IterationOperations<T, I>::clear",
                                         emberfield::NvtxColor::Cyan);
             validate(x);
-            detail::OperationScope scope(execution_.sparse_.device_);
+            linalg::detail::OperationScope scope(execution_.sparse_.device_);
             detail::zero(x.deviceData(), x.size());
         }
         /*!
@@ -191,7 +191,7 @@ namespace emberfield::operators {
             if (x.empty()) {
                 return;
             }
-            detail::OperationScope scope(execution_.sparse_.device_);
+            linalg::detail::OperationScope scope(execution_.sparse_.device_);
             dense::blasAxpy(execution_.blas_, detail::librarySize(x.size()), alpha, x.deviceData(), y.deviceData(),
                             execution_.sparse_.stream_);
         }
@@ -214,7 +214,7 @@ namespace emberfield::operators {
             if (x.empty()) {
                 return;
             }
-            detail::OperationScope scope(execution_.sparse_.device_);
+            linalg::detail::OperationScope scope(execution_.sparse_.device_);
             dense::blasScale(execution_.blas_, detail::librarySize(x.size()), alpha, x.deviceData(),
                              execution_.sparse_.stream_);
         }
@@ -243,7 +243,7 @@ namespace emberfield::operators {
             if (x.empty()) {
                 return result;
             }
-            detail::OperationScope scope(execution_.sparse_.device_);
+            linalg::detail::OperationScope scope(execution_.sparse_.device_);
             if constexpr (std::same_as<T, float>) {
                 execution::check(cublasSdot(execution_.blas_, detail::librarySize(x.size()), x.deviceData(), 1,
                                             y.deviceData(), 1, &result),
@@ -275,7 +275,7 @@ namespace emberfield::operators {
             if (x.empty()) {
                 return result;
             }
-            detail::OperationScope scope(execution_.sparse_.device_);
+            linalg::detail::OperationScope scope(execution_.sparse_.device_);
             if constexpr (std::same_as<T, float>) {
                 execution::check(
                     cublasSnrm2(execution_.blas_, detail::librarySize(x.size()), x.deviceData(), 1, &result),
@@ -318,7 +318,7 @@ namespace emberfield::operators {
             if (x.empty()) {
                 return;
             }
-            detail::OperationScope scope(execution_.sparse_.device_);
+            linalg::detail::OperationScope scope(execution_.sparse_.device_);
             const int n = detail::librarySize(x.size());
             detail::launchJacobi(n, weight, inverse.deviceData(), rhs.deviceData(), product.deviceData(),
                                  x.deviceData(), execution_.sparse_.stream_);

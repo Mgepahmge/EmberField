@@ -18,7 +18,7 @@ namespace emberfield::problem {
      * 试算和验收期间应保留候选的原始字段，提交时会逐项核对。
      *
      * @see emberfield::algorithms::thermal::peekTimeStep
-     * @see emberfield::algorithms::thermal::nextFixedTimeStep
+     * @see emberfield::algorithms::thermal::peekTimeStep
      */
     struct TimeStep {
         std::size_t index_{}; //!< 从 1 开始的实际步编号，含事件插入步。

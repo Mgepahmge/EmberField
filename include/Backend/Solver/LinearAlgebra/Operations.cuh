@@ -7,11 +7,11 @@
  * 接口完成形状与设备检查、输入暂存及结果策略恢复。稀疏缩放沿用原结构，稀疏加法、转置和乘积按各自需要准备规范索引。
  */
 #pragma once
-#include <Backend/Solver/LinearAlgebra/CsrFactory.cuh>
 #include <Core/Algorithms/Solver/CanonicalCsr.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <Core/DataStructure/Storage/DenseMatrix.cuh>
 #include <Core/DataStructure/Storage/Vector.cuh>
+#include <Core/Operators/Sparse/CsrFactory.cuh>
 #include <Core/Operators/Utilities.cuh>
 #include <algorithm>
 #include <initializer_list>
@@ -46,7 +46,6 @@
  */
 namespace emberfield::linalg {
     namespace detail {
-        using operators::detail::librarySize;
 
         /*!
          * @brief 构造指定形状的空 CSR 模式。
@@ -119,7 +118,7 @@ namespace emberfield::linalg {
     template <Scalar T>
     Vector<T> scale(const Vector<T>& vector, std::type_identity_t<T> factor) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::linalg::scale/Vector", emberfield::NvtxColor::Cyan);
-        const int count = detail::librarySize(vector.size());
+        const int count = operators::detail::librarySize(vector.size());
         detail::OperationScope scope(vector.deviceId());
         Vector<T> result(vector.size());
         result.copyDataFrom(vector);
@@ -151,7 +150,7 @@ namespace emberfield::linalg {
         if (x.size() != y.size()) {
             throw std::invalid_argument("Vector sizes must match");
         }
-        const int count = detail::librarySize(x.size());
+        const int count = operators::detail::librarySize(x.size());
         detail::OperationScope scope(detail::commonDevice({x.deviceId(), y.deviceId()}));
         Vector<T> result(x.size());
         result.copyDataFrom(x);
@@ -220,7 +219,7 @@ namespace emberfield::linalg {
         if (x.size() != y.size()) {
             throw std::invalid_argument("Vector sizes must match");
         }
-        const int count = detail::librarySize(x.size());
+        const int count = operators::detail::librarySize(x.size());
         detail::OperationScope scope(detail::commonDevice({x.deviceId(), y.deviceId()}));
         if (!count) {
             return T{};
@@ -262,7 +261,7 @@ namespace emberfield::linalg {
     template <Scalar T>
     T norm2(const Vector<T>& vector) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::linalg::norm2/Vector", emberfield::NvtxColor::Cyan);
-        const int count = detail::librarySize(vector.size());
+        const int count = operators::detail::librarySize(vector.size());
         if (!count) {
             return T{};
         }
@@ -285,7 +284,7 @@ namespace emberfield::linalg {
     template <Scalar T>
     T norm1(const Vector<T>& vector) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::linalg::norm1/Vector", emberfield::NvtxColor::Cyan);
-        const int count = detail::librarySize(vector.size());
+        const int count = operators::detail::librarySize(vector.size());
         if (!count) {
             return T{};
         }
@@ -310,7 +309,7 @@ namespace emberfield::linalg {
     template <Scalar T>
     DenseMatrix<T> scale(const DenseMatrix<T>& matrix, std::type_identity_t<T> factor) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::linalg::scale/DenseMatrix", emberfield::NvtxColor::Cyan);
-        const int count = detail::librarySize(matrix.values().size());
+        const int count = operators::detail::librarySize(matrix.values().size());
         detail::OperationScope scope(matrix.values().deviceId());
         DenseMatrix<T> result(matrix.rowCount(), matrix.columnCount());
         result.copyValuesFrom(matrix.values());
@@ -342,7 +341,7 @@ namespace emberfield::linalg {
         if (a.rowCount() != b.rowCount() || a.columnCount() != b.columnCount()) {
             throw std::invalid_argument("Dense matrix shapes must match");
         }
-        const int count = detail::librarySize(a.values().size());
+        const int count = operators::detail::librarySize(a.values().size());
         detail::OperationScope scope(detail::commonDevice({a.values().deviceId(), b.values().deviceId()}));
         DenseMatrix<T> result(a.rowCount(), a.columnCount());
         result.copyValuesFrom(a.values());
@@ -387,7 +386,8 @@ namespace emberfield::linalg {
     template <Scalar T>
     DenseMatrix<T> transpose(const DenseMatrix<T>& matrix) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::linalg::transpose/DenseMatrix", emberfield::NvtxColor::Cyan);
-        const int rows = detail::librarySize(matrix.rowCount()), columns = detail::librarySize(matrix.columnCount());
+        const int rows = operators::detail::librarySize(matrix.rowCount()),
+                  columns = operators::detail::librarySize(matrix.columnCount());
         detail::OperationScope scope(matrix.values().deviceId());
         DenseMatrix<T> result(matrix.columnCount(), matrix.rowCount());
         if (rows && columns) {
@@ -417,7 +417,8 @@ namespace emberfield::linalg {
         if (matrix.columnCount() != vector.size()) {
             throw std::invalid_argument("Matrix-vector inner dimensions must match");
         }
-        const int rows = detail::librarySize(matrix.rowCount()), columns = detail::librarySize(matrix.columnCount());
+        const int rows = operators::detail::librarySize(matrix.rowCount()),
+                  columns = operators::detail::librarySize(matrix.columnCount());
         detail::OperationScope scope(detail::commonDevice({matrix.values().deviceId(), vector.deviceId()}));
         Vector<T> result(matrix.rowCount());
         if (rows && columns) {
@@ -450,8 +451,9 @@ namespace emberfield::linalg {
         if (a.columnCount() != b.rowCount()) {
             throw std::invalid_argument("Matrix inner dimensions must match");
         }
-        const int rows = detail::librarySize(a.rowCount()), columns = detail::librarySize(b.columnCount()),
-                  inner = detail::librarySize(a.columnCount());
+        const int rows = operators::detail::librarySize(a.rowCount()),
+                  columns = operators::detail::librarySize(b.columnCount()),
+                  inner = operators::detail::librarySize(a.columnCount());
         detail::OperationScope scope(detail::commonDevice({a.values().deviceId(), b.values().deviceId()}));
         DenseMatrix<T> result(a.rowCount(), b.columnCount());
         if (rows && columns && inner) {
@@ -479,7 +481,7 @@ namespace emberfield::linalg {
     template <Scalar T>
     T frobeniusNorm(const DenseMatrix<T>& matrix) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::linalg::frobeniusNorm/DenseMatrix", emberfield::NvtxColor::Cyan);
-        const int count = detail::librarySize(matrix.values().size());
+        const int count = operators::detail::librarySize(matrix.values().size());
         if (!count) {
             return T{};
         }
@@ -505,7 +507,7 @@ namespace emberfield::linalg {
     template <Scalar T, CsrIndex I>
     CsrMatrix<T, I> scale(const CsrMatrix<T, I>& matrix, std::type_identity_t<T> factor) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::linalg::scale/CsrMatrix", emberfield::NvtxColor::Cyan);
-        const int count = detail::librarySize(matrix.nonZeroCount());
+        const int count = operators::detail::librarySize(matrix.nonZeroCount());
         detail::OperationScope scope(matrix.rowOffsets().deviceId());
         auto result = matrix;
         if (count) {
@@ -606,10 +608,10 @@ namespace emberfield::linalg {
         if (a.rowCount() != b.rowCount() || a.columnCount() != b.columnCount()) {
             throw std::invalid_argument("CSR shapes must match");
         }
-        detail::librarySize(a.rowCount());
-        detail::librarySize(a.columnCount());
-        detail::librarySize(a.nonZeroCount());
-        detail::librarySize(b.nonZeroCount());
+        operators::detail::librarySize(a.rowCount());
+        operators::detail::librarySize(a.columnCount());
+        operators::detail::librarySize(a.nonZeroCount());
+        operators::detail::librarySize(b.nonZeroCount());
         detail::OperationScope scope(detail::commonDevice({a.rowOffsets().deviceId(), b.rowOffsets().deviceId()}));
         if (!a.nonZeroCount() && !b.nonZeroCount()) {
             return detail::emptySparse<T, I>(a.rowCount(), a.columnCount(), a.values().memoryStrategy());
@@ -654,9 +656,9 @@ namespace emberfield::linalg {
     template <Scalar T, CsrIndex I>
     CsrMatrix<T, I> transpose(const CsrMatrix<T, I>& matrix) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::linalg::transpose/CsrMatrix", emberfield::NvtxColor::Cyan);
-        detail::librarySize(matrix.rowCount());
-        detail::librarySize(matrix.columnCount());
-        detail::librarySize(matrix.nonZeroCount());
+        operators::detail::librarySize(matrix.rowCount());
+        operators::detail::librarySize(matrix.columnCount());
+        operators::detail::librarySize(matrix.nonZeroCount());
         detail::OperationScope scope(matrix.rowOffsets().deviceId());
         if (!matrix.nonZeroCount()) {
             return detail::emptySparse<T, I>(matrix.columnCount(), matrix.rowCount(), matrix.values().memoryStrategy());
@@ -687,11 +689,11 @@ namespace emberfield::linalg {
         if (a.columnCount() != b.rowCount()) {
             throw std::invalid_argument("Sparse matrix inner dimensions must match");
         }
-        detail::librarySize(a.rowCount());
-        detail::librarySize(a.columnCount());
-        detail::librarySize(b.columnCount());
-        detail::librarySize(a.nonZeroCount());
-        detail::librarySize(b.nonZeroCount());
+        operators::detail::librarySize(a.rowCount());
+        operators::detail::librarySize(a.columnCount());
+        operators::detail::librarySize(b.columnCount());
+        operators::detail::librarySize(a.nonZeroCount());
+        operators::detail::librarySize(b.nonZeroCount());
         detail::OperationScope scope(detail::commonDevice({a.rowOffsets().deviceId(), b.rowOffsets().deviceId()}));
         if (!a.nonZeroCount() || !b.nonZeroCount()) {
             return detail::emptySparse<T, I>(a.rowCount(), b.columnCount(), a.values().memoryStrategy());
@@ -721,6 +723,6 @@ namespace emberfield::linalg {
         }
         detail::OperationScope scope(matrix.rowOffsets().deviceId());
         auto input = detail::canonical<I>(matrix);
-        return detail::blasNorm(detail::librarySize(input.nonZeroCount()), input.deviceValues(), false);
+        return detail::blasNorm(operators::detail::librarySize(input.nonZeroCount()), input.deviceValues(), false);
     }
 } // namespace emberfield::linalg

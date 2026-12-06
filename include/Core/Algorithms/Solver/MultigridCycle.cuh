@@ -21,7 +21,6 @@ namespace emberfield::algorithms::multigrid {
     /**
      * @brief V 单次递归、W 两次递归、F 嵌套迭代后 V 修正。
      */
-    using Cycle = AmgCycle;
     /**
      * @brief 规定多重网格调度可调用的层操作。
      *
@@ -71,37 +70,37 @@ namespace emberfield::algorithms::multigrid {
      *
      * @code{.cpp}
      * // operations 已准备首层右端。W 的第二次粗层访问沿用已有粗解。
-     * executeCycle(Cycle::W, 0, operations, true);
+     * executeCycle(AmgCycle::W, 0, operations, true);
      * @endcode
      */
     template <CycleOperations O>
-    void executeCycle(Cycle kind, std::size_t level, O& operations, bool zeroInitial = true) {
-        EMBERFIELD_NVTX_SCOPE_COLOR(kind == Cycle::F       ? "emberfield::multigrid::cycle/F"
-                                        : kind == Cycle::W ? "emberfield::multigrid::cycle/W"
-                                                           : "emberfield::multigrid::cycle/V",
+    void executeCycle(AmgCycle kind, std::size_t level, O& operations, bool zeroInitial = true) {
+        EMBERFIELD_NVTX_SCOPE_COLOR(kind == AmgCycle::F       ? "emberfield::multigrid::cycle/F"
+                                        : kind == AmgCycle::W ? "emberfield::multigrid::cycle/W"
+                                                              : "emberfield::multigrid::cycle/V",
                                     emberfield::NvtxColor::Magenta);
-        if (kind != Cycle::V && kind != Cycle::W && kind != Cycle::F) {
+        if (kind != AmgCycle::V && kind != AmgCycle::W && kind != AmgCycle::F) {
             throw std::invalid_argument("Unknown AMG cycle");
         }
         operations.begin(level);
-        if (zeroInitial || kind == Cycle::F) {
+        if (zeroInitial || kind == AmgCycle::F) {
             operations.clear(level);
         }
         if (operations.isCoarsest(level)) {
             operations.coarseSolve(level);
             return;
         }
-        if (kind == Cycle::F) {
+        if (kind == AmgCycle::F) {
             operations.restrictRhs(level);
-            executeCycle(Cycle::F, level + 1, operations, true);
+            executeCycle(AmgCycle::F, level + 1, operations, true);
             operations.prolong(level);
-            executeCycle(Cycle::V, level, operations, false);
+            executeCycle(AmgCycle::V, level, operations, false);
             return;
         }
         operations.preSmooth(level);
         operations.restrictResidual(level);
         executeCycle(kind, level + 1, operations, true);
-        if (kind == Cycle::W) {
+        if (kind == AmgCycle::W) {
             executeCycle(kind, level + 1, operations, false);
         }
         operations.prolong(level);

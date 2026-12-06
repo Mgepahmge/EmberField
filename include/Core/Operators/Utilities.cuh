@@ -60,7 +60,6 @@ namespace emberfield::operators::detail {
             throw CudaError(code, "cudaStreamSynchronize");
         }
     }
-    using linalg::detail::OperationScope;
 } // namespace emberfield::operators::detail
 
 namespace emberfield::linalg::detail {

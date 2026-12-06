@@ -1,6 +1,6 @@
 
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
-#include <Backend/Solver/Iterative/Cg.cuh>
+#include <Backend/Solver/Iterative/Pcg.cuh>
 #include <Backend/Solver/Preconditioner/BlockRelaxation.cuh>
 #include <Backend/Solver/Preconditioner/Diagonal.cuh>
 #include <algorithm>
@@ -103,7 +103,7 @@ int main(int argc, char** argv) {
                     PcgSolverOptions<double> o;
                     o.relativeTolerance_ = 1e-8;
                     o.maxIterations_ = 10000;
-                    solver = std::make_unique<Cg<double>>(o, make(kind, block));
+                    solver = std::make_unique<Pcg<double>>(o, make(kind, block));
                 }
                 start = Clock::now();
                 solver->setup(a);

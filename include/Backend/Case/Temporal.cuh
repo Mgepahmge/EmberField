@@ -267,21 +267,6 @@ namespace emberfield::problem {
         struct Impl; //!< 内部资源与分类依赖。
         std::unique_ptr<Impl> impl_; //!< 独占缓存。
     };
-    /*!
-     * @brief 通过既有上下文组装该时刻的数值模型。
-     *
-     * @details
-     * 来源检查、分量刷新和发布委托给 ThermalEvolutionContext::assemble()。
-     *
-     * @param[in,out] context 可写的组装上下文。
-     * @param[in] state 同源时刻快照。
-     * @return 对应快照的设备数值状态。
-     * @see ThermalEvolutionContext::assemble
-     */
-    inline ThermalNumericState assembleThermalState(ThermalEvolutionContext& context,
-                                                    const EvaluatedThermalState& state) {
-        return context.assemble(state);
-    }
     /**
      * @class emberfield::problem::ThermalTimeCursor
      * @brief 沿名义网格和时变事件提出瞬态候选区间。

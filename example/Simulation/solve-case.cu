@@ -1,6 +1,6 @@
-#include <Backend/Case/System.cuh>
+#include <Backend/Case/Temporal.cuh>
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
-#include <Backend/Solver/Iterative/Cg.cuh>
+#include <Backend/Solver/Iterative/Pcg.cuh>
 #include <Frontend/IO/Case/Case.cuh>
 #include <Frontend/IO/Mesh/Msh.cuh>
 #include <iostream>
@@ -25,7 +25,7 @@ namespace {
             options.maxIterations_ = static_cast<int>(o.maxIterations_);
             options.relativeTolerance_ = o.relativeTolerance_;
             options.absoluteTolerance_ = o.absoluteTolerance_;
-            return std::make_unique<Cg<double, assembly::Index>>(options);
+            return std::make_unique<Pcg<double, assembly::Index>>(options);
         }
         BiCgStabSolverOptions<double> options;
         options.maxIterations_ = static_cast<int>(o.maxIterations_);
@@ -88,25 +88,32 @@ int main(int argc, char** argv) {
         if (!prepared.ok()) {
             return 2;
         }
-        auto model = problem::assembleThermalModel(problem::buildThermalAssemblyPlan(prepared.prepared()));
-        std::cout << "DOF=" << model.spatial().rowCount() << " nnz=" << model.spatial().nonZeroCount() << '\n';
         const auto& def = binding.bound_->data().definition_;
+        const auto& spaceInfo = *space.space_;
         Vector<double> result;
-        if (def.analysis_.type_ == problem::AnalysisType::Steady) {
+        if (!def.time_) {
+            const auto model = problem::assembleThermalModel(problem::buildThermalAssemblyPlan(prepared.prepared()));
+            std::cout << "DOF=" << spaceInfo.dofCount() << " nnz=" << model.spatial().nonZeroCount() << '\n';
             result = solve(problem::buildThermalSteadySystem(model), def.linearSolver_, nullptr);
         }
         else {
+            const auto plan = problem::buildThermalEvolutionPlan(prepared.prepared());
+            problem::ThermalTimeCursor cursor(plan);
+            problem::ThermalEvolutionContext evolution(plan);
+            auto previousState = problem::evaluateThermalState(plan, def.time_->start_);
+            const auto initial = evolution.assemble(previousState);
+            std::cout << "DOF=" << spaceInfo.dofCount() << " nnz=" << initial.model().spatial().nonZeroCount() << '\n';
             result = Vector<double>(std::span<const double>(*prepared.prepared()->conditions()->initialTemperature()));
-            const auto& c = prepared.prepared()->conditions()->constraints();
-            double time = def.time_->start_;
-            std::size_t completed = 0;
-            while (auto step = problem::nextTimeStep(*def.time_, time, completed)) {
-                auto system = problem::buildThermalStepSystem(model, result, step->duration_);
-                auto candidate = solve(system, def.linearSolver_, &result);
-                result = systems::projectTemperatureState(candidate, c.dofs(), c.temperatures());
-                time = step->end_;
-                completed = step->index_;
-                std::cout << "step=" << completed << " time=" << time << " dt=" << step->duration_ << '\n';
+            const auto& constraints = prepared.prepared()->conditions()->constraints();
+            while (const auto step = cursor.peek()) {
+                const auto numeric = evolution.assemble(problem::evaluateThermalState(plan, step->end_));
+                const auto system = problem::buildThermalStepSystem(numeric, result, previousState, *step);
+                const auto candidate = solve(system, def.linearSolver_, &result);
+                result =
+                    systems::projectTemperatureState(candidate, constraints.dofs(), numeric.parameters().constraints());
+                cursor.accept(*step);
+                previousState = numeric.parameters();
+                std::cout << "step=" << step->index_ << " time=" << step->end_ << " dt=" << step->duration_ << '\n';
             }
         }
         std::vector<double> temperatures(result.size());

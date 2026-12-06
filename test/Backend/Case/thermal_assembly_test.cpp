@@ -1,6 +1,8 @@
 #include <Backend/Case/System.cuh>
+#include <Backend/Case/Temporal.cuh>
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
-#include <Backend/Solver/Iterative/Cg.cuh>
+#include <Backend/Solver/Iterative/Pcg.cuh>
+#include <Core/Algorithms/Thermal/TimeAdvance.cuh>
 #include "support/AssemblyFixture.cuh"
 #include "support/CaseFixture.cuh"
 namespace {
@@ -109,7 +111,7 @@ namespace {
         PcgSolverOptions<double> co;
         co.relativeTolerance_ = 1e-12;
         co.absoluteTolerance_ = 1e-11;
-        Cg<double, assembly::Index> cg(co);
+        Pcg<double, assembly::Index> cg(co);
         cg.setup(system.matrix());
         auto r = cg.apply(system.rhs(), x);
         EXPECT_EQ(r.status_, SolveStatus::Converged);
@@ -194,11 +196,15 @@ namespace {
             EXPECT_TRUE(checkThermalSolvability(model).canBuildSystem());
             const auto initial = *p->conditions()->initialTemperature();
             Vector<double> previous{std::span<const double>(initial)};
+            const auto plan = buildThermalEvolutionPlan(p);
+            ThermalEvolutionContext evolution(plan);
+            const auto old = evaluateThermalState(plan, 0.0);
             for (double dt : {0.1, 1., 0.017}) {
-                auto s = buildThermalStepSystem(model, previous, dt);
+                const auto numeric = evolution.assemble(evaluateThermalState(plan, dt));
+                auto s = buildThermalStepSystem(numeric, previous, old, TimeStep{1, 0, dt, dt});
                 PcgSolverOptions<double> o;
                 o.absoluteTolerance_ = 1e-7;
-                Cg<double, assembly::Index> cg(o);
+                Pcg<double, assembly::Index> cg(o);
                 cg.setup(s.matrix());
                 Vector<double> x = previous;
                 auto r = cg.apply(s.rhs(), x);
@@ -208,39 +214,37 @@ namespace {
             EXPECT_THROW((void)buildThermalSteadySystem(model), std::invalid_argument);
             std::vector<double> invalid(initial.size(), -1);
             previous.copyFromHost(invalid);
-            EXPECT_THROW((void)buildThermalStepSystem(model, previous, 0.1), std::invalid_argument);
+            const auto numeric = evolution.assemble(evaluateThermalState(plan, 0.1));
+            EXPECT_THROW((void)buildThermalStepSystem(numeric, previous, old, TimeStep{1, 0, 0.1, 0.1}),
+                         std::invalid_argument);
         }
     }
-    TEST(ThermalTime, ClipsFinalIntervalAndRejectsInvalidOrNonprogressingState) {
-        TimeOptions o{0, 1, 0.3, 4};
-        double current = 0;
-        std::size_t count = 0;
-        while (auto s = nextTimeStep(o, current, count)) {
-            ++count;
-            EXPECT_EQ(s->index_, count);
-            EXPECT_EQ(s->start_, current);
-            EXPECT_GT(s->duration_, 0);
-            current = s->end_;
-            if (count == 4) {
-                EXPECT_NEAR(s->duration_, 0.1, 1e-15);
+    TEST(ThermalTime, ClipsFinalIntervalAndRejectsExhaustedOrNonprogressingSchedule) {
+        using namespace emberfield::algorithms::thermal;
+        const TimeOptions options{0, 1, 0.3, 4};
+        auto cursor = initialScheduleState(options, {});
+        while (const auto step = peekTimeStep(options, {}, cursor)) {
+            EXPECT_EQ(step->index_, cursor.completed_ + 1);
+            EXPECT_EQ(step->start_, cursor.current_);
+            EXPECT_GT(step->duration_, 0);
+            if (step->index_ == 4) {
+                EXPECT_NEAR(step->duration_, 0.1, 1e-15);
             }
+            acceptTimeStep(options, {}, *step, cursor);
         }
-        EXPECT_EQ(count, 4);
-        EXPECT_EQ(current, 1);
-        TimeOptions decimal{0, 10, 0.1, 100};
-        double time = 0;
-        std::size_t steps = 0;
-        while (auto s = nextTimeStep(decimal, time, steps)) {
-            time = s->end_;
-            ++steps;
-        }
-        EXPECT_EQ(steps, 100);
-        EXPECT_EQ(time, 10);
-        EXPECT_THROW((void)nextTimeStep(o, 0.9, 4), std::length_error);
-        EXPECT_THROW((void)nextTimeStep(o, -1, 0), std::invalid_argument);
-        EXPECT_THROW((void)nextTimeStep(o, 0, 5), std::invalid_argument);
-        o = {1e20, 1e20 + 1e6, 1e-10, 10};
-        EXPECT_THROW((void)nextTimeStep(o, o.start_, 0), std::overflow_error);
+        EXPECT_EQ(cursor.completed_, 4);
+        EXPECT_EQ(cursor.current_, 1);
+        const TimeOptions decimal{0, 10, 0.1, 100};
+        EXPECT_EQ(countTimeSteps(decimal, {}, initialScheduleState(decimal, {})), 100);
+        const TimeOptions tooFewSteps{0, 1, 0.3, 3};
+        EXPECT_THROW((void)initialScheduleState(tooFewSteps, {}), std::length_error);
+        auto exhausted = initialScheduleState(options, {});
+        exhausted.completed_ = options.maxSteps_;
+        EXPECT_THROW((void)peekTimeStep(options, {}, exhausted), std::length_error);
+        const TimeOptions nonprogressing{1e20, 1e20 + 1e6, 1e-10, 10};
+        ThermalScheduleState stalled;
+        stalled.current_ = nonprogressing.start_;
+        EXPECT_THROW((void)peekTimeStep(nonprogressing, {}, stalled), std::overflow_error);
     }
     TEST_F(GpuAssembly, ThermalPlanBudgetsAndModelTypeAreValidated) {
         auto p = prepare(casefixture::definition());
@@ -255,8 +259,6 @@ namespace {
         o = {};
         o.gpuLimits_.maxScalars_ = 17;
         EXPECT_THROW((void)buildThermalAssemblyPlan(p, o), std::length_error);
-        auto m = assembleThermalModel(buildThermalAssemblyPlan(p));
-        Vector<double> previous(4);
-        EXPECT_THROW((void)buildThermalStepSystem(m, previous, 1), std::invalid_argument);
+        EXPECT_THROW((void)buildThermalEvolutionPlan(p), std::invalid_argument);
     }
 } // namespace

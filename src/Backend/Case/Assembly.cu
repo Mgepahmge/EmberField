@@ -99,7 +99,7 @@ namespace emberfield::problem {
         }
         const auto& p = *plan->prepared();
         if (hasTimeDependentFields(p.bound()->data().definition_)) {
-            throw std::invalid_argument("时间表算例请使用ThermalEvolutionContext与assembleThermalState");
+            throw std::invalid_argument("时间表算例请使用ThermalEvolutionContext::assemble");
         }
         const auto& o = plan->options();
         const auto count = p.space()->cellCount();

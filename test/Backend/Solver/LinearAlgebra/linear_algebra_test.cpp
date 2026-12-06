@@ -235,8 +235,9 @@ namespace {
         EXPECT_THROW(a + b, std::invalid_argument);
         EXPECT_THROW(a * b, std::invalid_argument);
         EXPECT_THROW(b * DenseMatrix<double>(1, 0), std::invalid_argument);
-        EXPECT_THROW(la::detail::librarySize(static_cast<std::size_t>(std::numeric_limits<int>::max()) + 1),
-                     std::length_error);
+        EXPECT_THROW(
+            emberfield::operators::detail::librarySize(static_cast<std::size_t>(std::numeric_limits<int>::max()) + 1),
+            std::length_error);
         CsrMatrix<double> sparse;
         EXPECT_THROW(sparse * b, std::invalid_argument);
     }

@@ -67,7 +67,7 @@ namespace emberfield::operators {
             (y.size() && y.deviceId() != resource.device_) || (x.size() && x.data() == y.data())) {
             throw std::invalid_argument("SpMV shape, device, storage or alias mismatch");
         }
-        detail::OperationScope scope(resource.device_);
+        linalg::detail::OperationScope scope(resource.device_);
         if (!resource.matrixDescriptor_) {
             detail::zero(y.deviceData(), y.size());
             return;

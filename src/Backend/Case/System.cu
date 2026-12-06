@@ -76,23 +76,4 @@ namespace emberfield::problem {
         const auto& c = m.plan()->prepared()->conditions()->constraints();
         return systems::applyDirichlet(systems::buildSteadySystem(m.spatial(), m.load()), c.dofs(), c.temperatures());
     }
-    systems::LinearSystem buildThermalStepSystem(const AssembledThermalModel& m, const Vector<double>& previous,
-                                                 double dt) {
-        EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::problem::buildThermalStepSystem", emberfield::NvtxColor::Yellow);
-        if (!m.capacity()) {
-            throw std::invalid_argument("后向Euler工厂需要瞬态模型");
-        }
-        requireAnchors(m);
-        const auto& c = m.plan()->prepared()->conditions()->constraints();
-        if (previous.size() != m.spatial().rowCount()) {
-            throw std::invalid_argument("上一时刻温度维度错误");
-        }
-        systems::validateTemperatureState(previous, c.dofs(), c.temperatures());
-        return systems::applyDirichlet(
-            systems::buildBackwardEulerSystem(m.spatial(), *m.capacity(), m.load(), previous, dt), c.dofs(),
-            c.temperatures());
-    }
-    std::optional<TimeStep> nextTimeStep(const TimeOptions& t, double current, std::size_t completed) {
-        return algorithms::thermal::nextFixedTimeStep(t, current, completed);
-    }
 } // namespace emberfield::problem

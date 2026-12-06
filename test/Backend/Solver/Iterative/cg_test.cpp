@@ -1,4 +1,4 @@
-#include <Backend/Solver/Iterative/Cg.cuh>
+#include <Backend/Solver/Iterative/Pcg.cuh>
 #include <gtest/gtest.h>
 #include <limits>
 
@@ -46,7 +46,7 @@ namespace {
         constexpr int n = 31;
         PcgSolverOptions<T> options;
         options.relativeTolerance_ = std::same_as<T, float> ? T(2e-5) : T(1e-11);
-        std::unique_ptr<Solver<T>> solver = std::make_unique<Cg<T>>(options, std::make_unique<Identity<T>>());
+        std::unique_ptr<Solver<T>> solver = std::make_unique<Pcg<T>>(options, std::make_unique<Identity<T>>());
         solver->setup(tridiagonal<T>(n));
         const std::vector<T> ones(n, 1), zeros(n, 0);
         Vector<T> rhs{std::span<const T>(ones)}, x{std::span<const T>(zeros)};
@@ -69,7 +69,7 @@ namespace {
 
     TYPED_TEST(CgTest, defaultIdentityPreservesPinnedStorageSupportsAliasAndReuse) {
         using T = TypeParam;
-        Cg<T, std::int64_t> solver;
+        Pcg<T, std::int64_t> solver;
         auto matrix = tridiagonal<T, std::int64_t>(2);
         solver.setup(matrix);
         const std::vector<T> modified(4, 0);
@@ -94,7 +94,7 @@ namespace {
         using T = TypeParam;
         PcgSolverOptions<T> options;
         options.maxIterations_ = 0;
-        Cg<T> initialOnly(options);
+        Pcg<T> initialOnly(options);
         initialOnly.setup(tridiagonal<T>(3));
         const std::vector<T> zeros(3, 0), b{1, 0, 0};
         Vector<T> rhs{std::span<const T>(zeros)}, x{std::span<const T>(zeros)};
@@ -108,7 +108,7 @@ namespace {
         EXPECT_EQ(report.iterations_, 0);
         EXPECT_NEAR(report.residualNorm_, 1, 1e-6);
         options.maxIterations_ = 1;
-        Cg<T> bounded(options);
+        Pcg<T> bounded(options);
         bounded.setup(tridiagonal<T>(3));
         report = bounded.apply(rhs, x);
         EXPECT_EQ(report.status_, SolveStatus::MaxIterations);
@@ -117,7 +117,7 @@ namespace {
         // 对零右端项使用非零初值，验证绝对容差及相对残差定义。
         PcgSolverOptions<T> zeroOptions;
         zeroOptions.absoluteTolerance_ = T(1e-6);
-        Cg<T> zeroSolver(zeroOptions);
+        Pcg<T> zeroSolver(zeroOptions);
         zeroSolver.setup(tridiagonal<T>(3));
         rhs.copyFromHost(zeros);
         report = zeroSolver.apply(rhs, x);
@@ -131,7 +131,7 @@ namespace {
         options.residualRefreshInterval_ = 1;
         options.maxIterations_ = 500;
         options.relativeTolerance_ = std::same_as<T, float> ? T(1e-5) : T(1e-10);
-        Cg<T> solver(options);
+        Pcg<T> solver(options);
         solver.setup(tridiagonal<T>(5, T(4)));
         const std::vector<T> b{3, 2, 2, 2, 3}, zero(5, 0), exact(5, 1);
         Vector<T> rhs{std::span<const T>(b)}, x{std::span<const T>(zero)};
@@ -151,7 +151,7 @@ namespace {
         using T = TypeParam;
         const std::vector<T> b{1}, zero{0};
         Vector<T> rhs{std::span<const T>(b)}, x{std::span<const T>(zero)};
-        Cg<T> solver;
+        Pcg<T> solver;
         solver.setup(tridiagonal<T>(1, T(-1)));
         EXPECT_EQ(solver.apply(rhs, x).status_, SolveStatus::Breakdown);
         solver.setup(tridiagonal<T>(1, T(0)));
@@ -164,7 +164,7 @@ namespace {
 
     TYPED_TEST(CgTest, setupAndVectorContracts) {
         using T = TypeParam;
-        Cg<T> solver;
+        Pcg<T> solver;
         Vector<T> rhs(2), x(2), wrong(3);
         EXPECT_THROW(solver.apply(rhs, x), std::logic_error);
         solver.setup(tridiagonal<T>(2));
@@ -179,23 +179,23 @@ namespace {
         EXPECT_THROW(solver.apply(rhs, x), std::logic_error);
     }
 
-    TEST(CgOptionsTest, invalidOptionsRejectedWithoutCuda) {
+    TEST(PcgSolverOptionsTest, invalidOptionsRejectedWithoutCuda) {
         PcgSolverOptions<double> options;
         options.maxIterations_ = -1;
-        EXPECT_THROW((Cg<double>(options)), std::invalid_argument);
+        EXPECT_THROW((Pcg<double>(options)), std::invalid_argument);
         options = {};
         options.residualRefreshInterval_ = 0;
-        EXPECT_THROW((Cg<double>(options)), std::invalid_argument);
+        EXPECT_THROW((Pcg<double>(options)), std::invalid_argument);
         options = {};
         for (double value :
              {-1.0, 1.0, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()}) {
             options.relativeTolerance_ = value;
-            EXPECT_THROW((Cg<double>(options)), std::invalid_argument);
+            EXPECT_THROW((Pcg<double>(options)), std::invalid_argument);
         }
         options = {};
         for (double value : {-1.0, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()}) {
             options.absoluteTolerance_ = value;
-            EXPECT_THROW((Cg<double>(options)), std::invalid_argument);
+            EXPECT_THROW((Pcg<double>(options)), std::invalid_argument);
         }
     }
 } // namespace

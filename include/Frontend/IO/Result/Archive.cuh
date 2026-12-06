@@ -11,7 +11,6 @@
 #include <Core/DataStructure/Solver/SolveResult.cuh>
 #include <Frontend/IO/Result/Metadata.cuh>
 namespace emberfield::io {
-    using problem::StepRecord;
     /**
      * @class emberfield::io::ResultArchive
      * @brief 管理一个输出目录与一次运行的结果发布。
@@ -106,7 +105,7 @@ namespace emberfield::io {
          * @throws std::filesystem::filesystem_error 文件系统操作失败。
          * @throws std::ios_base::failure 文件写入失败。
          */
-        void publishStep(const StepRecord& record, const problem::ThermalFields* fields, bool saveFrame);
+        void publishStep(const problem::StepRecord& record, const problem::ThermalFields* fields, bool saveFrame);
         /*!
          * @brief 在内存摘要更新一个协议阶段的耗时。
          * @param[in] stage input、preparation、assembly、solverSetup、solve、postprocess、output 或 total。

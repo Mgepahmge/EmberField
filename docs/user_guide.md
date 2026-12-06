@@ -21,7 +21,7 @@ Backend 接收内存中的网格、算例或矩阵。示例程序如需读取 JS
 | 准备完整算例 | `problem::prepareCase(definition, mesh, limits)` 返回准备对象和按阶段排列的诊断。 | `Backend/Case/Session.cuh` |
 | 分阶段检查输入 | `problem::bindCase` 将物理组绑定到网格。随后可调用 `problem::buildTemperatureSpace` 检查自由度，再调用 `problem::prepareThermalCase` 取得准备对象。 | `Backend/Case/Binding.cuh`、`TemperatureSpace.cuh`、`Preparation.cuh` |
 | 在内存中运行热算例 | `problem::CaseSession` 按步求解并返回温度场、监测值和热量诊断。稳态处理一个候选，瞬态逐步提交。 | `Backend/Case/Session.cuh` |
-| 单独取得热模型或线性系统 | `problem::buildThermalAssemblyPlan`、`problem::assembleThermalModel`。对于固定系数模型，可使用 `problem::buildThermalSteadySystem` 或 `problem::buildThermalStepSystem`。 | `Backend/Case/Assembly.cuh`、`System.cuh` |
+| 单独取得热模型或线性系统 | `problem::buildThermalAssemblyPlan`、`problem::assembleThermalModel`。稳态使用 `problem::buildThermalSteadySystem`。瞬态使用 `problem::ThermalTimeCursor` 取得候选步，通过 `problem::ThermalEvolutionContext::assemble` 组装末态，再将末态、前一步温度和快照传给 `problem::buildThermalStepSystem`。 | `Backend/Case/Assembly.cuh`、`System.cuh`、`Temporal.cuh` |
 | 检查网格外侧 | `mesh::buildFacetTopology` 提供单元侧与相邻单元的关系。 | `Backend/Mesh/FacetTopology.cuh` |
 | 求解已有矩阵 | `Pcg<T, I>`、`BiCgStab<T, I>` 或 `Richardson<T, I>`。先用 `setup(matrix)` 配置，再用 `apply(rhs, x)` 求解。检查返回状态后读取 `x`。 | `Backend/Solver/Iterative/Pcg.cuh`、`BiCgStab.cuh`、`Richardson.cuh` |
 | 查询版本 | `version()` 返回库版本。 | `Backend/version.cuh` |

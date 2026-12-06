@@ -7,7 +7,7 @@
  */
 #include <Backend/Case/SolveSession.cuh>
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
-#include <Backend/Solver/Iterative/Cg.cuh>
+#include <Backend/Solver/Iterative/Pcg.cuh>
 #include <Backend/Solver/LinearAlgebra/IterationContext.cuh>
 #include <Backend/Solver/Preconditioner/BlockRelaxation.cuh>
 #include <Backend/Solver/Preconditioner/Diagonal.cuh>
@@ -52,7 +52,7 @@ namespace emberfield::problem {
                 p.maxIterations_ = static_cast<int>(o.maxIterations_);
                 p.relativeTolerance_ = o.relativeTolerance_;
                 p.absoluteTolerance_ = o.absoluteTolerance_;
-                return std::make_unique<Cg<double, assembly::Index>>(p, std::move(preconditioner));
+                return std::make_unique<Pcg<double, assembly::Index>>(p, std::move(preconditioner));
             }
             BiCgStabSolverOptions<double> p;
             p.maxIterations_ = static_cast<int>(o.maxIterations_);

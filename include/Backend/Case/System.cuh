@@ -95,45 +95,4 @@ namespace emberfield::problem {
      * @throws CudaError 设备操作失败。
      */
     [[nodiscard]] systems::LinearSystem buildThermalSteadySystem(const AssembledThermalModel& model);
-    /*!
-     * @brief 构造常量参数瞬态模型的一步后向 Euler 系统。
-     *
-     * @details
-     * 要求有容量的模型并执行分量检查。前态须覆盖完整温度空间，规定温度槽与常量约束相同。由实际步长 dt 形成空间矩阵与
-     * M/dt 的和，以载荷加 M/dt 乘前态形成右端，随后消元施加同一组规定温度。
-     *
-     * @par 适用范围
-     *
-     * 当模型有时间表时，通过 ThermalNumericState
-     * 重载分别使用起点、终点的规定温度，并在终点冻结载荷和空间矩阵。常量接口的前后约束值相同，actualTimeStep
-     * 应传入实际候选跨度。
-     *
-     * @param[in] model 已组装的常量瞬态模型。
-     * @param[in] previous 上一已接受步的全空间设备温度，单位 K。
-     * @param[in] actualTimeStep 正有限实际步长，单位 s。
-     * @return 已消元的候选线性系统。
-     * @throws std::invalid_argument 缺少容量、模型时变、步长无效或前态与系统不相容。
-     * @throws std::domain_error 分量未锚定。
-     * @throws std::overflow_error 时间离散或消元的数值超出可表示范围。
-     * @throws CudaError 设备操作失败。
-     */
-    [[nodiscard]] systems::LinearSystem buildThermalStepSystem(const AssembledThermalModel& model,
-                                                               const Vector<double>& previous, double actualTimeStep);
-    /*!
-     * @brief 从已接受的当前位置提出固定步长方案的下一步。
-     *
-     * @details
-     * 按配置步长推进，末步在终点截断，返回实际跨度。此入口接收调用方保存的时刻与步数，适用于固定步长。需要在时变事件处切分时使用
-     * ThermalTimeCursor。
-     *
-     * @param[in] options 有效的分析区间、名义步长和最大步数。
-     * @param[in] current 已到达的时刻，单位 s。
-     * @param[in] completedSteps 已接受的步数。
-     * @return 下一步的编号与区间。到达终点时为空。
-     * @throws std::invalid_argument 时间选项或当前位置无效。
-     * @throws std::length_error 步数预算耗尽。
-     * @throws std::overflow_error 无法形成有限且严格前进的步长。
-     */
-    [[nodiscard]] std::optional<TimeStep> nextTimeStep(const TimeOptions& options, double current,
-                                                       std::size_t completedSteps);
 } // namespace emberfield::problem

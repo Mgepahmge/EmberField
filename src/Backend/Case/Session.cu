@@ -106,7 +106,7 @@ namespace emberfield::problem {
         }
         s.oldState_ = evaluateThermalState(s.evolutionPlan_, s.definition().time_->start_);
         s.evolution_.emplace(s.evolutionPlan_, s.progress_);
-        s.numeric_ = assembleThermalState(*s.evolution_, *s.oldState_);
+        s.numeric_ = s.evolution_->assemble(*s.oldState_);
         s.model_ = s.numeric_->model();
         s.previous_ = Vector<double>(std::span<const double>(*s.prepared_->conditions()->initialTemperature()));
     }
@@ -126,7 +126,7 @@ namespace emberfield::problem {
                 return false;
             }
             s.parameters_ = evaluateThermalState(s.evolutionPlan_, s.step_->end_);
-            s.numeric_ = assembleThermalState(*s.evolution_, *s.parameters_);
+            s.numeric_ = s.evolution_->assemble(*s.parameters_);
             s.model_ = s.numeric_->model();
         }
         s.system_.reset();

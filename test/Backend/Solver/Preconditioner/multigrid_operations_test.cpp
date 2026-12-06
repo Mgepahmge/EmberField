@@ -1,7 +1,7 @@
 #include <Backend/Solver/LinearAlgebra/CoarseLu.cuh>
-#include <Backend/Solver/LinearAlgebra/Diagonal.cuh>
 #include <Backend/Solver/LinearAlgebra/IterationContext.cuh>
 #include <Core/Algorithms/Solver/AmgHierarchy.cuh>
+#include <Core/Algorithms/Solver/Diagonal.cuh>
 #include <gtest/gtest.h>
 
 

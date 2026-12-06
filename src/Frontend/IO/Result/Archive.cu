@@ -770,7 +770,8 @@ namespace emberfield::io {
         }
         s.log(warning ? "WARNING" : "ERROR", diagnostic.code_, stage + ": " + diagnostic.message_, {});
     }
-    void ResultArchive::publishStep(const StepRecord& r, const problem::ThermalFields* fields, bool saveFrame) {
+    void ResultArchive::publishStep(const problem::StepRecord& r, const problem::ThermalFields* fields,
+                                    bool saveFrame) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::ResultArchive::publishStep", emberfield::NvtxColor::Orange);
         auto& s = *impl_;
         if (s.finished_ || s.broken_) {

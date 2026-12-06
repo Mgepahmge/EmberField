@@ -130,7 +130,7 @@ namespace emberfield::problem {
          * printProgress(record,minK,maxK);
          * @endcode
          */
-        void printProgress(const io::StepRecord& record, double minimumK, double maximumK, RunObserver& observer) {
+        void printProgress(const problem::StepRecord& record, double minimumK, double maximumK, RunObserver& observer) {
             std::ostringstream text;
             std::ostringstream line;
             line << "  [" << std::setw(6) << record.step_ << "]";
@@ -331,7 +331,7 @@ namespace emberfield::problem {
             }
             std::size_t completedSteps = 0;
             // 候选经规定值投影和真实残差复核后才接受；历史状态保留至后处理完成。
-            auto advance = [&](io::StepRecord record, bool final) -> bool {
+            auto advance = [&](problem::StepRecord record, bool final) -> bool {
                 EMBERFIELD_NVTX_SCOPE("emberfield::problem::runCase/advance");
                 if (cancelled()) {
                     throw std::runtime_error("用户请求中断");
@@ -426,7 +426,7 @@ namespace emberfield::problem {
                 }
             };
             if (!c.time_) {
-                io::StepRecord record;
+                problem::StepRecord record;
                 observer.onEvent({.kind_ = RunEventKind::StepStarted, .totalSteps_ = totalSteps});
                 phase(RunStage::BuildingSystem);
                 session.beginStep();
@@ -440,7 +440,7 @@ namespace emberfield::problem {
             else {
                 double time = c.time_->start_;
                 archive->accepted(0, time);
-                io::StepRecord record;
+                problem::StepRecord record;
                 record.kind_ = "initial";
                 record.status_ = "provided";
                 record.time_ = time;
@@ -460,7 +460,7 @@ namespace emberfield::problem {
                     if (cancelled()) {
                         throw std::runtime_error("用户请求中断");
                     }
-                    record = io::StepRecord{};
+                    record = problem::StepRecord{};
                     record.step_ = step->index_;
                     record.time_ = step->end_;
                     record.dt_ = step->duration_;

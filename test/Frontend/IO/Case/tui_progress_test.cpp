@@ -1,6 +1,6 @@
 
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
-#include <Backend/Solver/Iterative/Cg.cuh>
+#include <Backend/Solver/Iterative/Pcg.cuh>
 #include <Backend/Solver/Shared/IterationSubscription.cuh>
 #include <Frontend/Run.cuh>
 #include <array>
@@ -99,7 +99,7 @@ namespace {
                                                         std::make_unique<Identity<double>>());
         }
         else {
-            solver = std::make_unique<Cg<double>>();
+            solver = std::make_unique<Pcg<double>>();
         }
         solver->setup(matrix);
         Vector<double> rhs{std::span<const double>(b)}, x{std::span<const double>(zeros)},
@@ -132,7 +132,7 @@ namespace {
     TEST(IterationObserver, CgDoesNotChangeNumericalResults) { compareSolve(false); }
     TEST(IterationObserver, BiCgStabDoesNotChangeNumericalResults) { compareSolve(true); }
     TEST(IterationObserver, SubscriptionRestoresAfterExceptionAndNestedScope) {
-        Cg<double> solver;
+        Pcg<double> solver;
         Capture original, outer, inner;
         solver.setObserver(&original);
         try {
@@ -148,10 +148,10 @@ namespace {
         EXPECT_EQ(solver.setObserver(nullptr), &original);
     }
     TEST(IterationObserver, MovingSolverDoesNotTransferBorrowedObserver) {
-        Cg<double> source;
+        Pcg<double> source;
         Capture capture;
         source.setObserver(&capture);
-        Cg<double> destination(std::move(source));
+        Pcg<double> destination(std::move(source));
         EXPECT_EQ(destination.setObserver(nullptr), nullptr);
         EXPECT_EQ(source.setObserver(nullptr), &capture);
     }
@@ -233,7 +233,7 @@ namespace {
         const std::vector<int> offsets{0, 1}, columns{0};
         const std::vector<double> one{1}, zero{0}, negative{-1};
         CsrMatrix<double> identity(1, 1, offsets, columns, one), invalid(1, 1, offsets, columns, negative);
-        Cg<double> solver;
+        Pcg<double> solver;
         Capture capture;
         solver.setup(identity);
         solver.setObserver(&capture);

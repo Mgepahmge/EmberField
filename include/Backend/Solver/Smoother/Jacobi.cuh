@@ -6,10 +6,10 @@
  * @details 组件准备与矩阵绑定的逆对角、稀疏乘法计划和工作区。Core 借用资源计算各轮的带权残差校正。
  */
 #pragma once
-#include <Backend/Solver/LinearAlgebra/Diagonal.cuh>
 #include <Backend/Solver/LinearAlgebra/IterationValidation.cuh>
 #include <Backend/Solver/Smoother/Options.cuh>
 #include <Backend/Solver/Smoother/Smoother.cuh>
+#include <Core/Algorithms/Solver/Diagonal.cuh>
 #include <Core/Algorithms/Solver/Jacobi.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <cmath>

@@ -5,7 +5,7 @@
  *
  * @details 准备局部到全局的设备映射，按稳定次序累加局部贡献。设备映射缓存受调用方预算限制。
  */
-#include <Backend/Solver/LinearAlgebra/CsrFactory.cuh>
+#include <Core/Operators/Sparse/CsrFactory.cuh>
 /**
  * @namespace emberfield::assembly
  * @brief 准备有限元稀疏装配计划，并把局部数值散射到已确定的位置。

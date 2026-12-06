@@ -75,9 +75,4 @@ namespace emberfield {
         AmgCycle cycle_{AmgCycle::V}; //!< 循环类型。
     };
 
-    template <linalg::Scalar T>
-    using BlockRelaxationOptions = BlockRelaxationPreOptions<T>; //!< 兼容原有局部预条件调用。
-
-    template <linalg::Scalar T>
-    using AmgOptions = AmgPreOptions<T>; //!< 兼容原有 AMG 配置名。
 } // namespace emberfield
