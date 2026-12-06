@@ -1,9 +1,10 @@
 /**
  * @file include/Frontend/IO/Result/Pvd.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 写出 VTK 时间序列集合索引。
+ * @brief 将已发布的 VTU 帧编成 VTK 时间序列索引。
  *
- * @details 索引把各已发布帧的路径与时刻组成集合，供 ParaView 一次打开整个演化序列。帧数据由 VTU 写出器单独发布。
+ * @details
+ * 输出为 UTF-8 Collection 文档，逐帧关联实际时刻与相对路径，可由 ParaView 打开。
  */
 #pragma once
 #include <filesystem>
@@ -13,24 +14,37 @@
 namespace emberfield::io {
     /**
      * @struct emberfield::io::PvdEntry
-     * @brief 一条完成的VTU时间引用，不拥有被引用文件。
-     * @code
-     * PvdEntry e{0.1,"fields/state_1.vtu"};
-     * @endcode
+     * @brief 保存时间索引中的一条 VTU 文件引用。
+     *
+     * @details
+     * 时刻以秒计。file_ 应相对于索引所在目录，文件就绪由调用方保证。
      */
     struct PvdEntry {
         double time_{}; //!< 实际秒数。
         std::filesystem::path file_; //!< 相对PVD的安全路径。
     };
     /*!
-     * @brief 编码完整PVD文档。
-     * @param[in] stream 可写流。
-     * @param[in] entries 已完成帧。
-     * @pre 非空、时间严格递增且有限、路径相对安全；文件完成性由调用者保证。
-     * @note 无返回值；不检查磁盘文件、不关闭流。
-     * @throws std::invalid_argument 非法记录；ios_base::failure写失败。
-     * @code
-     * io::writePvd(stream,entries);
+     * @brief 验证帧表并将时间序列写入借用流。
+     *
+     * @details
+     * 帧表须非空，时刻有限且按输入顺序严格递增。路径须唯一且相对，不能含根名、点路径分量、反斜线或冒号。所有条目先校验，再按原顺序写入
+     * Collection 的 DataSet 元素，对路径进行 XML 转义。被引用帧的存在性由调用方确认。
+     *
+     * @param[in,out] stream 借用的输出流，从当前位置写入。
+     * @param[in] entries 按时间排列的已完成帧。
+     * @throws std::invalid_argument 帧表为空，或时刻、路径及文本无效。
+     * @throws std::ios_base::failure 写入失败，流中可能已有部分内容。
+     *
+     * @par 使用示例
+     *
+     * @code{.cpp}
+     * void writePublishedSeries(std::ostream& output) {
+     *     const emberfield::io::PvdEntry frames[]{
+     *         {0.0, "fields/state_0000000000.vtu"},
+     *         {0.125, "fields/state_0000000001.vtu"}
+     *     };
+     *     emberfield::io::writePvd(output, frames);
+     * }
      * @endcode
      */
     void writePvd(std::ostream& stream, std::span<const PvdEntry> entries);

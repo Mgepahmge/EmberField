@@ -1,10 +1,11 @@
 /**
  * @file include/Frontend/IO/Mesh/Msh.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 在中立网格和 Gmsh MSH 格式之间转换。
+ * @brief 在 Gmsh MSH 文件和 EmberField 网格文档之间转换。
  *
  * @details
- * 支持按格式分别处理文本与二进制数值，保留可表示的节点、元素块、分类和物理组信息。读取过程受文件与计数限额约束。
+ * 读取入口识别 MSH 2.2 和 4.1 的 ASCII
+ * 与二进制编码。写出入口按目标协议检查可表示的网格信息。文档保留原版本、遗留元素标签和文本扩展，计算层可单独使用其中的网格。
  */
 #pragma once
 #include <Core/DataStructure/Mesh/Mesh.cuh>
@@ -34,10 +35,11 @@ namespace emberfield::io {
     };
     /**
      * @struct emberfield::io::MshLimits
-     * @brief 文件读取的资源限额，可按算例规模显式提高。
-     * @code
-     * MshLimits limits; limits.maxRecords_=1000000;
-     * @endcode
+     * @brief 限制 MSH 输入字节数及解析数组的记录数。
+     *
+     * @details
+     * maxBytes_ 在缓冲输入时累计，maxRecords_
+     * 用于检验文件声明的计数和受检数组规模。根据网格规模选择这两项，分别约束文件读入与记录展开。
      */
     struct MshLimits {
         std::size_t maxRecords_{100000000}; //!< 单数组最大记录数。
@@ -45,10 +47,10 @@ namespace emberfield::io {
     };
     /**
      * @struct emberfield::io::MshSection
-     * @brief 保存未知ASCII扩展段，属于文件而不是拓扑。
-     * @code
-     * MshSection s{"Comments","generated externally\n"};
-     * @endcode
+     * @brief 保存未知 ASCII 段的名称和正文。
+     *
+     * @details
+     * 名称及正文用于重新生成开始和结束标记。读取器将正文按行收集并保存换行。含扩展段的文档应选择 ASCII 写出。
      */
     struct MshSection {
         std::string name_; //!< 不含美元符号的段名。
@@ -56,12 +58,22 @@ namespace emberfield::io {
     };
     /**
      * @struct emberfield::io::MshDocument
-     * @brief 文件文档组合拥有中立网格及兼容性信息。
-     * @details Mesh可脱离本类单独构建使用。旧版逐单元标签保留在IO层，
-     * 结果场段明确拒绝而不是误认为拓扑。未知ASCII段可保留；未知二进制段拒绝，
-     * 因为没有类型信息时无法可靠发现二进制段边界。
-     * @code
-     * auto document=readMsh(stream); auto& mesh=document.mesh_;
+     * @brief 按值持有中立网格和重新写出时可用的文件信息。
+     *
+     * @details
+     * Mesh 保留外部标签，连接关系使用连续节点索引。legacyElementTags_ 以元素原标签为键，保留 MSH 2.2
+     * 的原始标签序列。extensions_ 保存未解释的 ASCII 段。sourceVersion_ 记录来源，写出版本由调用时显式选择。
+     *
+     * @par 使用示例
+     *
+     * @code{.cpp}
+     * void copyMeshAsAscii(const std::filesystem::path& input,
+     *                      const std::filesystem::path& output) {
+     *     using namespace emberfield::io;
+     *     const auto document = loadMsh(input);
+     *     const auto version = document.sourceVersion_ == "2.2" ? MshVersion::V22 : MshVersion::V41;
+     *     saveMsh(output, document, MshEncoding::Ascii, version);
+     * }
      * @endcode
      */
     struct MshDocument {
@@ -71,89 +83,81 @@ namespace emberfield::io {
         std::vector<MshSection> extensions_; //!< 未解释的ASCII文件扩展。
     };
     /*!
-     * @brief 解析MSH4.1 ASCII/二进制或MSH2.2 ASCII/二进制。
+     * @brief 从流读取完整的 MSH 2.2 或 4.1 网格文档。
      *
      * @details
-     * 读取格式声明后根据版本、编码及二进制字节序选择解析路径。将输入节点和元素转换为内存拓扑，同时保留文件级分类、物理组及可表示的
-     * MSH 标签。
+     * 先在字节上限内收集输入，再识别 MeshFormat
+     * 中的版本、编码及宽度。二进制路径根据字节序标记决定是否交换多字节字段。Nodes 和 Elements
+     * 为必需段。支持的实体、物理组、周期、分区、幽灵和参数化信息按各段协议读取。未知 ASCII
+     * 段保存在文档中，未知二进制段及结果场段会被拒绝。
      *
-     * 读取过程中按各类限制校验输入及计数。调用者可以把 MshDocument
-     * 的网格传给后续绑定，也可以连同保留的文件信息再次序列化。
+     * @par 编号及校验
+     * 按读入次序为节点建立原标签到连续索引的映射。元素连接和周期节点对据此转换，重复节点标签或无法解析的引用导致读取失败。构造
+     * Mesh 时继续检查中立网格的不变量，全部通过后返回独立文档。
      *
-     * @param[in] input 借用输入流。
-     * @param[in] limits 资源限额。
-     * @pre 输入满足支持的格式；二进制流不得经过文本换行转换。
-     * @return 独立拥有的网格文档；非法或不支持输入抛runtime_error。
-     * @code
-     * auto document=readMsh(input);
-     * @endcode
+     * @param[in,out] input 借用的输入流，从当前位置读取。二进制输入须保留原字节。
+     * @param[in] limits 输入总字节数和解析记录数预算。
+     * @return 持有网格、原版本及可保留文件信息的文档。
+     * @throws std::runtime_error 输入损坏、格式不受支持、超出预算或网格校验失败。
+     * @throws std::ios_base::failure 启用流异常时，底层读取异常可传播。
      */
     MshDocument readMsh(std::istream& input, MshLimits limits = {});
     /*!
-     * @brief 将文档写为所选MSH版本，写入前验证可表示性，不静默降级。
+     * @brief 依据指定协议编码网格文档，再向借用流写出。
      *
      * @details
-     * 按请求的编码及版本输出已有网格和文件级信息。写出前核对该格式能表达的节点、元素、分类及物理标签约束，避免把不相容的文档写成可误读的
-     * MSH。
+     * 默认写出 ASCII 4.1。4.1
+     * 要求节点和元素分类可明确表达，存在旧版逐单元物理组或额外属性时，须先完成可保真的实体转换。2.2
+     * 要求标签和连接落在旧版表示范围，并对旧版无法保留的节点分类、实体结构和分区等信息报告错误。2.2
+     * 写出会重新解码候选并核对网格及遗留标签的保真性。
      *
-     * 流版本借用调用方的输出流。若需要按路径生成文件，saveMsh 提供文件边界和暂存过程。
+     * 未知扩展段只允许
+     * ASCII。编码先在内存中生成，格式验证失败不会把候选写入目标流。实际写流失败时，调用方可能已收到部分字节。
      *
-     * @param[out] output 借用输出流。
-     * @param[in] document 网格及文件元数据。
-     * @param[out] encoding 输出编码。
-     * @param[out] version 目标版本；默认4.1，2.2写出要求可无损保留旧版模型。
-     * @pre 输出有效，网格可由目标版本无损表示；遗留标签不得包含不能表示的信息。
-     * @note 无返回值；格式约束或流错误抛runtime_error；流写入错误可能已部分输出。
-     * @code
-     * writeMsh(output,document,MshEncoding::Binary);
-     * @endcode
+     * @param[in,out] output 借用的输出流。二进制输出须保留原字节。
+     * @param[in] document 已构建网格及其文件元数据。
+     * @param[in] encoding 目标编码。
+     * @param[in] version 目标版本。
+     * @throws std::runtime_error 编码、版本、元数据表示或写流失败。
+     * @throws std::ios_base::failure 启用流异常时，底层写入异常可传播。
      */
     void writeMsh(std::ostream& output, const MshDocument& document, MshEncoding encoding = MshEncoding::Ascii,
                   MshVersion version = MshVersion::V41);
     /*!
-     * @brief 从二进制方式打开的文件加载网格。
+     * @brief 以二进制模式打开路径并委托流入口解析。
      *
-     * @details 按二进制模式打开路径，以便将输入原样交给格式探测。无论文件实际采用文本还是二进制编码，均使用 readMsh
-     * 的对应解析路径和输入限额。
+     * @details
+     * ASCII
+     * 文件也经同一打开方式读取，编码由文件头决定。相对路径基于进程工作目录。结果可保存其中的文件信息，或提取网格进入绑定流程。
      *
-     * 返回完整 MSH 文档。几何与求解环境由后续 Backend 绑定和准备建立。
-     *
-     * @param[in] path 文件路径。
-     * @param[in] limits 限额。
-     * @pre 可读取。
-     * @return 独立文档；打开失败抛runtime_error。
-     * @code
-     * auto d=loadMsh("mesh.msh");
-     * @endcode
+     * @param[in] path 待读文件的本机路径。
+     * @param[in] limits 字节及记录数预算。
+     * @return 完整 MSH 文档。
+     * @throws std::runtime_error 文件无法打开，或读取与网格校验失败。
+     * @see readMsh
      */
     MshDocument loadMsh(const std::filesystem::path& path, MshLimits limits = {});
     /*!
-     * @brief 保存文件，格式验证完成后才打开目标文件。
+     * @brief 在内存中完成编码后，将文档保存到指定路径。
      *
-     * @details 先将目标版本和编码序列化到内存流，通过后再写入文件。格式不相容时，可在打开输出文件之前由序列化入口报告。
+     * @details
+     * 编码通过后，以二进制截断模式打开目标。已有文件会被覆盖。编码失败时目标尚未打开，文件写入或关闭失败时可能留下部分内容。
      *
-     * 适用于从已读取的文档生成副本，或输出调用方构造的同格式文档。结果文件可能使用文本或二进制编码，由 encoding 决定。
-     *
-     * @param[out] path 输出路径。
-     * @param[in] document 文档。
-     * @param[in] encoding 编码。
-     * @param[out] version 目标版本，默认4.1。
-     * @pre 可写；覆盖现有文件。
-     * @note 无返回值，失败抛runtime_error；磁盘写失败可能留下部分文件。
-     * @code
-     * saveMsh("copy.msh",document);
-     * @endcode
+     * @param[in] path 目标文件的本机路径。
+     * @param[in] document 网格及文件元数据。
+     * @param[in] encoding 目标编码。
+     * @param[in] version 目标版本。
+     * @throws std::runtime_error 格式不相容、无法打开目标或写入失败。
+     * @see writeMsh
      */
     void saveMsh(const std::filesystem::path& path, const MshDocument& document,
                  MshEncoding encoding = MshEncoding::Ascii, MshVersion version = MshVersion::V41);
     /*!
-     * @brief 将Gmsh类型编号映射为中立参考单元描述。
-     * @param[in] code 文件单元类型。
-     * @pre 为具有固定节点连接的已登记类型。
-     * @return 描述符；未知或未定义二进制布局的类型抛runtime_error。
-     * @code
-     * auto type=mshElementType(9);
-     * @endcode
+     * @brief 将已登记的 Gmsh 单元编号转换为中立描述。
+     *
+     * @param[in] code Gmsh 文件中的单元类型编号。
+     * @return 包含单元族、维数、阶次、节点数及参考布局的值。
+     * @throws std::runtime_error 编号未登记。
      */
     mesh::ElementType mshElementType(int code);
 } // namespace emberfield::io

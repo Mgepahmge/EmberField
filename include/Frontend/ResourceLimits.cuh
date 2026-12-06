@@ -1,10 +1,10 @@
 /**
  * @file include/Frontend/ResourceLimits.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 定义用户侧发布及文件读取资源限额。
+ * @brief 汇总 Frontend 运行的分阶段限额和算例输出预算覆盖项。
  *
  * @details
- * 类型记录文件与导出大小、安全路径处理和输出资源的约束。可选覆盖项在运行前与默认配置合并，形成前端与相应计算阶段使用的限制。
+ * 可直接构造配置，也可由资源限额文件加载。运行入口把其中的网格、算例、有限元和组装限额传给各阶段，输出覆盖则在文档校验前应用。
  */
 #pragma once
 #include <Backend/Case/Assembly.cuh>
@@ -20,11 +20,10 @@
 namespace emberfield::problem {
     /**
      * @struct emberfield::problem::OutputLimitOverrides
-     * @brief 调用者对算例输出预算的逐字段覆盖；空值保留算例值。
-     * @details 不覆盖批大小和物理输出设置；不表示进程总内存限制。
-     * @code
-     * OutputLimitOverrides o; o.maxDeviceBytes_=2147483648ULL; o.applyTo(caseOutput.limits_);
-     * @endcode
+     * @brief 保存逐字段替换算例输出预算的可选值。
+     *
+     * @details
+     * 有值的字段直接取代算例对应预算，可增大也可减小上限。空字段沿用算例值。各项分别约束顶点、单元、缓存、帧、监测或输出字节数。批大小、发布间隔和字段列表仍取对应的算例设置。
      */
     struct OutputLimitOverrides {
         std::optional<std::size_t> maxPoints_; //!< 活动输出顶点上限。
@@ -35,13 +34,12 @@ namespace emberfield::problem {
         std::optional<std::size_t> maxMonitors_; //!< 监测条目上限。
         std::optional<std::uint64_t> maxOutputBytes_; //!< 输出文件总字节上限。
         /*!
-         * @brief 仅替换显式字段。
-         * @param[out] limits 目标输出预算。
-         * @pre 已提供的值为正。
-         * @note 无返回值、不抛异常；目标在原位更新。
-         * @code
-         * overrides.applyTo(output.limits_);
-         * @endcode
+         * @brief 在目标预算原位应用显式覆盖项。
+         *
+         * @details
+         * 逐字段读取已配置的覆盖值，缺省字段保留目标旧值。零值也会写入，取值及与算例规模的相容性由后续文档校验处理。
+         *
+         * @param[in,out] limits 提供现有预算并接收覆盖后的值。
          */
         void applyTo(OutputLimits& limits) const noexcept {
             limits.maxPoints_ = maxPoints_.value_or(limits.maxPoints_);
@@ -55,11 +53,24 @@ namespace emberfield::problem {
     };
     /**
      * @struct emberfield::problem::ResourceLimits
-     * @brief 组合各模块原生预算，供正式运行入口统一传递。
-     * @details 默认构造保持各模块默认值。数值容差和批大小不属于本文件协议。
-     * 各预算独立约束对应阶段，不能保证整个进程的主机内存、显存或磁盘占用。
-     * @code
-     * ResourceLimits limits; limits.case_.maxValues_=5000000;
+     * @brief 汇总从读入算例到发布结果所需的各阶段限额。
+     *
+     * @details
+     * 继承的 case_、space_、preparation_ 和 assembly_
+     * 分别提供算例读入与绑定、编号、几何及条件准备和组装所需的配置。mesh_ 控制 MSH 读入，output_
+     * 在算例校验前覆盖对应输出预算。默认构造沿用模块默认值，并让输出覆盖全部缺省。每项限额按所属阶段的计量单位独立应用。
+     *
+     * @par 使用示例
+     *
+     * @code{.cpp}
+     * #include <Frontend/Run.cuh>
+     *
+     * int runWithFrameBudget(const std::filesystem::path& input, const std::filesystem::path& output) {
+     *     emberfield::problem::ResourceLimits limits;
+     *     limits.mesh_.maxRecords_ = 5000000;
+     *     limits.output_.maxFrames_ = 128;
+     *     return emberfield::problem::runCase(input, output, nullptr, limits);
+     * }
      * @endcode
      */
     struct ResourceLimits : CaseComputeLimits {

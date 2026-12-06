@@ -1,10 +1,11 @@
 /**
  * @file include/Frontend/IO/Case/Case.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 读取并校验热算例 JSON 文档。
+ * @brief 将严格 UTF-8 JSON 读取为带来源位置的热算例文档。
  *
- * @details 入口对格式、版本、数值范围及资源预算做受限解析，生成类型化算例定义与诊断。求解和组装随后通过 Backend
- * 内存接口启动。
+ * @details
+ * 流接口由调用方指定相对路径基准，文件接口使用算例文件的父目录。两者共享受限解析、字段转换和联合校验，成功时返回可供
+ * Frontend 加载网格、配置结果发布及调用 Backend 的类型化数据。
  */
 #pragma once
 #include <Backend/Case/Validation.cuh>
@@ -16,10 +17,10 @@
 namespace emberfield::io {
     /**
      * @struct emberfield::io::SourceLocation
-     * @brief 配置节点的来源位置，独立于物理模型。
-     * @code
-     * SourceLocation s{"case.json",1,1};
-     * @endcode
+     * @brief 描述 JSON 输入中一个已记录位置。
+     *
+     * @details
+     * source_ 保存调用方提供的来源标识。行和列均从 1 开始，列号按当前行中的 UTF-8 字节递增。
      */
     struct SourceLocation {
         std::string source_; //!< 文件名或调用者提供的来源标识。
@@ -28,10 +29,14 @@ namespace emberfield::io {
     };
     /**
      * @struct emberfield::io::CaseReadResult
-     * @brief 加载结果；非法输入不返回部分定义。
-     * @code
-     * if(result.definition_) use(*result.definition_);
-     * @endcode
+     * @brief 保存算例文档、诊断和 JSON Pointer 来源映射。
+     *
+     * @details
+     * definition_ 有值时可用其中的网格路径进入加载和绑定流程。诊断中可含警告，错误会阻止文档发布。locations_
+     * 在解析过程中逐步填写，失败时可保留已经记录的位置。类型化校验的字段路径若没有精确匹配位置，会向父路径查找。
+     *
+     * 诊断条数受限，达到容量后仍可通过 hasErrors() 取得总体错误状态。调用方可以按 diagnostic.path_
+     * 定位字段，按附带来源、行和列显示对应文本位置。
      */
     struct CaseReadResult {
         std::optional<CaseDocument> definition_; //!< 完整合法定义。
@@ -39,45 +44,52 @@ namespace emberfield::io {
         std::map<std::string, SourceLocation> locations_; //!< JSON Pointer到来源位置。
     };
     /*!
-     * @brief 从流读取严格UTF-8 JSON，使用随项目分发的picojson。
+     * @brief 从输入流当前位置读取完整算例 JSON，应用输出覆盖并校验。
      *
-     * @details 在输入字节和解析资源上限内读取
-     * JSON，转换物理区域、边界、求解与输出配置等字段。按输入基目录解释相对路径，保留来源标签供诊断显示。
+     * @details
+     * 先核对资源限额和绝对基目录，再按字节限额读到流末尾。词法预检检查 UTF-8 和数字拼写，拒绝超出有符号 64
+     * 位范围的整数字面量，避免标识符经双精度回退失真。受限解析记录 JSON Pointer
+     * 对应的位置，并检查重复键、字符串、值数量及嵌套深度。根值后只允许空白。
      *
-     * 返回结果在成功时携带类型化定义，可在加载网格后进入 Backend
-     * 的绑定流程。解析和静态语义检查产生的诊断可用于定位输入字段。
+     * @par 字段转换与路径
+     * 把 JSON
+     * 转成算例、网格来源和发布选项，拒绝未知字段及不适用的字段类型。随后逐字段应用外部输出预算覆盖。瞬态省略帧间隔时取
+     * 1，省略初始帧开关时取 true。相对网格路径和输出目录以 baseDirectory
+     * 为基准执行词法归一化。该步骤可处理尚未创建的路径，网格加载由后续调用完成。
      *
-     * @param[in] input 借用输入流。
-     * @param[in] baseDirectory 相对文件路径的绝对基目录。
-     * @param[in] source 来源名；允许为空。
-     * @param[in] limits 加载限额。
-     * @param[in] outputLimits 调用者逐字段输出预算覆盖，在验证算例之前应用。
-     * @pre baseDirectory为绝对路径；限额为正。
-     * @return 完整定义或诊断；重复键、未知字段、整数精度丢失和非标准JSON均拒绝。
-     * @throws std::invalid_argument 非法调用前提；标准分配异常向上传递。
-     * @code
-     * auto r=readCase(stream,std::filesystem::current_path(),"case.json");
-     * @endcode
+     * @par 诊断和结果
+     * 联合校验检查物理定义及文档设置。输入错误通过诊断返回，词法、语法和字段错误可附带位置。仅通过校验时填充文档，调用方应先检查
+     * definition_ 再读取路径或传递定义。
+     *
+     * @param[in,out] input 借用的输入流，从当前位置消费输入。
+     * @param[in] baseDirectory 解释文档相对路径的绝对基目录。
+     * @param[in] source 用于定位诊断的来源标识，可为空。
+     * @param[in] limits 输入字节、解析、选择树和语义校验的资源预算。
+     * @param[in] outputLimits 校验前应用的输出限额覆盖，缺省项保留文档配置。
+     * @return 文档及诊断，解析或校验失败时 definition_ 为空。
+     * @throws std::invalid_argument 基目录并非绝对路径或任一限额为零。
+     * @throws std::ios_base::failure 启用流异常时，底层读取异常可传播。
      */
     [[nodiscard]] CaseReadResult readCase(std::istream& input, const std::filesystem::path& baseDirectory,
                                           std::string source = {}, problem::CaseLimits limits = {},
                                           const problem::OutputLimitOverrides& outputLimits = {});
     /*!
-     * @brief 以配置文件所在目录为基准加载，不依赖运行目录解析内部路径。
+     * @brief 从文件读取算例，以文件父目录解释文档内的相对引用。
      *
-     * @details 先解析输入路径并以文件自己的父目录作为相对引用基准，再使用同一 JSON
-     * 读取入口处理其内容。读取限制和结果发布限制在同一调用中传递给解析。
+     * @details
+     * 首先把调用方给出的路径转为绝对路径。相对的 path
+     * 从进程工作目录查找。二进制打开后，将文件名作为来源标识、父目录作为基准交给
+     * readCase()。这样同一配置中的网格路径和输出目录始终相对于配置文件解释。
      *
-     * 调用者应检查其中的定义与诊断，再使用已解析的网格路径加载 MSH 文件。
+     * 无法确定绝对路径或打开文件时，返回带 IO_ERROR 的结果。文件内容有问题时使用流接口的诊断。成功文档可交给网格加载和
+     * Backend 准备流程。
      *
-     * @param[in] path 配置路径。
-     * @param[in] limits 限额。
-     * @param[in] outputLimits 验证前的输出预算覆盖。
-     * @pre 限额为正。
-     * @return 定义或包含IO_ERROR的诊断；不加载网格、不创建输出目录。
-     * @code
-     * auto r=loadCase("cases/plate.json");
-     * @endcode
+     * @param[in] path 算例 JSON 文件的本机路径。
+     * @param[in] limits 文档读取与校验预算。
+     * @param[in] outputLimits 校验前逐字段应用的输出预算覆盖。
+     * @return 算例文档、定位信息与诊断。
+     * @throws std::invalid_argument 任一资源限额为零。
+     * @see readCase
      */
     [[nodiscard]] CaseReadResult loadCase(const std::filesystem::path& path, problem::CaseLimits limits = {},
                                           const problem::OutputLimitOverrides& outputLimits = {});
