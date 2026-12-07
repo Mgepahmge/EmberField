@@ -130,9 +130,8 @@ namespace emberfield::assembly {
 
     private:
         AssemblyPlan() = default; //!< 工厂候选。
-        friend std::shared_ptr<const AssemblyPlan> buildAssemblyPlan(std::size_t dofCount,
-                                                                     std::span<const DofList> stencils,
-                                                                     AssemblyLimits limits);
+        friend std::shared_ptr<const AssemblyPlan>
+        buildAssemblyPlan(std::size_t dofCount, std::span<const DofList> stencils, AssemblyLimits limits);
         std::vector<DofList> stencils_; //!< 原始模板序及局部编号。
         std::vector<Index> offsets_; //!< 规范CSR行偏移。
         std::vector<Index> columns_; //!< 行内唯一有序列。

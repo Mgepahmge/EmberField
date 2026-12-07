@@ -168,8 +168,7 @@ namespace emberfield::fem {
     private:
         CellIntegrationData() = default; //!< 仅积分工厂构造成功候选。
         friend CellIntegrationData evaluateCellIntegration(std::shared_ptr<const PreparedGeometry> geometry,
-                                                           std::size_t cellRow,
-                                                           unsigned degree);
+                                                           std::size_t cellRow, unsigned degree);
         std::shared_ptr<const FiniteElementSpace> space_; //!< 空间生命周期。
         std::size_t cellRow_{}; //!< 母单元行。
         unsigned dimension_{}; //!< 母元维数。
@@ -298,8 +297,7 @@ namespace emberfield::fem {
     private:
         FacetIntegrationData() = default; //!< 仅积分工厂构造成功候选。
         friend FacetIntegrationData evaluateFacetIntegration(std::shared_ptr<const PreparedGeometry> geometry,
-                                                             std::size_t facetIndex,
-                                                             unsigned degree);
+                                                             std::size_t facetIndex, unsigned degree);
         std::shared_ptr<const FiniteElementSpace> space_; //!< 空间生命周期。
         std::size_t cellRow_{}; //!< 母单元行。
         std::size_t facetIndex_{}; //!< 侧行。

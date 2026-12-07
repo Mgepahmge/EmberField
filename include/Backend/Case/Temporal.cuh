@@ -53,8 +53,7 @@ namespace emberfield::problem {
     private:
         ThermalEvolutionPlan() = default; //!< 仅工厂构造合法计划。
         friend std::shared_ptr<const ThermalEvolutionPlan>
-            buildThermalEvolutionPlan(std::shared_ptr<const PreparedThermalCase> prepared,
-                                      ThermalAssemblyOptions options);
+        buildThermalEvolutionPlan(std::shared_ptr<const PreparedThermalCase> prepared, ThermalAssemblyOptions options);
         std::shared_ptr<const ThermalAssemblyPlan> assemblyPlan_; //!< 全部固定离散关联。
         std::vector<double> events_; //!< 闭区间内时间表节点。
     };

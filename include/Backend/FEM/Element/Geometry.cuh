@@ -284,8 +284,7 @@ namespace emberfield::fem {
     private:
         FacetGeometry() = default; //!< 仅工厂候选。
         friend FacetGeometry buildFacetGeometry(const FiniteElementSpace& space, const AffineCellGeometry& cell,
-                                                std::size_t localSide,
-                                                const GeometryOptions& options);
+                                                std::size_t localSide, const GeometryOptions& options);
         mesh::FacetUse use_; //!< 母元局部侧。
         unsigned dimension_{}; //!< 母元维数。
         std::vector<std::size_t> parentLocalDofs_; //!< 有序迹到母局部映射。

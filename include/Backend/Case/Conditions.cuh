@@ -160,9 +160,10 @@ namespace emberfield::problem {
     private:
         DirichletConstraints() = default; //!< 仅条件工厂候选。
         friend class PreparedConditions;
-        friend std::optional<DirichletConstraints>
-        buildDirichletConstraints(const BoundCase& bound, const fem::FiniteElementSpace& space,
-                                  std::size_t maxAssociations, Diagnostics& diagnostics);
+        friend std::optional<DirichletConstraints> buildDirichletConstraints(const BoundCase& bound,
+                                                                             const fem::FiniteElementSpace& space,
+                                                                             std::size_t maxAssociations,
+                                                                             Diagnostics& diagnostics);
         std::vector<fem::DofIndex> dofs_; //!< 严格递增DOF。
         std::vector<double> temperatures_; //!< 与DOF等长。
         std::vector<std::size_t> sourceOffsets_{0}; //!< 每个DOF来源段。
