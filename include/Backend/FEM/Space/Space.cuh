@@ -202,9 +202,9 @@ namespace emberfield::fem {
          * @brief 为构建器创建尚待填充的空间候选。
          */
         FiniteElementSpace() = default;
-        friend SpaceBuildResult buildFiniteElementSpace(std::shared_ptr<const mesh::Mesh>,
-                                                        std::span<const mesh::CellRef>, std::span<const ElementKey>,
-                                                        SpaceLimits);
+        friend SpaceBuildResult buildFiniteElementSpace(std::shared_ptr<const mesh::Mesh> mesh,
+                                                        std::span<const mesh::CellRef> active, std::span<const ElementKey> elements,
+                                                        SpaceLimits limits);
         std::shared_ptr<const mesh::Mesh> mesh_; //!< 网格共享只读所有权。
         unsigned dimension_{}; //!< 活动域维数。
         std::vector<mesh::CellRef> cells_; //!< 调用者的活动单元顺序。

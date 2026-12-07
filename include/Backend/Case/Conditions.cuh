@@ -161,7 +161,8 @@ namespace emberfield::problem {
         DirichletConstraints() = default; //!< 仅条件工厂候选。
         friend class PreparedConditions;
         friend std::optional<DirichletConstraints>
-        buildDirichletConstraints(const BoundCase&, const fem::FiniteElementSpace&, std::size_t, Diagnostics&);
+        buildDirichletConstraints(const BoundCase& bound, const fem::FiniteElementSpace& space,
+                                  std::size_t maxAssociations, Diagnostics& diagnostics);
         std::vector<fem::DofIndex> dofs_; //!< 严格递增DOF。
         std::vector<double> temperatures_; //!< 与DOF等长。
         std::vector<std::size_t> sourceOffsets_{0}; //!< 每个DOF来源段。
@@ -211,9 +212,9 @@ namespace emberfield::problem {
 
     private:
         NaturalBoundaryTerm() = default; //!< 仅条件工厂候选。
-        friend ConditionPreparationResult prepareConditions(std::shared_ptr<const BoundCase>,
-                                                            std::shared_ptr<const fem::FiniteElementSpace>,
-                                                            const PreparationOptions&);
+        friend ConditionPreparationResult prepareConditions(std::shared_ptr<const BoundCase> bound,
+                                                            std::shared_ptr<const fem::FiniteElementSpace> space,
+                                                            const PreparationOptions& options);
         std::size_t definitionIndex_{}; //!< 定义行。
         std::size_t facetIndex_{}; //!< 外侧行。
         mesh::FacetUse use_; //!< 母单元侧。
@@ -320,9 +321,9 @@ namespace emberfield::problem {
 
     private:
         PreparedConditions() = default; //!< 仅工厂候选。
-        friend ConditionPreparationResult prepareConditions(std::shared_ptr<const BoundCase>,
-                                                            std::shared_ptr<const fem::FiniteElementSpace>,
-                                                            const PreparationOptions&);
+        friend ConditionPreparationResult prepareConditions(std::shared_ptr<const BoundCase> bound,
+                                                            std::shared_ptr<const fem::FiniteElementSpace> space,
+                                                            const PreparationOptions& options);
         std::shared_ptr<const BoundCase> bound_; //!< 定义共享所有权。
         std::shared_ptr<const fem::FiniteElementSpace> space_; //!< 同源空间。
         std::vector<std::size_t> materialIndices_; //!< 逐活动行材料。
@@ -366,9 +367,9 @@ namespace emberfield::problem {
         [[nodiscard]] bool ok() const noexcept { return conditions_ && !diagnostics_.hasErrors(); }
 
     private:
-        friend ConditionPreparationResult prepareConditions(std::shared_ptr<const BoundCase>,
-                                                            std::shared_ptr<const fem::FiniteElementSpace>,
-                                                            const PreparationOptions&);
+        friend ConditionPreparationResult prepareConditions(std::shared_ptr<const BoundCase> bound,
+                                                            std::shared_ptr<const fem::FiniteElementSpace> space,
+                                                            const PreparationOptions& options);
         std::shared_ptr<const PreparedConditions> conditions_; //!< 仅全成功非空。
         Diagnostics diagnostics_; //!< 限长诊断。
     };

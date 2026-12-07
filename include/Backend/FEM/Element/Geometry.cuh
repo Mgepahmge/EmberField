@@ -212,7 +212,8 @@ namespace emberfield::fem {
 
     private:
         AffineCellGeometry() = default; //!< 工厂候选，无公开非法状态。
-        friend AffineCellGeometry buildCellGeometry(const FiniteElementSpace&, std::size_t, const GeometryOptions&);
+        friend AffineCellGeometry buildCellGeometry(const FiniteElementSpace& space, std::size_t cellRow,
+                                                    const GeometryOptions& options);
         mesh::CellRef cell_; //!< 母单元身份。
         unsigned dimension_{}; //!< 维数。
         std::vector<std::array<double, 3>> vertices_; //!< 原顺序的米制顶点。
@@ -282,8 +283,9 @@ namespace emberfield::fem {
 
     private:
         FacetGeometry() = default; //!< 仅工厂候选。
-        friend FacetGeometry buildFacetGeometry(const FiniteElementSpace&, const AffineCellGeometry&, std::size_t,
-                                                const GeometryOptions&);
+        friend FacetGeometry buildFacetGeometry(const FiniteElementSpace& space, const AffineCellGeometry& cell,
+                                                std::size_t localSide,
+                                                const GeometryOptions& options);
         mesh::FacetUse use_; //!< 母元局部侧。
         unsigned dimension_{}; //!< 母元维数。
         std::vector<std::size_t> parentLocalDofs_; //!< 有序迹到母局部映射。

@@ -200,9 +200,9 @@ namespace emberfield::problem {
         [[nodiscard]] const std::shared_ptr<const BoundCase>& bound() const noexcept { return conditions_->bound(); }
 
     private:
-        friend PreparationResult prepareThermalCase(std::shared_ptr<const BoundCase>,
-                                                    std::shared_ptr<const fem::FiniteElementSpace>,
-                                                    const PreparationOptions&);
+        friend PreparationResult prepareThermalCase(std::shared_ptr<const BoundCase> bound,
+                                                    std::shared_ptr<const fem::FiniteElementSpace> space,
+                                                    const PreparationOptions& options);
         PreparedThermalCase() = default; //!< 仅联合工厂候选。
         std::shared_ptr<const fem::PreparedGeometry> geometry_; //!< 同一空间上的几何。
         std::shared_ptr<const PreparedConditions> conditions_; //!< 同一空间上的物理关联。
@@ -257,9 +257,9 @@ namespace emberfield::problem {
         }
 
     private:
-        friend PreparationResult prepareThermalCase(std::shared_ptr<const BoundCase>,
-                                                    std::shared_ptr<const fem::FiniteElementSpace>,
-                                                    const PreparationOptions&);
+        friend PreparationResult prepareThermalCase(std::shared_ptr<const BoundCase> bound,
+                                                    std::shared_ptr<const fem::FiniteElementSpace> space,
+                                                    const PreparationOptions& options);
         std::shared_ptr<const PreparedThermalCase> prepared_; //!< 全通过才非空。
         Diagnostics diagnostics_; //!< 限长且保留失败标志。
         std::array<StageStatus, 3> stages_{StageStatus::NotRun, StageStatus::NotRun,
@@ -301,8 +301,8 @@ namespace emberfield::problem {
         [[nodiscard]] const thermal::LocalVector& load() const noexcept { return load_; }
 
     private:
-        friend ThermalCellTerms evaluateCellTerms(const PreparedThermalCase&, std::size_t,
-                                                  const EvaluatedThermalState*);
+        friend ThermalCellTerms evaluateCellTerms(const PreparedThermalCase& prepared, std::size_t cellRow,
+                                                  const EvaluatedThermalState* state);
         /*!
          * @brief 接收同一母元及局部顺序的体积分结果。
          * @param[in] row 来源活动行。

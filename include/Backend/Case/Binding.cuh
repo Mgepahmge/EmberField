@@ -143,7 +143,8 @@ namespace emberfield::problem {
          * @param[in] data 准备发布的网格所有权、定义快照和关系表。
          */
         explicit BoundCase(BindingData data) : data_(std::move(data)) {}
-        friend BindResult bindCase(const CaseDefinition&, std::shared_ptr<const mesh::Mesh>, CaseLimits);
+        friend BindResult bindCase(const CaseDefinition& definition, std::shared_ptr<const mesh::Mesh> mesh,
+                                   CaseLimits limits);
         BindingData data_; //!< 不可变公开的拥有数据。
     };
     /**

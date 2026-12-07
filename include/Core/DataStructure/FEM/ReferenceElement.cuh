@@ -109,7 +109,7 @@ namespace emberfield::fem {
          */
         ReferenceElement(ElementKey key, unsigned dimension, std::vector<std::array<double, 3>> points,
                          std::vector<std::size_t> offsets, std::vector<std::size_t> facets);
-        friend const ReferenceElement& referenceElement(const ElementKey&);
+        friend const ReferenceElement& referenceElement(const ElementKey& key);
         ElementKey key_; //!< 完整有限元键。
         unsigned dimension_; //!< 参考维数。
         std::vector<std::array<double, 3>> interpolationPoints_; //!< 有序插值节点。

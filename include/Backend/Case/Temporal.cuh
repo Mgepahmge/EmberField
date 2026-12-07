@@ -53,7 +53,8 @@ namespace emberfield::problem {
     private:
         ThermalEvolutionPlan() = default; //!< 仅工厂构造合法计划。
         friend std::shared_ptr<const ThermalEvolutionPlan>
-            buildThermalEvolutionPlan(std::shared_ptr<const PreparedThermalCase>, ThermalAssemblyOptions);
+            buildThermalEvolutionPlan(std::shared_ptr<const PreparedThermalCase> prepared,
+                                      ThermalAssemblyOptions options);
         std::shared_ptr<const ThermalAssemblyPlan> assemblyPlan_; //!< 全部固定离散关联。
         std::vector<double> events_; //!< 闭区间内时间表节点。
     };
@@ -114,7 +115,8 @@ namespace emberfield::problem {
 
     private:
         EvaluatedThermalState() = default; //!< 仅完整求值工厂构造。
-        friend EvaluatedThermalState evaluateThermalState(std::shared_ptr<const ThermalEvolutionPlan>, double);
+        friend EvaluatedThermalState evaluateThermalState(std::shared_ptr<const ThermalEvolutionPlan> plan,
+                                                          double time);
         std::shared_ptr<const ThermalEvolutionPlan> plan_; //!< 来源所有权。
         double time_{}; //!< 快照时刻。
         std::vector<double> sources_, //!< 体热源在当前时刻的值。

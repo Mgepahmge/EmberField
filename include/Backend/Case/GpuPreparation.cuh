@@ -120,8 +120,9 @@ namespace emberfield::problem {
         [[nodiscard]] const thermal::GpuLocalVectorBatch& load() const noexcept { return load_; }
 
     private:
-        friend GpuThermalCellTerms evaluateCellBatch(const PreparedThermalCase&, std::span<const std::size_t>,
-                                                     thermal::GpuBatchLimits, const EvaluatedThermalState*);
+        friend GpuThermalCellTerms evaluateCellBatch(const PreparedThermalCase& prepared,
+                                                     std::span<const std::size_t> cellRows,
+                                                     thermal::GpuBatchLimits limits, const EvaluatedThermalState* state);
         /*!
          * @brief 接管同批顺序的活动行和设备体积分贡献。
          * @param[in] rows 活动行序列。
@@ -177,8 +178,9 @@ namespace emberfield::problem {
         [[nodiscard]] const Contribution& contribution() const noexcept { return contribution_; }
 
     private:
-        friend GpuThermalBoundaryTerms evaluateBoundaryBatch(const PreparedThermalCase&, std::span<const std::size_t>,
-                                                             thermal::GpuBatchLimits, const EvaluatedThermalState*);
+        friend GpuThermalBoundaryTerms evaluateBoundaryBatch(const PreparedThermalCase& prepared,
+                                                             std::span<const std::size_t> naturalTermIndices,
+                                                             thermal::GpuBatchLimits limits, const EvaluatedThermalState* state);
         /*!
          * @brief 接管自然项索引和同序设备贡献。
          * @param[in] rows 自然项索引序列。

@@ -84,7 +84,7 @@ namespace emberfield::fem {
         QuadratureRule(mesh::CellFamily family, unsigned degree, std::vector<std::array<double, 3>> points,
                        std::vector<double> weights) :
             family_(family), exactDegree_(degree), points_(std::move(points)), weights_(std::move(weights)) {}
-        friend const QuadratureRule& quadratureRule(mesh::CellFamily, unsigned);
+        friend const QuadratureRule& quadratureRule(mesh::CellFamily family, unsigned degree);
         mesh::CellFamily family_; //!< 参考域族。
         unsigned exactDegree_; //!< 实际多项式精确度。
         std::vector<std::array<double, 3>> points_; //!< 参考坐标。
