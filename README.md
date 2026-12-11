@@ -11,6 +11,21 @@ EmberField 是本科毕业设计“基于有限元的热力学仿真求解器设
 - 实现稀疏线性方程组求解与时间步进，计算稳态和瞬态温度场。
 - 提供算例配置、求解及结果导出接口，通过典型算例验证精度与性能。
 
+## 求解算法
+
+| 算法 | 类型 | 平滑器 | 预条件子 | 求解器 |
+| --- | --- | :---: | :---: | :---: |
+| 共轭梯度法（CG / PCG） | Krylov 子空间 | ✅ | ❌ | ✅ |
+| 稳定双共轭梯度法（BiCGStab） | Krylov 子空间 | ✅ | ❌ | ✅ |
+| Richardson | 定常迭代 | ❌ | ❌ | ✅ |
+| Jacobi | 定常迭代 | ✅ | ✅ | ❌ |
+| 分块 SOR（正向 / 反向） | 定常迭代 | ✅ | ✅ | ❌ |
+| 分块对称 SOR（SSOR） | 定常迭代 | ✅ | ✅ | ❌ |
+| 分块 Cholesky | 直接分解 | ✅ | ✅ | ❌ |
+| 对角缩放（Diagonal） | 对角近似 | ❌ | ✅ | ❌ |
+| 代数多重网格（AMG） | 多重网格 | ❌ | ✅ | ❌ |
+| 恒等操作（Identity） | 恒等映射 | ✅ | ✅ | ❌ |
+
 ## 项目结构
 
 ```text
@@ -32,7 +47,9 @@ EmberField/
 
 | 依赖 | 版本与兼容性要求 | 用途与获取方式 | 说明 |
 | --- | --- | --- | --- |
-| CUDA Toolkit 与 NVCC | **12.0 或更新版本** | 构建必需；使用同一套 Toolkit 提供的 NVCC、CUDA Runtime、cuBLAS 和 cuSPARSE | 12.0 是 NVCC 最早支持 C++20 的版本；使用其他版本 NVCC 时，须自行查询对应版本的 HOST 编译器支持范围和驱动要求 |
+| CUDA Toolkit 与 NVCC | **12.0 或更新版本** | 构建必需；使用同一套 Toolkit 提供的 NVCC、CUDA Runtime、cuSPARSE 和 cuBLAS | 12.0 是 NVCC 最早支持 C++20 的版本；使用其他版本 NVCC 时，须自行查询对应版本的 HOST 编译器支持范围和驱动要求 |
+| cuSPARSE | 使用所选 CUDA Toolkit 内附版本 | 稀疏线性代数基础运算 | 包含在 CUDA Toolkit 中，无需另行安装 |
+| cuBLAS | 使用所选 CUDA Toolkit 内附版本 | 线性代数基础运算 | 包含在 CUDA Toolkit 中，无需另行安装 |
 | GCC/G++（Linux） | NVCC 12.0：**GCC/G++ 10 至 12.1** | 构建必需；GCC 与 G++ 使用匹配版本 | C++20 要求 GCC 10 起；12.2.1 为实验支持，建议选择正式支持的版本 |
 | MSVC（Windows） | NVCC 12.0：**Visual Studio 2022 / MSVC 19.3x** | 构建必需；安装对应的 Visual Studio C++ 工具集与 Windows SDK | 建议 VS 2022 17.4，修复了早期版本的 C++20 `<complex>` / `std::_Bit_cast` 编译问题 |
 | CMake | **3.24 或更新版本** | 配置、构建与安装必需 | 项目配置规定的最低版本 |
@@ -42,6 +59,7 @@ EmberField/
 | Bash | 可执行项目中的 Bash 脚本 | 使用文档构建脚本时需要 | 也可通过 CMake 的 `docs` 目标生成文档 |
 | picojson | 使用源码内附版本 | JSON 解析；位于 `third-party/picojson/` | 随项目发布，无需另行安装 |
 | CLI11 | **2.6.1**，源码内附 | 命令行解析；位于 `third-party/CLI11/` | 随项目发布，无需另行安装 |
+| FTXUI | 仅 Linux，使用源码内附版本 | 交互式终端界面；位于 `third-party/ftxui/` | 随项目发布，无需另行安装 |
 
 ## 构建与运行
 
@@ -105,10 +123,6 @@ cmake --build build --target docs
 ## 贡献
 
 本项目用于个人本科毕业设计，原则上不接受任何外部贡献，包括代码、文档或其他形式的提交；请勿提交 Pull Request。
-
-## 算法参考
-
-Jacobi、AMG 与 BiCGStab 部分的算法组织参考作者 Mgepahmge 的非公开项目 **YHAMG-GPU**。该参考项目不作为公开依赖分发。
 
 ## 许可证
 

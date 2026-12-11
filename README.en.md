@@ -8,8 +8,23 @@ EmberField is the code project for an undergraduate thesis on the design and imp
 
 - Model steady-state and transient heat conduction with meshes, material properties, heat sources, and boundary conditions.
 - Implement finite-element discretization, element matrices, GPU-accelerated global sparse assembly, and boundary-condition handling.
-- Solve sparse linear systems and advance transient temperature fields in time.
+- Solve sparse linear systems to compute steady-state temperature fields and use time stepping to compute transient temperature fields.
 - Provide case configuration, solver execution, and result export interfaces, with representative accuracy and performance tests.
+
+## Solver Algorithms
+
+| Algorithm | Type | Smoother | Preconditioner | Solver |
+| --- | --- | :---: | :---: | :---: |
+| Conjugate Gradient (CG / PCG) | Krylov subspace | ✅ | ❌ | ✅ |
+| Stabilized BiConjugate Gradient (BiCGStab) | Krylov subspace | ✅ | ❌ | ✅ |
+| Richardson | Stationary iteration | ❌ | ❌ | ✅ |
+| Jacobi | Stationary iteration | ✅ | ✅ | ❌ |
+| Block SOR (forward / backward) | Stationary iteration | ✅ | ✅ | ❌ |
+| Block Symmetric SOR (SSOR) | Stationary iteration | ✅ | ✅ | ❌ |
+| Block Cholesky | Direct factorization | ✅ | ✅ | ❌ |
+| Diagonal Scaling | Diagonal approximation | ❌ | ✅ | ❌ |
+| Algebraic Multigrid (AMG) | Multigrid | ❌ | ✅ | ❌ |
+| Identity | Identity mapping | ✅ | ✅ | ❌ |
 
 ## Project Layout
 
@@ -32,7 +47,9 @@ EmberField/
 
 | Dependency | Version and compatibility | Purpose and availability | Notes |
 | --- | --- | --- | --- |
-| CUDA Toolkit and NVCC | **12.0 or later** | Required to build; use the same Toolkit for NVCC, CUDA Runtime, cuBLAS, and cuSPARSE | NVCC 12.0 is the first release supporting C++20. For other NVCC versions, check their supported host compilers and driver requirements. |
+| CUDA Toolkit and NVCC | **12.0 or later** | Required to build; use the same Toolkit for NVCC, CUDA Runtime, cuSPARSE, and cuBLAS | NVCC 12.0 is the first release supporting C++20. For other NVCC versions, check their supported host compilers and driver requirements. |
+| cuSPARSE | Version bundled with the selected CUDA Toolkit | Basic sparse linear algebra operations | Included in the CUDA Toolkit. No separate installation required. |
+| cuBLAS | Version bundled with the selected CUDA Toolkit | Basic linear algebra operations | Included in the CUDA Toolkit. No separate installation required. |
 | GCC/G++ (Linux) | With NVCC 12.0: **GCC/G++ 10 through 12.1** | Required to build; use matching GCC and G++ versions | GCC 10 or later is needed for C++20. GCC 12.2.1 support is experimental; use an officially supported version. |
 | MSVC (Windows) | With NVCC 12.0: **Visual Studio 2022 / MSVC 19.3x** | Required to build; install the matching Visual Studio C++ tools and Windows SDK | Visual Studio 2022 17.4 is recommended because it fixes earlier C++20 complex and bit-cast compilation issues. |
 | CMake | **3.24 or later** | Required to configure, build, and install | Minimum specified by this project. |
@@ -42,6 +59,7 @@ EmberField/
 | Bash | A Bash implementation capable of running project scripts | Needed for the documentation build script | The CMake docs target is an alternative. |
 | picojson | Vendored source version | JSON parser in third-party/picojson/ | No separate installation. |
 | CLI11 | **2.6.1**, vendored source | Command-line parser in third-party/CLI11/ | No separate installation. |
+| FTXUI | Linux only, vendored source | Interactive terminal interface in `third-party/ftxui/` | Shipped with the project. No separate installation required. |
 
 ## Build and Run
 
@@ -69,7 +87,7 @@ cmake -S . -B build \
   -DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=/path/to/googletest
 ~~~
 
-The command `emberfield <case.json> [--output-root path] [--output folder]` loads and solves a case, then creates a result directory. By default, `output-root` is the executable's directory and `output` is the case file's stem. Together, these options override `output.directory` in the case configuration. See the [Chinese User Guide](docs/user_guide.md) for the complete input and output contract.
+The command `emberfield <case.json> [--output-root path] [--output folder]` loads and solves a case, then creates a result directory. By default, `output-root` is the executable's directory and `output` is the case file's stem. Together, these options override `output.directory` in the case configuration. See the [Chinese User Guide](docs/user_guide.md) for configuration details, resource policies, and the public API.
 
 ## Install
 
@@ -105,10 +123,6 @@ cmake --build build --target docs
 ## Contributions
 
 This is an individual undergraduate thesis project. External contributions, including code and documentation, are generally not accepted; please do not open pull requests.
-
-## Algorithm Reference
-
-The organization of the Jacobi, AMG, and BiCGStab algorithms draws on **YHAMG-GPU**, a non-public project by Mgepahmge. It is not distributed as a public dependency.
 
 ## License
 
