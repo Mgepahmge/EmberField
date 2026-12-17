@@ -25,6 +25,9 @@ EmberField is the code project for an undergraduate thesis on the design and imp
 | Diagonal Scaling | Diagonal approximation | ❌ | ✅ | ❌ |
 | Algebraic Multigrid (AMG) | Multigrid | ❌ | ✅ | ❌ |
 | Identity | Identity mapping | ✅ | ✅ | ❌ |
+| Chebyshev Semi-Iteration | Polynomial iteration | Planned | Planned | Planned |
+| Factorized Sparse Approximate Inverse (FSAI) | Sparse approximate inverse | ❌ | Planned | ❌ |
+| GMRES | Krylov subspace | ❌ | ❌ | Planned |
 
 ## Project Layout
 
