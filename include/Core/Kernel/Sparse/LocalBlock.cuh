@@ -15,32 +15,13 @@
 #include <Core/DataStructure/Scalar.cuh>
 #include <Core/DataStructure/Solver/BlockAction.cuh>
 #include <Core/DataStructure/Storage/CsrMatrix.cuh>
+#include <Core/Kernel/Sparse/CsrIndex.cuh>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 namespace emberfield::kernels::local {
     using preconditioner::detail::BlockAction;
-    /*!
-     * @brief 从原始设备缓冲读取一个 32 位或 64 位 CSR 索引。
-     *
-     * @details 按索引宽度移动 4 或 8 字节并复制到对应的有符号整数，再转换为 size_t。调用者保证索引非负且可由 size_t
-     * 表示。
-     *
-     * @param[in] p 设备结构数组首地址。
-     * @param[in] i 要读取的元素位置。
-     * @param[in] wide 为真时读取 int64_t，否则读取 int32_t。
-     * @return 转换后的索引。
-     */
-    __device__ std::size_t indexAt(const void* p, std::size_t i, bool wide) {
-        if (wide) {
-            std::int64_t v;
-            memcpy(&v, static_cast<const unsigned char*>(p) + i * 8, 8);
-            return static_cast<std::size_t>(v);
-        }
-        std::int32_t v;
-        memcpy(&v, static_cast<const unsigned char*>(p) + i * 4, 4);
-        return static_cast<std::size_t>(v);
-    }
+    using sparse::indexAt;
 
     /*!
      * @brief 提取各行对角倒数，并记录不适合局部预条件的行。

@@ -23,6 +23,12 @@ namespace emberfield::operators {
      * 查询并分配默认 SpMV 算法的暂存。任一规模为零时矩阵描述符保持为空，
      * 乘法原语随后采用清零路径。
      *
+     * @par 与上级资源预算配合
+     * 构造方可传入一份候选余额，为多个描述符组合累计计量库查询得到的显式工作区。
+     * 每份资源只在其工作区分配成功后扣除相应字节。占位向量和库对象的开销
+     * 由上级按各自的计量规则处理。两份资源可复用同一个主机余额变量，
+     * 但各自持有独立的 cuSPARSE 句柄、描述符和工作区。
+     *
      * @par 生存期及串行调用
      * view 借出矩阵、句柄、描述符、工作区、设备编号及默认流。每个乘法调用重绑同一对
      * 向量描述符。视图副本共享其可写状态，调用者须串行使用，确保矩阵地址和存储在
@@ -50,13 +56,17 @@ namespace emberfield::operators {
          * @details 创建占位向量及 cuSPARSE 句柄，记录当前设备。
          * 非空模式依次建立矩阵描述符、输入描述符和输出描述符，再借出视图查询工作区并分配。
          * 空模式仍保留矩阵借用、占位向量及句柄。RAII 成员负责失败时的资源释放。
+         * 传入有效余额时，查询取得的工作区容量超过余额即停止构造。分配成功后扣减余额，
+         * 空模式和空预算指针均无需扣减。预算指针只在构造期间使用。
          *
          * @param[in] matrix 本对象借用的规范设备 CSR。
+         * @param[in,out] workspaceBudget 可空的主机字节计数指针，仅用于本次显式 SpMV 暂存。
          * @pre 当前设备为矩阵设备，矩阵及其存储在资源使用期间保持有效。
+         * @throws std::length_error 查询得到的工作区容量超过给定预算，或占位向量字节数溢出。
          * @throws CudaError 查询设备、分配或运行时操作失败。
          * @throws std::runtime_error cuSPARSE 句柄、描述符或暂存查询失败。
          */
-        explicit SpmvResources(const CsrMatrix<T, I>& matrix) :
+        explicit SpmvResources(const CsrMatrix<T, I>& matrix, std::size_t* workspaceBudget = nullptr) :
             matrix_(matrix), input_(matrix.columnCount()), output_(matrix.rowCount()) {
             execution::check(cudaGetDevice(&device_), "cudaGetDevice");
             if (matrix.rowCount() && matrix.columnCount() && matrix.nonZeroCount()) {
@@ -67,7 +77,14 @@ namespace emberfield::operators {
                 execution::check(cusparseCreateDnVec(outputDescriptor_.address(), output_.size(), output_.deviceData(),
                                                      execution::dataType<T>()),
                                  "cusparseCreateDnVec");
-                workspace_ = CudaBuffer<std::byte>(spmvWorkspaceSize(view()));
+                const auto bytes = spmvWorkspaceSize(view());
+                if (workspaceBudget && bytes > *workspaceBudget) {
+                    throw std::length_error("SpMV workspace exceeds device budget");
+                }
+                workspace_ = CudaBuffer<std::byte>(bytes);
+                if (workspaceBudget) {
+                    *workspaceBudget -= bytes;
+                }
             }
         }
 

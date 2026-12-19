@@ -5,6 +5,7 @@
 #include <Backend/Solver/Preconditioner/BlockSor.cuh>
 #include <Backend/Solver/Preconditioner/BlockSsor.cuh>
 #include <Backend/Solver/Preconditioner/Diagonal.cuh>
+#include <Backend/Solver/Preconditioner/Fsai.cuh>
 #include <Backend/Solver/Preconditioner/Identity.cuh>
 #include <Backend/Solver/Preconditioner/Jacobi.cuh>
 #include <Backend/Solver/Smoother/BlockCholesky.cuh>
@@ -91,7 +92,7 @@ namespace {
         std::vector<double>& inputs_;
     };
 
-    TEST_F(LocalPreconditioner, IndependentSmoothingStagesComposeWithAllFourCorrections) {
+    TEST_F(LocalPreconditioner, IndependentSmoothingStagesComposeWithCorrections) {
         const auto a = matrix<double>({2.0}, 1);
         int preSetups = 0, postSetups = 0;
         std::vector<double> preInputs, postInputs;
@@ -106,8 +107,9 @@ namespace {
         const JacobiPreOptions<double> jacobiOptions{2, 0.5};
         JacobiPreconditioner<double> jacobi(jacobiOptions, factories);
         BlockSsor<double> block({}, factories);
-        const std::array<Preconditioner<double>*, 4> actions{&identity, &diagonal, &jacobi, &block};
-        const std::array expected{5.5, 4.5, 4.25, 4.5};
+        Fsai<double> fsai({}, factories);
+        const std::array<Preconditioner<double>*, 5> actions{&identity, &diagonal, &jacobi, &block, &fsai};
+        const std::array expected{5.5, 4.5, 4.25, 4.5, 4.5};
         const std::array rhs{6.0};
         Vector<double> x(rhs);
         for (std::size_t i = 0; i < actions.size(); ++i) {
@@ -120,10 +122,10 @@ namespace {
                 EXPECT_DOUBLE_EQ(result.front(), expected[i]);
             }
         }
-        EXPECT_EQ(preSetups, 4);
-        EXPECT_EQ(postSetups, 4);
-        EXPECT_EQ(preInputs, std::vector<double>(16, 6.0));
-        EXPECT_EQ(postInputs, std::vector<double>(24, 6.0));
+        EXPECT_EQ(preSetups, 5);
+        EXPECT_EQ(postSetups, 5);
+        EXPECT_EQ(preInputs, std::vector<double>(20, 6.0));
+        EXPECT_EQ(postInputs, std::vector<double>(30, 6.0));
     }
 
     TEST_F(LocalPreconditioner, FailedSmootherSetupPreservesPreviousCorrectionAndZeroSkipsFactory) {
@@ -210,6 +212,72 @@ namespace {
         exercise.template operator()<double, std::int64_t>();
         exercise.template operator()<double, long long>();
     }
+    TEST_F(LocalPreconditioner, FsaiOverlappingPatternMatchesReferenceAndAliases) {
+        const auto exercise = []<linalg::Scalar T, CsrIndex I>() {
+            const auto a = matrix<T, I>({2, -1, 0, -1, 2, -1, 0, -1, 2}, 3);
+            Fsai<T, I> action;
+            action.setup(a);
+            Vector<T> rhs(std::vector<T>{1, 2, 3}, PinnedMemory{});
+            action.apply(rhs, rhs);
+            const auto actual = linalg::detail::hostCopy(rhs);
+            const T tolerance = 16 * std::numeric_limits<T>::epsilon();
+            // 末行只选择列 1，并在该列与第 1 行重叠。
+            EXPECT_NEAR(actual[0], T(4) / T(3), tolerance);
+            EXPECT_NEAR(actual[1], T(3), tolerance);
+            EXPECT_NEAR(actual[2], T(8) / T(3), tolerance);
+            EXPECT_EQ(rhs.memoryType(), MemoryType::Pinned);
+        };
+        exercise.template operator()<float, int>();
+        exercise.template operator()<double, std::int64_t>();
+    }
+
+    TEST_F(LocalPreconditioner, FsaiFullPatternAndDiagonalLimit) {
+        auto a = matrix<double>({4, 1, 2, 1, 3, 1, 2, 1, 5}, 3);
+        const std::vector<double> expected{1, 2, -1};
+        Vector<double> rhs(std::vector<double>{4, 6, -1}), x(3);
+        Fsai<double> full;
+        EXPECT_THROW(full.apply(rhs, x), std::logic_error);
+        full.setup(a);
+        full.apply(rhs, x);
+        auto actual = linalg::detail::hostCopy(x);
+        for (int i = 0; i < 3; ++i) {
+            EXPECT_NEAR(actual[i], expected[i], 2e-14);
+        }
+
+        EXPECT_THROW(full.setup(matrix<double>({1, 2, 2, 1}, 2)), std::invalid_argument);
+        EXPECT_THROW(full.setup(matrix<double>({2, 1, 0, 2}, 2)), std::invalid_argument);
+        full.apply(rhs, x);
+        EXPECT_EQ(linalg::detail::hostCopy(x), actual);
+
+        FsaiPreOptions<double> options;
+        options.maxRowEntries_ = 1;
+        Fsai<double> diagonal(options);
+        diagonal.setup(a);
+        diagonal.apply(rhs, x);
+        actual = linalg::detail::hostCopy(x);
+        EXPECT_NEAR(actual[0], 1, 2e-14);
+        EXPECT_NEAR(actual[1], 2, 2e-14);
+        EXPECT_NEAR(actual[2], -.2, 2e-14);
+
+        options.maxDeviceBytes_ = 1;
+        Fsai<double> tiny(options);
+        EXPECT_THROW(tiny.setup(a), std::length_error);
+    }
+
+    TEST_F(LocalPreconditioner, FsaiSelectsNormalizedStrongestNeighbor) {
+        const auto a = matrix<double>({16, 0, 2, 0, 1, 1, 2, 1, 4}, 3);
+        FsaiPreOptions<double> options;
+        options.maxRowEntries_ = 2;
+        Fsai<double> action(options);
+        action.setup(a);
+        Vector<double> rhs(std::vector<double>{16, 2, 5}), x(3);
+        action.apply(rhs, x);
+        const auto actual = linalg::detail::hostCopy(x);
+        EXPECT_NEAR(actual[0], 1, 2e-14);
+        EXPECT_NEAR(actual[1], 1, 2e-14);
+        EXPECT_NEAR(actual[2], 1, 2e-14);
+    }
+
     TEST_F(LocalPreconditioner, CholeskySolvesEachPrincipalBlockAndFullBlock) {
         for (int block : {1, 2, 5}) {
             BlockCholeskyPreOptions o;

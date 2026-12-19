@@ -121,4 +121,26 @@ namespace emberfield {
         int sweeps_{2}; //!< 一次应用的固定更新次数，至少为 1，默认 2。
         T spectralLowerFraction_{T(0.1)}; //!< 自动选段时下端点与上端点的比例，取 (0, 1)，显式区间忽略。
     };
+    /**
+     * @struct emberfield::FsaiPreOptions
+     * @brief 配置 FSAI 因子的每行存储上限和主体准备预算。
+     *
+     * @details 行宽包含对角。取 1 时主体只进行正对角逆缩放。增大上限允许保留更多
+     * 一跳下三角邻居，也可能增加局部分解和两次 SpMV 的工作量。实际行宽还取决于
+     * 输入行中可选的非零邻居。
+     *
+     * maxDeviceBytes_ 默认 512 MiB，以字节限制一次候选准备累计计量的显式分配。
+     * 计量包括输入快照估计、因子及转置、显式构造和 SpMV 暂存，以及预先保留的向量容量。
+     * 候选与旧状态并存、规范化内部临时区、库隐藏分配和可选平滑资源可产生额外显存开销。
+     * 前后平滑另由 Fsai 构造时传入的工厂及次数决定。
+     *
+     * @tparam T 与预条件子匹配的实数精度，支持 float 和 double。
+     * @see emberfield::Fsai
+     * @see emberfield::PreconditionerSmootherFactories
+     */
+    template <linalg::Scalar T>
+    struct FsaiPreOptions {
+        int maxRowEntries_{16}; //!< 含对角的每行存储上限，取 1 至 16，默认 16。
+        std::size_t maxDeviceBytes_{536870912}; //!< 候选主体的累计计量预算，单位为字节，须为正。
+    };
 } // namespace emberfield

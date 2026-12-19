@@ -5,6 +5,7 @@
 #include <Backend/Solver/Preconditioner/BlockSor.cuh>
 #include <Backend/Solver/Preconditioner/BlockSsor.cuh>
 #include <Backend/Solver/Preconditioner/Diagonal.cuh>
+#include <Backend/Solver/Preconditioner/Fsai.cuh>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -27,6 +28,9 @@ namespace {
         }
         if (kind == "diagonal") {
             return std::make_unique<DiagonalPreconditioner<double>>();
+        }
+        if (kind == "fsai") {
+            return std::make_unique<Fsai<double>>();
         }
         if (kind == "sor" || kind == "backwardSor") {
             BlockSorPreOptions<double> o;
@@ -86,17 +90,20 @@ int main(int argc, char** argv) {
         std::cout << "side,rows,nnz,horizontal,block,kind,method,repeat,pc_setup_ms,apply_ms,solver_setup_ms,solve_ms,"
                      "iterations,relative_residual,max_error,converged\n"
                   << std::setprecision(12);
-        for (const std::string kind : {"identity", "diagonal", "sor", "backwardSor", "ssor", "cholesky"}) {
+        for (const std::string kind : {"identity", "diagonal", "sor", "backwardSor", "ssor", "cholesky", "fsai"}) {
             for (int repeat = -1; repeat < repeats; ++repeat) {
                 auto pc = make(kind, block);
                 auto start = Clock::now();
                 pc->setup(a);
+                execution::check(cudaDeviceSynchronize(), "benchmark preconditioner setup");
                 const double pcSetup = milliseconds(start);
                 pc->apply(rhs, r);
+                execution::check(cudaDeviceSynchronize(), "benchmark preconditioner warmup");
                 start = Clock::now();
                 for (int k = 0; k < 100; ++k) {
                     pc->apply(rhs, r);
                 }
+                execution::check(cudaDeviceSynchronize(), "benchmark preconditioner apply");
                 const double apply = milliseconds(start) / 100.;
                 const bool nonsymmetric = kind == "sor" || kind == "backwardSor";
                 std::unique_ptr<Solver<double>> solver;
@@ -114,10 +121,13 @@ int main(int argc, char** argv) {
                 }
                 start = Clock::now();
                 solver->setup(a);
+                execution::check(cudaDeviceSynchronize(), "benchmark solver setup");
                 const double setup = milliseconds(start);
                 x.copyFromHost(zero);
+                execution::check(cudaDeviceSynchronize(), "benchmark initial guess");
                 start = Clock::now();
                 const auto result = solver->apply(rhs, x);
+                execution::check(cudaDeviceSynchronize(), "benchmark solve");
                 const double solve = milliseconds(start);
                 check.residual(rhs, x, r);
                 const double residual = check.norm(r) / check.norm(rhs);

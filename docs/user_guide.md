@@ -145,6 +145,20 @@ emberfield::SolveResult<double> solveWithChebyshev(const emberfield::CsrMatrix<d
 
 分块预条件子分别使用 `BlockSor`、`BlockSsor` 和 `BlockCholesky`，头文件位于 `Backend/Solver/Preconditioner/`。分块平滑器使用同名头文件，位于 `Backend/Solver/Smoother/`，类名分别为 `BlockSorSmoother`、`BlockSsorSmoother` 和 `BlockCholeskySmoother`。配置类型定义在各目录的 `Options.cuh` 中。正向和反向 SOR 通过 `BlockSorPreOptions::backward_` 或 `BlockSorSmrOptions::backward_` 选择。
 
+因子化稀疏近似逆预条件子通过 Backend C++ API 使用，头文件为 `Backend/Solver/Preconditioner/Fsai.cuh`。传给 `setup(matrix)` 的矩阵必须非空且对称正定。输入 CSR 支持 32 位和 64 位索引，生成的因子须满足 32 位容量限制。`FsaiPreOptions::maxRowEntries_` 包含对角项，取值为 1 至 16，默认 16。可通过构造函数独立指定前后平滑工厂。
+
+~~~cpp
+#include <Backend/Solver/Preconditioner/Fsai.cuh>
+
+emberfield::FsaiPreOptions<double> options;
+options.maxRowEntries_ = 8;
+emberfield::Fsai<double> preconditioner(options);
+preconditioner.setup(matrix);
+preconditioner.apply(rhs, correction);
+~~~
+
+`rhs` 和已分配的 `correction` 应当与矩阵等阶且同设备。`apply` 覆盖输出，矩阵变更后须重新调用 `setup`。
+
 ## CLI
 
 ~~~text

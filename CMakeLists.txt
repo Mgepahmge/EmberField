@@ -49,6 +49,7 @@ add_library(emberfield_core STATIC
     src/Core/Operators/Sparse/System.cu
     src/Core/Operators/Sparse/Checks.cu
     src/Core/Operators/Sparse/LocalBlock.cu
+    src/Core/Operators/Sparse/Fsai.cu
     src/Core/Operators/Sparse/Chebyshev.cu
     src/Core/Operators/Assembly/ThermalElement.cu
     src/Core/Operators/Reduction/ThermalFields.cu
