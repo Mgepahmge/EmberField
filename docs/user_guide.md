@@ -159,6 +159,25 @@ preconditioner.apply(rhs, correction);
 
 `rhs` 和已分配的 `correction` 应当与矩阵等阶且同设备。`apply` 覆盖输出，矩阵变更后须重新调用 `setup`。
 
+GMRES 通过 Backend C++ API 使用，头文件为 `Backend/Solver/Iterative/Gmres.cuh`。
+`GmresSolverOptions` 的 `restart_` 为正整数，默认 30。`maxIterations_` 是跨重启周期累计的总步数上限。
+预条件子默认为恒等，也可向构造函数传入针对原矩阵的固定线性预条件子。矩阵须为非空有限 CSR 方阵，
+右端与已写入初值的解向量须与矩阵等阶、同设备。对同一矩阵的后续右端可复用已完成的准备。
+
+~~~cpp
+#include <Backend/Solver/Iterative/Gmres.cuh>
+
+emberfield::GmresSolverOptions<double> options;
+options.restart_ = 20;
+options.relativeTolerance_ = 1e-8;
+emberfield::Gmres<double> solver(options);
+solver.setup(matrix);
+const auto report = solver.apply(rhs, x);
+if (report.status_ == emberfield::SolveStatus::Converged) {
+    // x 通过真实残差检查。
+}
+~~~
+
 ## CLI
 
 ~~~text

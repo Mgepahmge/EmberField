@@ -50,6 +50,30 @@ namespace emberfield {
 
 
     /**
+     * @struct emberfield::GmresSolverOptions
+     * @brief 配置重启 GMRES 的迭代预算、基维数和停止阈值。
+     *
+     * @details 总预算跨所有重启周期累计，重新调用 apply 时重新计数。
+     * setup 以 restart_、矩阵阶数和 maxIterations_ 的最小值确定基容量。周期长度越大，
+     * 可保留的搜索方向越多，设备基向量和主机小系统的容量也越大。
+     *
+     * 停止阈值为 max(atol, rtol × ||b||₂)，收敛状态由真实残差确认。
+     * 零右端时使用绝对容差。maxIterations_ 为零时只检查初值，仍可能返回收敛。
+     * 选项由构造函数复制并校验，预条件子通过构造函数的独立参数提供。
+     *
+     * @tparam T 向量和容差的实数精度，支持 float 和 double。
+     * @see emberfield::Gmres
+     */
+    template <linalg::Scalar T>
+    struct GmresSolverOptions {
+        int maxIterations_{1000}; //!< Arnoldi 步数总上限，非负，默认 1000。零表示只检查初值。
+        T relativeTolerance_{std::same_as<T, float> ? T(1e-5)
+                                                    : T(1e-8)}; //!< 取 [0, 1)，默认 float 为 1e-5，double 为 1e-8。
+        T absoluteTolerance_{0}; //!< 有限非负，与残差二范数同量纲，默认 0。
+        int restart_{30}; //!< 每周期的 Arnoldi 步数上限，须为正，默认 30。
+    };
+
+    /**
      * @struct emberfield::RichardsonSolverOptions
      * @brief 配置预条件 Richardson 的校正预算、停止阈值和外层松弛。
      *

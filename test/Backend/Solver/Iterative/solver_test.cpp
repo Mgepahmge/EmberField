@@ -1,5 +1,6 @@
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
 #include <Backend/Solver/Iterative/Chebyshev.cuh>
+#include <Backend/Solver/Iterative/Gmres.cuh>
 #include <Backend/Solver/Iterative/Richardson.cuh>
 #include <Backend/Solver/Preconditioner/Amg.cuh>
 #include <Backend/Solver/Preconditioner/BlockSor.cuh>
@@ -55,6 +56,97 @@ namespace {
         }
         return CsrMatrix<T, I>(n, n, offsets, columns, values);
     }
+    TYPED_TEST(SolverTest, gmresRestartsOnNonsymmetricSystemsAndReusesWorkspace) {
+        using T = TypeParam;
+        const auto a = poisson<T, std::int64_t>(12, true);
+        linalg::IterationContext<T, std::int64_t> check(a);
+        GmresSolverOptions<T> options;
+        options.restart_ = 2;
+        Gmres<T, std::int64_t> solver(options);
+        solver.setup(a);
+        Vector<T> exact(std::vector<T>(12, T(1))), rhs(12), residual(12);
+        check.multiply(exact, rhs);
+        const std::vector<T> initial(12, T(-1));
+        Vector<T> x(std::span<const T>(initial), PinnedMemory{});
+        const auto report = solver.apply(rhs, x);
+        ASSERT_EQ(report.status_, SolveStatus::Converged);
+        EXPECT_GT(report.iterations_, options.restart_);
+        Vector<T> deviceSolution(12);
+        deviceSolution.copyDataFrom(x);
+        check.residual(rhs, deviceSolution, residual);
+        EXPECT_EQ(report.residualNorm_, check.norm(residual));
+        EXPECT_LE(report.relativeResidual_, options.relativeTolerance_);
+        EXPECT_EQ(x.memoryType(), MemoryType::Pinned);
+        for (const auto value : linalg::detail::hostCopy(x)) {
+            EXPECT_NEAR(value, T(1), 10 * options.relativeTolerance_);
+        }
+
+        const auto alias = solver.apply(rhs, rhs);
+        ASSERT_EQ(alias.status_, SolveStatus::Converged);
+        for (const auto value : linalg::detail::hostCopy(rhs)) {
+            EXPECT_NEAR(value, T(1), 10 * options.relativeTolerance_);
+        }
+    }
+
+    using DoubleSolverTest = SolverTest<double>;
+    TEST_F(DoubleSolverTest, gmresUsesRightPreconditioningForOneStep) {
+        const std::vector<int> offsets{0, 2, 4}, columns{0, 1, 0, 1};
+        const std::vector<double> values{4, 1, 2, 3};
+        const CsrMatrix<double> a(2, 2, offsets, columns, values);
+        GmresSolverOptions<double> options;
+        options.maxIterations_ = 1;
+        Gmres<double> solver(options, std::make_unique<DiagonalPreconditioner<double>>());
+        solver.setup(a);
+        Vector<double> rhs(std::vector<double>{1, 0}), x(std::vector<double>{0, 0});
+        const auto report = solver.apply(rhs, x);
+        EXPECT_EQ(report.status_, SolveStatus::MaxIterations);
+        EXPECT_EQ(report.iterations_, 1);
+        const auto actual = linalg::detail::hostCopy(x);
+        EXPECT_NEAR(actual[0], 0.2, 1e-14);
+        EXPECT_NEAR(actual[1], 0.0, 1e-14);
+        EXPECT_NEAR(report.residualNorm_, std::sqrt(0.2), 1e-14);
+    }
+
+    TYPED_TEST(SolverTest, gmresChecksInitialResidualAndHandlesRankLoss) {
+        using T = TypeParam;
+        const std::vector<int> offsets{0, 1, 2}, columns{0, 1};
+        const std::vector<T> unit{1, 1};
+        const CsrMatrix<T> identity(2, 2, offsets, columns, unit);
+        const CsrMatrix<T> zero(2, 2, offsets, columns, std::vector<T>{0, 0});
+        const std::vector<T> b{1, 0}, initial{0, 0};
+        Vector<T> rhs(b), x(initial);
+        Gmres<T> solver;
+        EXPECT_THROW(solver.apply(rhs, x), std::logic_error);
+        solver.setup(identity);
+        const auto exact = solver.apply(rhs, x);
+        EXPECT_EQ(exact.status_, SolveStatus::Converged);
+        EXPECT_EQ(exact.iterations_, 1);
+        const auto initialSolution = solver.apply(rhs, x);
+        EXPECT_EQ(initialSolution.status_, SolveStatus::Converged);
+        EXPECT_EQ(initialSolution.iterations_, 0);
+
+        GmresSolverOptions<T> options;
+        options.maxIterations_ = 0;
+        Gmres<T> checkOnly(options);
+        checkOnly.setup(identity);
+        x.copyFromHost(initial);
+        const auto exhausted = checkOnly.apply(rhs, x);
+        EXPECT_EQ(exhausted.status_, SolveStatus::MaxIterations);
+        EXPECT_EQ(exhausted.iterations_, 0);
+        EXPECT_EQ(exhausted.residualNorm_, T(1));
+        EXPECT_EQ(linalg::detail::hostCopy(x), initial);
+
+        solver.setup(zero);
+        const auto breakdown = solver.apply(rhs, x);
+        EXPECT_EQ(breakdown.status_, SolveStatus::Breakdown);
+        EXPECT_EQ(breakdown.iterations_, 1);
+        EXPECT_EQ(breakdown.residualNorm_, T(1));
+        EXPECT_EQ(linalg::detail::hostCopy(x), initial);
+
+        rhs.copyFromHost(std::vector<T>{std::numeric_limits<T>::quiet_NaN(), 0});
+        EXPECT_EQ(solver.apply(rhs, x).status_, SolveStatus::NonFinite);
+    }
+
     TYPED_TEST(SolverTest, jacobiMatchesAnalyticSweepsAndPreservesPolicy) {
         using T = TypeParam;
         const auto a = poisson<T>(2);
