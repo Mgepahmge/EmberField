@@ -19,7 +19,8 @@ namespace emberfield {
      *
      * @par 选择实现
      * Identity 提供恒等映射，适合建立未预条件的基线。DiagonalPreconditioner 用正对角缩放。
-     * JacobiPreconditioner 在零初值上执行固定次数带权扫描。BlockRelaxation 按连续行块执行局部求解。
+     * JacobiPreconditioner 在零初值上执行固定次数带权扫描。BlockSor、BlockSsor 和 BlockCholesky
+     * 分别按连续行块执行对应的局部动作。
      * 这四个单层实现共用 PreconditionerSmootherFactories，可独立配置前后平滑。Amg 通过多个层次传播校正，
      * 提供自己的分层平滑配置。实际矩阵约束、准备成本与缓存由具体实现规定。
      * 选用 PCG 时，调用方须保证整个预条件动作固定、线性且对称正定。

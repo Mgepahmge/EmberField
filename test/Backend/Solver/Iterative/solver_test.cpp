@@ -1,11 +1,11 @@
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
 #include <Backend/Solver/Iterative/Richardson.cuh>
 #include <Backend/Solver/Preconditioner/Amg.cuh>
-#include <Backend/Solver/Preconditioner/BlockRelaxation.cuh>
+#include <Backend/Solver/Preconditioner/BlockSor.cuh>
 #include <Backend/Solver/Preconditioner/Identity.cuh>
 #include <Backend/Solver/Preconditioner/Jacobi.cuh>
 #include <Backend/Solver/Smoother/BiCgStab.cuh>
-#include <Backend/Solver/Smoother/BlockRelaxation.cuh>
+#include <Backend/Solver/Smoother/BlockSor.cuh>
 #include <Backend/Solver/Smoother/Cg.cuh>
 #include <Backend/Solver/Smoother/Identity.cuh>
 #include <Backend/Solver/Smoother/Jacobi.cuh>
@@ -391,10 +391,9 @@ namespace {
         EXPECT_NEAR(second.residualNorm_, T(0.25), T(1e-6));
         EXPECT_EQ(linalg::detail::hostCopy(x), (std::vector<T>{T(0.75), T(0.5)}));
 
-        BlockRelaxationPreOptions<T> blockOptions;
-        blockOptions.method_ = LocalRelaxation::ForwardSor;
+        BlockSorPreOptions<T> blockOptions;
         blockOptions.blockSize_ = 1;
-        Richardson<T> blocked(options, std::make_unique<BlockRelaxation<T>>(blockOptions));
+        Richardson<T> blocked(options, std::make_unique<BlockSor<T>>(blockOptions));
         blocked.setup(matrix);
         x = Vector<T>{std::span<const T>(initial)};
         const auto blockResult = blocked.apply(rhs, x);
@@ -413,9 +412,9 @@ namespace {
         identity.apply(rhs, x);
         EXPECT_EQ(linalg::detail::hostCopy(x), initial);
 
-        BlockRelaxationSmrOptions<T> blockOptions;
+        BlockSorSmrOptions<T> blockOptions;
         blockOptions.blockSize_ = 1;
-        BlockRelaxationSmoother<T> blocked(blockOptions);
+        BlockSorSmoother<T> blocked(blockOptions);
         blocked.setup(matrix);
         blocked.apply(rhs, x);
         EXPECT_EQ(linalg::detail::hostCopy(x), (std::vector<T>{1, T(0.5)}));

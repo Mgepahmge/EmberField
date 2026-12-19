@@ -1,20 +1,17 @@
 /**
- * @file include/Backend/Solver/Smoother/BlockRelaxation.cuh
+ * @file include/Backend/Solver/Shared/LocalBlockSmoother.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 提供以完整残差驱动局部块校正的平滑器。
- *
- * @details 组件共享同一份规范 CSR 快照，用完整矩阵计划计算残差，用局部块计划求校正，并按阻尼将其累加到近似解。
+ * @brief 管理分块平滑器共享的准备状态和工作区。
  */
 #pragma once
-#include <Backend/Solver/Preconditioner/Options.cuh>
 #include <Backend/Solver/Shared/LocalRelaxation.cuh>
-#include <Backend/Solver/Smoother/Options.cuh>
 #include <Backend/Solver/Smoother/Smoother.cuh>
 #include <Core/Algorithms/Solver/BlockRelaxation.cuh>
+#include <cmath>
 
-namespace emberfield {
+namespace emberfield::iteration {
     /**
-     * @class emberfield::BlockRelaxationSmoother
+     * @class emberfield::iteration::LocalBlockSmoother
      * @brief 从已有近似解执行固定轮数的分块残差校正。
      *
      * @details 每轮用完整矩阵计算 r = b - A*x，对 r 施加已准备的块内近似逆，再把阻尼乘校正
@@ -34,63 +31,29 @@ namespace emberfield {
      *
      * @tparam T 系数及向量的实数精度。
      * @tparam I CSR 索引类型。
-     *
-     * @par 使用示例
-     * 调用方已提供有效矩阵、同设备的右端及初始化过的近似解。
-     * @code{.cpp}
-     * #include <Backend/Solver/Smoother/BlockRelaxation.cuh>
-     *
-     * void smoothWithBlocks(const emberfield::CsrMatrix<double>& matrix,
-     *     const emberfield::Vector<double>& rhs, emberfield::Vector<double>& x) {
-     *     emberfield::BlockRelaxationSmrOptions<double> options;
-     *     options.method_ = emberfield::LocalRelaxation::ForwardSor;
-     *     options.blockSize_ = 16;
-     *     options.localSweeps_ = 2;
-     *     options.outerSweeps_ = 3;
-     *     options.damping_ = 0.8;
-     *     emberfield::BlockRelaxationSmoother<double> smoother(options);
-     *     smoother.setup(matrix);
-     *     smoother.apply(rhs, x);
-     *     // x 已完成三轮完整残差校正，每轮各块执行两次扫描。
-     * }
-     * @endcode
      */
     template <linalg::Scalar T, CsrIndex I = int>
-    class BlockRelaxationSmoother final : public Smoother<T, I> {
-    public:
+    class LocalBlockSmoother : public Smoother<T, I> {
+    protected:
         /*!
-         * @brief 接收独立平滑配置并验证局部和外层参数。
-         * @details 将同一配置的块内动作与外层参数分别保存。矩阵维度相关的分界检查留到 setup。
-         * @param[in] options 分块、局部动作、外层轮数和阻尼。
-         * @throws std::invalid_argument 局部参数、外层轮数或阻尼非法。
+         * @brief 校验并保存局部动作、外层轮数和阻尼。
+         * @param[in] options 固定局部动作的参数。
+         * @param[in] outerSweeps 完整残差校正次数，至少为 1。
+         * @param[in] damping 有限正阻尼。
+         * @throws std::invalid_argument 局部参数、轮数或阻尼非法。
          */
-        explicit BlockRelaxationSmoother(BlockRelaxationSmrOptions<T> options) :
-            BlockRelaxationSmoother({options.method_, options.omega_, options.localSweeps_, options.blockSize_,
-                                     std::move(options.blockOffsets_), options.maxDeviceBytes_},
-                                    options.outerSweeps_, options.damping_) {}
-
-        /*!
-         * @brief 用已有局部配置与显式外层参数构造平滑器。
-         * @details 默认局部配置使用 SSOR。构造阶段校验选项，设备资源由 setup 建立。
-         * @param[in] options 局部动作、分块和设备预算。
-         * @param[in] outerSweeps 每次调用的外层校正次数，至少为 1，默认 1。
-         * @param[in] damping 有限正阻尼，默认 1。
-         * @throws std::invalid_argument 局部配置、外层轮数或阻尼非法。
-         */
-        explicit BlockRelaxationSmoother(BlockRelaxationPreOptions<T> options = {}, int outerSweeps = 1,
-                                         T damping = 1) :
-            options_{options.method_,
-                     options.omega_,
-                     options.localSweeps_,
-                     options.blockSize_,
-                     std::move(options.blockOffsets_),
-                     options.maxDeviceBytes_},
-            outerSweeps_(outerSweeps), damping_(damping) {
+        LocalBlockSmoother(LocalRelaxationParameters<T> options, int outerSweeps, T damping) :
+            options_(std::move(options)), outerSweeps_(outerSweeps), damping_(damping) {
             if (outerSweeps < 1 || !std::isfinite(damping) || damping <= 0) {
                 throw std::invalid_argument("Invalid block smoother options");
             }
             const iteration::LocalRelaxationResources<T, I> validated(options_);
         }
+
+        LocalBlockSmoother(LocalBlockSmoother&&) noexcept = default; //!< 转移固定配置和已准备状态。
+        LocalBlockSmoother& operator=(LocalBlockSmoother&&) noexcept = default; //!< 替换固定配置和已准备状态。
+
+    public:
         /*!
          * @brief 为给定 CSR 方阵建立平滑状态。
          *
@@ -105,7 +68,7 @@ namespace emberfield {
          * @note 分配及数学库错误向调用方传播。
          */
         void setup(const CsrMatrix<T, I>& matrix) override {
-            EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::BlockRelaxationSmoother::setup", NvtxColor::Magenta);
+            EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::LocalBlockSmoother::setup", NvtxColor::Magenta);
             iteration::validateMatrix(matrix);
             linalg::detail::OperationScope scope(matrix.rowOffsets().deviceId());
             auto next = std::make_unique<State>(matrix, options_);
@@ -126,7 +89,7 @@ namespace emberfield {
          * @note 复制和运算异常直接传播。
          */
         void apply(const Vector<T>& rhs, Vector<T>& x) override {
-            EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::BlockRelaxationSmoother::apply", NvtxColor::Magenta);
+            EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::LocalBlockSmoother::apply", NvtxColor::Magenta);
             if (!state_) {
                 throw std::logic_error("Block smoother requires setup");
             }
@@ -146,7 +109,7 @@ namespace emberfield {
 
     private:
         /**
-         * @struct emberfield::BlockRelaxationSmoother::State
+         * @struct emberfield::LocalBlockSmoother::State
          * @brief 独占工作区与执行资源，局部动作及完整矩阵计划共享规范 CSR 快照。
          */
         struct State {
@@ -183,4 +146,4 @@ namespace emberfield {
         T damping_; //!< 固定正缩放。
         std::unique_ptr<State> state_; //!< 最近成功状态。
     };
-} // namespace emberfield
+} // namespace emberfield::iteration

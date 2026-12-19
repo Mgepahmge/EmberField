@@ -1,21 +1,16 @@
 /**
- * @file include/Backend/Solver/Preconditioner/BlockRelaxation.cuh
+ * @file include/Backend/Solver/Shared/LocalBlockPreconditioner.cuh
  * @author Mgepahmge (https://github.com/Mgepahmge)
- * @brief 提供按连续行分块的 GPU 局部预条件子。
- *
- * @details BlockRelaxationPreOptions 分别控制分块、局部动作和设备预算。BlockRelaxation 准备局部
- * CSR、可选因子及校正工作区，并在每次应用中复用。
+ * @brief 管理分块预条件子共享的准备状态和工作区。
  */
 #pragma once
-#include <Backend/Solver/Preconditioner/Options.cuh>
 #include <Backend/Solver/Preconditioner/Preconditioner.cuh>
 #include <Backend/Solver/Shared/LocalRelaxation.cuh>
 #include <Backend/Solver/Shared/PreconditionerSmoothing.cuh>
-#include <cmath>
 
-namespace emberfield {
+namespace emberfield::iteration {
     /**
-     * @class emberfield::BlockRelaxation
+     * @class emberfield::iteration::LocalBlockPreconditioner
      * @brief 用独立局部块的松弛或三角求解构造块 Jacobi 型校正。
      *
      * @details 块按原矩阵的连续行列区间划分，仅保留行列同属该块的系数。
@@ -45,69 +40,45 @@ namespace emberfield {
      *
      * @tparam T 矩阵与向量的实数精度，支持 float 和 double。
      * @tparam I CSR 索引类型。
-     *
-     * @par 使用示例
-     * 当前设备持有一个四阶且满足 Cholesky 动作要求的矩阵与同长右端。示例指定两个连续的两行块，
-     * 经预条件接口完成准备后把校正导回主机。
-     * @code{.cpp}
-     * #include <Backend/Solver/Preconditioner/BlockRelaxation.cuh>
-     * #include <vector>
-     *
-     * std::vector<double> readBlockCorrection(
-     *     const emberfield::CsrMatrix<double>& matrix,
-     *     const emberfield::Vector<double>& rhs) {
-     *     emberfield::BlockRelaxationPreOptions<double> options;
-     *     options.method_ = emberfield::LocalRelaxation::Cholesky;
-     *     options.blockOffsets_ = {0, 2, 4};
-     *     emberfield::BlockRelaxation<double> blocks(options);
-     *     emberfield::Preconditioner<double>& action = blocks;
-     *     action.setup(matrix);
-     *
-     *     emberfield::Vector<double> correction(matrix.rowCount());
-     *     action.apply(rhs, correction);
-     *
-     *     std::vector<double> output(correction.size());
-     *     correction.copyToHost(output);
-     *     return output;
-     * }
-     * @endcode
      */
     template <linalg::Scalar T, CsrIndex I = int>
-    class BlockRelaxation final : public Preconditioner<T, I> {
+    class LocalBlockPreconditioner : public Preconditioner<T, I> {
     public:
         using SmootherFactories = PreconditionerSmootherFactories<T, I>; //!< 前后平滑工厂与调用次数。
 
+    protected:
         /*!
          * @brief 保存分块选项并检查与矩阵无关的约束。
          *
          * @details 构造将选项交给局部资源所有者，检查动作、松弛参数、分块方式及预算。
          * 显式边界能否覆盖矩阵及各块大小在 setup 时检查。
          *
-         * @param[in] options 配置副本，默认使用对称 SOR。
+         * @param[in] options 固定局部动作及分块配置。
          * @param[in] factories 前后平滑配置，空工厂对应恒等平滑。
          * @throws std::invalid_argument 动作、松弛权重、扫描数、块大小、分块方式组合或预算无效。
          */
-        explicit BlockRelaxation(BlockRelaxationPreOptions<T> options = {}, SmootherFactories factories = {}) :
-            resources_({options.method_, options.omega_, options.localSweeps_, options.blockSize_,
-                        std::move(options.blockOffsets_), options.maxDeviceBytes_}),
-            factories_(std::move(factories)) {}
+        LocalBlockPreconditioner(LocalRelaxationParameters<T> options, SmootherFactories factories) :
+            resources_(std::move(options)), factories_(std::move(factories)) {}
+
         /*!
          * @brief 释放该实例持有的已准备状态。
          */
-        ~BlockRelaxation() override = default;
-        BlockRelaxation(const BlockRelaxation&) = delete; //!< 禁止复制可变执行状态。
-        BlockRelaxation& operator=(const BlockRelaxation&) = delete; //!< 禁止复制赋值。
+        ~LocalBlockPreconditioner() override = default;
+        LocalBlockPreconditioner(const LocalBlockPreconditioner&) = delete; //!< 禁止复制可变执行状态。
+        LocalBlockPreconditioner& operator=(const LocalBlockPreconditioner&) = delete; //!< 禁止复制赋值。
         /*!
          * @brief 转移最近成功准备的状态。
          * @param[in,out] other 移动来源。转移后应重新准备可用状态。
          */
-        BlockRelaxation(BlockRelaxation&& other) noexcept = default;
+        LocalBlockPreconditioner(LocalBlockPreconditioner&& other) noexcept = default;
         /*!
          * @brief 以来源状态替换当前状态并释放旧资源。
          * @param[in,out] other 移动来源。
          * @return 当前对象。
          */
-        BlockRelaxation& operator=(BlockRelaxation&& other) noexcept = default;
+        LocalBlockPreconditioner& operator=(LocalBlockPreconditioner&& other) noexcept = default;
+
+    public:
         /*!
          * @brief 为给定 CSR 方阵准备可复用的预条件动作。
          *
@@ -124,7 +95,7 @@ namespace emberfield {
          * @throws CudaError CUDA 设备操作失败。
          */
         void setup(const CsrMatrix<T, I>& matrix) override {
-            EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::BlockRelaxation::setup", NvtxColor::Magenta);
+            EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::LocalBlockPreconditioner::setup", NvtxColor::Magenta);
             auto stages = iteration::PreconditionerSmoothing<T, I>::prepare(matrix, factories_);
             resources_.setup(matrix);
             stages_ = std::move(stages);
@@ -147,7 +118,7 @@ namespace emberfield {
          * @throws CudaError CUDA 设备操作失败。
          */
         void apply(const Vector<T>& rhs, Vector<T>& x) override {
-            EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::BlockRelaxation::apply", NvtxColor::Magenta);
+            EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::LocalBlockPreconditioner::apply", NvtxColor::Magenta);
             if (stages_) {
                 stages_->apply(rhs, x,
                                [this](const Vector<T>& input, Vector<T>& output) { applyCorrection(input, output); });
@@ -168,4 +139,4 @@ namespace emberfield {
         SmootherFactories factories_; //!< 独立前后平滑配置。
         std::unique_ptr<iteration::PreconditionerSmoothing<T, I>> stages_; //!< 当前成功准备的平滑资源。
     };
-} // namespace emberfield
+} // namespace emberfield::iteration

@@ -115,7 +115,9 @@ emberfield::SolveResult<double> solveMatrix(
 }
 ~~~
 
-`x` 应先保存初值。检查返回的 `status_` 后再使用求解结果。Richardson 接收 `RichardsonSolverOptions` 和一个预条件子，可搭配 `JacobiPreconditioner` 或配置了正向或反向 SOR 的 `BlockRelaxation`。算例 JSON 可选的方法和参数以[算例配置](case.md)为准。
+`x` 应先保存初值。检查返回的 `status_` 后再使用求解结果。Richardson 接收 `RichardsonSolverOptions` 和一个预条件子，可搭配 `JacobiPreconditioner` 或 `BlockSor`。算例 JSON 可选的方法和参数以[算例配置](case.md)为准。
+
+分块预条件子分别使用 `BlockSor`、`BlockSsor` 和 `BlockCholesky`，头文件位于 `Backend/Solver/Preconditioner/`。分块平滑器使用同名头文件，位于 `Backend/Solver/Smoother/`，类名分别为 `BlockSorSmoother`、`BlockSsorSmoother` 和 `BlockCholeskySmoother`。配置类型定义在各目录的 `Options.cuh` 中。正向和反向 SOR 通过 `BlockSorPreOptions::backward_` 或 `BlockSorSmrOptions::backward_` 选择。
 
 ## CLI
 

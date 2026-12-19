@@ -6,7 +6,6 @@
  * @details 各 PreOptions 配置预条件主体。前后平滑器通过独立工厂配置。
  */
 #pragma once
-#include <Backend/Solver/Shared/LocalRelaxationMethod.cuh>
 #include <Core/DataStructure/Scalar.cuh>
 #include <Core/DataStructure/Solver/AmgCycle.cuh>
 #include <cstddef>
@@ -29,26 +28,53 @@ namespace emberfield {
     };
 
     /**
-     * @struct emberfield::BlockRelaxationPreOptions
-     * @brief 配置分块、块内求解动作和候选资源预算。
+     * @struct emberfield::BlockSorPreOptions
+     * @brief 配置分块 SOR 预条件校正。
      *
-     * @details 使用均匀分块时，按 blockSize_ 划分连续行，末块可缩短。提供 blockOffsets_ 时，
-     * 每对相邻偏移定义一个半开行区间，首尾须覆盖整个矩阵，各块长度为 1 至 128。
-     * 动作决定允许配置的扫描次数及权重。默认用权重为 1 的对称 SOR，每块执行一次完整动作。
-     * 候选预算计入规范快照、块存储、工作向量及所计量的准备临时空间。
-     *
-     * @tparam T 松弛权重的实数精度，支持 float 和 double。
-     * @see emberfield::BlockRelaxation
+     * @details 自动分块允许末块缩短。显式分界必须严格递增，从零覆盖至矩阵阶数。
+     * 候选设备预算覆盖局部准备中计量的空间，旧状态和库内部未计量空间另计。
+     * @tparam T 权重参数的实数精度。
+     * @see emberfield::BlockSor
      */
     template <linalg::Scalar T>
-    struct BlockRelaxationPreOptions {
-        LocalRelaxation method_{LocalRelaxation::Ssor}; //!< 块内求解动作，默认 Ssor。
-        T omega_{1}; //!< 松弛权重，默认 1。SOR 和 SSOR 取有限的 (0, 2)，Cholesky 取 1。
-        int localSweeps_{1}; //!< 单向 SOR 扫描次数，默认为 1，至少为 1。SSOR 与 Cholesky 固定为 1。
-        std::size_t blockSize_{32}; //!< 自动分块的行数，范围为 1 至 128，默认 32。
-        std::vector<std::size_t> blockOffsets_; //!< 可选连续分界，非空时 blockSize_ 须为 32。
-        std::size_t maxDeviceBytes_{
-            536870912}; //!< 候选资源预算，单位为字节，默认 512 MiB，须为正。旧状态及未计量的库临时资源另计。
+    struct BlockSorPreOptions {
+        bool backward_{false}; //!< 为 true 时按降序扫描，默认升序。
+        T omega_{1}; //!< 有限松弛权重，取 (0, 2)，默认 1。
+        int localSweeps_{1}; //!< 单向扫描次数，至少为 1。
+        std::size_t blockSize_{32}; //!< 自动块长，范围为 1 至 128。
+        std::vector<std::size_t> blockOffsets_; //!< 可选显式分界，每块 1 至 128 行，使用时 blockSize_ 保持 32。
+        std::size_t maxDeviceBytes_{536870912}; //!< 计量的候选设备字节上限，须为正。
+    };
+
+    /**
+     * @struct emberfield::BlockSsorPreOptions
+     * @brief 配置分块 SSOR 预条件校正。
+     *
+     * @details 自动分块允许末块缩短。显式分界必须严格递增，从零覆盖至矩阵阶数。
+     * 候选设备预算覆盖局部准备中计量的空间，旧状态和库内部未计量空间另计。
+     * @tparam T 权重参数的实数精度。
+     * @see emberfield::BlockSsor
+     */
+    template <linalg::Scalar T>
+    struct BlockSsorPreOptions {
+        T omega_{1}; //!< 有限松弛权重，取 (0, 2)，默认 1。
+        std::size_t blockSize_{32}; //!< 自动块长，范围为 1 至 128。
+        std::vector<std::size_t> blockOffsets_; //!< 可选显式分界，每块 1 至 128 行，使用时 blockSize_ 保持 32。
+        std::size_t maxDeviceBytes_{536870912}; //!< 计量的候选设备字节上限，须为正。
+    };
+
+    /**
+     * @struct emberfield::BlockCholeskyPreOptions
+     * @brief 配置分块 Cholesky 预条件校正。
+     *
+     * @details 自动分块允许末块缩短。显式分界必须严格递增，从零覆盖至矩阵阶数。
+     * 候选设备预算覆盖局部准备中计量的空间，旧状态和库内部未计量空间另计。
+     * @see emberfield::BlockCholesky
+     */
+    struct BlockCholeskyPreOptions {
+        std::size_t blockSize_{32}; //!< 自动块长，范围为 1 至 128。
+        std::vector<std::size_t> blockOffsets_; //!< 可选显式分界，每块 1 至 128 行，使用时 blockSize_ 保持 32。
+        std::size_t maxDeviceBytes_{536870912}; //!< 计量的候选设备字节上限，须为正。
     };
 
     /**

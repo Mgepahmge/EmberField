@@ -18,7 +18,8 @@ namespace emberfield {
      *
      * @par 实现选择
      * IdentitySmoother 验证尺寸与设备并保留近似解。Jacobi 执行固定次数的带权扫描。
-     * BlockRelaxationSmoother 每轮通过完整残差驱动局部块校正。CgSmoother 和 BiCgStabSmoother
+     * BlockSorSmoother、BlockSsorSmoother 和 BlockCholeskySmoother 每轮通过完整残差驱动局部块校正。
+     * CgSmoother 和 BiCgStabSmoother
      * 执行有限预算的 Krylov 迭代，可在真实残差达标时提前退出。选择阶段时应同时考虑矩阵性质、
      * 平滑器的内部更新规则及整个外层求解的数学要求。
      *

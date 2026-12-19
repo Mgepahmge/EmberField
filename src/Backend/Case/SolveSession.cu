@@ -9,7 +9,9 @@
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
 #include <Backend/Solver/Iterative/Pcg.cuh>
 #include <Backend/Solver/LinearAlgebra/IterationContext.cuh>
-#include <Backend/Solver/Preconditioner/BlockRelaxation.cuh>
+#include <Backend/Solver/Preconditioner/BlockCholesky.cuh>
+#include <Backend/Solver/Preconditioner/BlockSor.cuh>
+#include <Backend/Solver/Preconditioner/BlockSsor.cuh>
 #include <Backend/Solver/Preconditioner/Diagonal.cuh>
 #include <algorithm>
 #include <climits>
@@ -29,23 +31,39 @@ namespace emberfield::problem {
             else if (pc.kind_ == PreconditionerKind::Diagonal) {
                 preconditioner = std::make_unique<DiagonalPreconditioner<double, assembly::Index>>();
             }
-            else {
-                if (o.method_ == LinearMethod::Cg && pc.kind_ == PreconditionerKind::BlockSor) {
+            else if (pc.kind_ == PreconditionerKind::BlockSor) {
+                if (o.method_ == LinearMethod::Cg) {
                     throw std::invalid_argument("CG cannot use one-sided SOR");
                 }
                 if (pc.localSweeps_ > INT_MAX) {
                     throw std::length_error("Local sweeps exceed int");
                 }
-                BlockRelaxationPreOptions<double> b;
-                b.method_ = pc.kind_ == PreconditionerKind::BlockSor
-                    ? (pc.backward_ ? LocalRelaxation::BackwardSor : LocalRelaxation::ForwardSor)
-                    : pc.kind_ == PreconditionerKind::BlockSsor ? LocalRelaxation::Ssor
-                                                                : LocalRelaxation::Cholesky;
+                BlockSorPreOptions<double> b;
+                b.backward_ = pc.backward_;
                 b.blockSize_ = pc.blockSize_;
                 b.omega_ = pc.omega_;
                 b.localSweeps_ = static_cast<int>(pc.localSweeps_);
                 b.maxDeviceBytes_ = pc.maxDeviceBytes_;
-                preconditioner = std::make_unique<BlockRelaxation<double, assembly::Index>>(b);
+                preconditioner = std::make_unique<BlockSor<double, assembly::Index>>(std::move(b));
+            }
+            else if (pc.kind_ == PreconditionerKind::BlockSsor) {
+                if (pc.localSweeps_ != 1) {
+                    throw std::invalid_argument("SSOR requires exactly one local sweep");
+                }
+                BlockSsorPreOptions<double> b;
+                b.blockSize_ = pc.blockSize_;
+                b.omega_ = pc.omega_;
+                b.maxDeviceBytes_ = pc.maxDeviceBytes_;
+                preconditioner = std::make_unique<BlockSsor<double, assembly::Index>>(std::move(b));
+            }
+            else {
+                if (pc.localSweeps_ != 1 || pc.omega_ != 1) {
+                    throw std::invalid_argument("Cholesky requires unit local sweep count and weight");
+                }
+                BlockCholeskyPreOptions b;
+                b.blockSize_ = pc.blockSize_;
+                b.maxDeviceBytes_ = pc.maxDeviceBytes_;
+                preconditioner = std::make_unique<BlockCholesky<double, assembly::Index>>(std::move(b));
             }
             if (o.method_ == LinearMethod::Cg) {
                 PcgSolverOptions<double> p;

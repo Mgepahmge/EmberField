@@ -1,7 +1,9 @@
 
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
 #include <Backend/Solver/Iterative/Pcg.cuh>
-#include <Backend/Solver/Preconditioner/BlockRelaxation.cuh>
+#include <Backend/Solver/Preconditioner/BlockCholesky.cuh>
+#include <Backend/Solver/Preconditioner/BlockSor.cuh>
+#include <Backend/Solver/Preconditioner/BlockSsor.cuh>
 #include <Backend/Solver/Preconditioner/Diagonal.cuh>
 #include <algorithm>
 #include <chrono>
@@ -26,16 +28,21 @@ namespace {
         if (kind == "diagonal") {
             return std::make_unique<DiagonalPreconditioner<double>>();
         }
-        BlockRelaxationPreOptions<double> o;
-        o.blockSize_ = block;
         if (kind == "sor" || kind == "backwardSor") {
-            o.method_ = kind == "sor" ? LocalRelaxation::ForwardSor : LocalRelaxation::BackwardSor;
+            BlockSorPreOptions<double> o;
+            o.blockSize_ = block;
+            o.backward_ = kind == "backwardSor";
             o.localSweeps_ = 2;
+            return std::make_unique<BlockSor<double>>(std::move(o));
         }
-        else if (kind == "cholesky") {
-            o.method_ = LocalRelaxation::Cholesky;
+        if (kind == "cholesky") {
+            BlockCholeskyPreOptions o;
+            o.blockSize_ = block;
+            return std::make_unique<BlockCholesky<double>>(std::move(o));
         }
-        return std::make_unique<BlockRelaxation<double>>(o);
+        BlockSsorPreOptions<double> o;
+        o.blockSize_ = block;
+        return std::make_unique<BlockSsor<double>>(std::move(o));
     }
 } // namespace
 

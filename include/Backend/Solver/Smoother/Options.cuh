@@ -6,7 +6,6 @@
  * @details 各 SmrOptions 仅配置对应平滑器的单次更新动作。
  */
 #pragma once
-#include <Backend/Solver/Shared/LocalRelaxationMethod.cuh>
 #include <Core/DataStructure/Scalar.cuh>
 #include <cstddef>
 #include <vector>
@@ -26,25 +25,61 @@ namespace emberfield {
     };
 
     /**
-     * @struct emberfield::BlockRelaxationSmrOptions
-     * @brief 配置块内求解、外层残差校正次数和阻尼。
+     * @struct emberfield::BlockSorSmrOptions
+     * @brief 配置分块 SOR 平滑。
      *
-     * @details localSweeps_ 只控制单向 SOR 动作内部的扫描，outerSweeps_ 控制一次平滑调用
-     * 重新计算完整残差并应用局部动作的次数。omega_ 用在块内，damping_ 缩放各次局部校正。
-     * 显式分界按相邻位置定义连续块，其覆盖范围和长度在 setup 中验证。
-     *
-     * @tparam T 松弛权重与阻尼的实数类型。
+     * @details 自动分块允许末块缩短。显式分界必须严格递增，从零覆盖至矩阵阶数。
+     * 候选设备预算覆盖局部准备中计量的空间，旧状态和库内部未计量空间另计。
+     * @tparam T 权重参数的实数精度。
+     * @see emberfield::BlockSorSmoother
      */
     template <linalg::Scalar T>
-    struct BlockRelaxationSmrOptions {
-        LocalRelaxation method_{LocalRelaxation::ForwardSor}; //!< 局部动作，默认 ForwardSor。
-        T omega_{1}; //!< 块内有限松弛因子，SOR 与 SSOR 取 (0, 2)，Cholesky 取 1。默认 1。
-        int localSweeps_{1}; //!< 单向 SOR 扫描次数，至少为 1。SSOR 和 Cholesky 固定为 1，默认 1。
-        std::size_t blockSize_{32}; //!< 自动分块每块行数，取 1 至 128，默认 32。
-        std::vector<std::size_t> blockOffsets_; //!< 可选行块边界，非空时 blockSize_ 须保持 32。
-        std::size_t maxDeviceBytes_{536870912}; //!< 局部准备中计量的设备字节预算，默认 512 MiB，须为正。
-        int outerSweeps_{1}; //!< 每次平滑的完整残差校正次数，至少为 1，默认 1。
-        T damping_{1}; //!< 缩放每轮块校正的有限正阻尼，默认 1。
+    struct BlockSorSmrOptions {
+        bool backward_{false}; //!< 为 true 时按降序扫描，默认升序。
+        T omega_{1}; //!< 有限松弛权重，取 (0, 2)，默认 1。
+        int localSweeps_{1}; //!< 单向扫描次数，至少为 1。
+        std::size_t blockSize_{32}; //!< 自动块长，范围为 1 至 128。
+        std::vector<std::size_t> blockOffsets_; //!< 可选显式分界，每块 1 至 128 行，使用时 blockSize_ 保持 32。
+        std::size_t maxDeviceBytes_{536870912}; //!< 计量的候选设备字节上限，须为正。
+        int outerSweeps_{1}; //!< 每次调用的完整残差校正次数，至少为 1。
+        T damping_{1}; //!< 各轮校正的缩放，须为有限正数。
+    };
+
+    /**
+     * @struct emberfield::BlockSsorSmrOptions
+     * @brief 配置分块 SSOR 平滑。
+     *
+     * @details 自动分块允许末块缩短。显式分界必须严格递增，从零覆盖至矩阵阶数。
+     * 候选设备预算覆盖局部准备中计量的空间，旧状态和库内部未计量空间另计。
+     * @tparam T 权重参数的实数精度。
+     * @see emberfield::BlockSsorSmoother
+     */
+    template <linalg::Scalar T>
+    struct BlockSsorSmrOptions {
+        T omega_{1}; //!< 有限松弛权重，取 (0, 2)，默认 1。
+        std::size_t blockSize_{32}; //!< 自动块长，范围为 1 至 128。
+        std::vector<std::size_t> blockOffsets_; //!< 可选显式分界，每块 1 至 128 行，使用时 blockSize_ 保持 32。
+        std::size_t maxDeviceBytes_{536870912}; //!< 计量的候选设备字节上限，须为正。
+        int outerSweeps_{1}; //!< 每次调用的完整残差校正次数，至少为 1。
+        T damping_{1}; //!< 各轮校正的缩放，须为有限正数。
+    };
+
+    /**
+     * @struct emberfield::BlockCholeskySmrOptions
+     * @brief 配置分块 Cholesky 平滑。
+     *
+     * @details 自动分块允许末块缩短。显式分界必须严格递增，从零覆盖至矩阵阶数。
+     * 候选设备预算覆盖局部准备中计量的空间，旧状态和库内部未计量空间另计。
+     * @tparam T 权重参数的实数精度。
+     * @see emberfield::BlockCholeskySmoother
+     */
+    template <linalg::Scalar T>
+    struct BlockCholeskySmrOptions {
+        std::size_t blockSize_{32}; //!< 自动块长，范围为 1 至 128。
+        std::vector<std::size_t> blockOffsets_; //!< 可选显式分界，每块 1 至 128 行，使用时 blockSize_ 保持 32。
+        std::size_t maxDeviceBytes_{536870912}; //!< 计量的候选设备字节上限，须为正。
+        int outerSweeps_{1}; //!< 每次调用的完整残差校正次数，至少为 1。
+        T damping_{1}; //!< 各轮校正的缩放，须为有限正数。
     };
 
     /**
