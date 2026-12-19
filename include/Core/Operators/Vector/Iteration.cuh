@@ -48,6 +48,44 @@ namespace emberfield::operators {
          */
         void launchJacobi(int n, double weight, const double* inverse, const double* rhs, const double* product,
                           double* x, cudaStream_t stream);
+        /*!
+         * @brief 在关联流上启动并等待 float 精度的 Chebyshev 逐点更新。
+         *
+         * @details 每块 256 个线程。先检查启动状态，再同步同一条流，使调用方可立即消费方向和解。
+         *
+         * @param[in] n 正的自由度数。
+         * @param[in] alpha 预条件残差系数。
+         * @param[in] beta 旧方向系数。为零时不读取旧方向。
+         * @param[in] input 预条件残差或对角缩放路径中的右端。
+         * @param[in] inverse 可空逆对角。
+         * @param[in] product 旧解乘积，与 inverse 成对提供或均为空。
+         * @param[in,out] direction 校正方向。
+         * @param[in,out] x 原位更新的近似解。
+         * @param[in] stream 与输入依赖一致的流。
+         * @pre 参与计算的数组均为当前设备上的连续存储且至少有 n 项，写入数组互不重叠且与只读数组独立。
+         * @throws CudaError 启动或同步失败。
+         */
+        void launchChebyshevUpdate(int n, float alpha, float beta, const float* input, const float* inverse,
+                                   const float* product, float* direction, float* x, cudaStream_t stream);
+        /*!
+         * @brief 在关联流上启动并等待 double 精度的 Chebyshev 逐点更新。
+         *
+         * @details 每块 256 个线程。先检查启动状态，再同步同一条流，使调用方可立即消费方向和解。
+         *
+         * @param[in] n 正的自由度数。
+         * @param[in] alpha 预条件残差系数。
+         * @param[in] beta 旧方向系数。为零时不读取旧方向。
+         * @param[in] input 预条件残差或对角缩放路径中的右端。
+         * @param[in] inverse 可空逆对角。
+         * @param[in] product 旧解乘积，与 inverse 成对提供或均为空。
+         * @param[in,out] direction 校正方向。
+         * @param[in,out] x 原位更新的近似解。
+         * @param[in] stream 与输入依赖一致的流。
+         * @pre 参与计算的数组均为当前设备上的连续存储且至少有 n 项，写入数组互不重叠且与只读数组独立。
+         * @throws CudaError 启动或同步失败。
+         */
+        void launchChebyshevUpdate(int n, double alpha, double beta, const double* input, const double* inverse,
+                                   const double* product, double* direction, double* x, cudaStream_t stream);
     } // namespace detail
 
     /**
@@ -322,6 +360,57 @@ namespace emberfield::operators {
             const int n = detail::librarySize(x.size());
             detail::launchJacobi(n, weight, inverse.deviceData(), rhs.deviceData(), product.deviceData(),
                                  x.deviceData(), execution_.sparse_.stream_);
+        }
+
+        /*!
+         * @brief 在一次设备遍历中更新 Chebyshev 方向与解。
+         *
+         * @details inverse 与 product 同时提供时，由右端和旧解乘积计算 z = D⁻¹(b − Ax)。
+         * 两者为空时，input 保存外部预条件动作得到的 z。随后以一次设备遍历执行
+         * direction ← alpha*z + beta*direction 和 x ← x + direction。beta 为零时覆盖方向。
+         *
+         * @par 调度与检查
+         * 检查向量形状、存储类型和设备归属。检查通过后，空向量直接返回。
+         * 非空批次切换到绑定设备，在计划关联流提交更新并等待完成，随后恢复调用前的设备。
+         * 复用借用计划和调用方传入的向量。若执行失败，方向与解可能已被部分写入。
+         *
+         * @param[in] alpha 本轮预条件残差系数。
+         * @param[in] beta 旧方向系数。
+         * @param[in] input 预条件残差或本轮右端。
+         * @param[in,out] direction 当前校正方向。
+         * @param[in,out] x 当前近似解。
+         * @param[in] inverse 可选逆对角。
+         * @param[in] product 可选的旧解矩阵乘积，与 inverse 成对提供。
+         * @pre 非空向量为已绑定设备上的全局存储，读写数组互不重叠。
+         * @throws std::invalid_argument 向量尺寸、设备或存储不符合要求，或可选参数未成对提供。
+         * @throws std::length_error 向量长度超出启动计数支持范围。
+         * @throws CudaError CUDA 启动或同步失败。
+         */
+        void chebyshevUpdate(T alpha, T beta, const Vector<T>& input, Vector<T>& direction, Vector<T>& x,
+                             const Vector<T>* inverse = nullptr, const Vector<T>* product = nullptr) {
+            EMBERFIELD_NVTX_SCOPE("emberfield::operators::chebyshevUpdate");
+            validate(input);
+            validate(direction);
+            validate(x);
+            if (input.size() != x.size() || direction.size() != x.size() ||
+                (inverse == nullptr) != (product == nullptr)) {
+                throw std::invalid_argument("Chebyshev update shape mismatch");
+            }
+            if (inverse) {
+                validate(*inverse);
+                validate(*product);
+                if (inverse->size() != x.size() || product->size() != x.size()) {
+                    throw std::invalid_argument("Chebyshev update shape mismatch");
+                }
+            }
+            if (x.empty()) {
+                return;
+            }
+            linalg::detail::OperationScope scope(execution_.sparse_.device_);
+            detail::launchChebyshevUpdate(detail::librarySize(x.size()), alpha, beta, input.deviceData(),
+                                          inverse ? inverse->deviceData() : nullptr,
+                                          product ? product->deviceData() : nullptr, direction.deviceData(),
+                                          x.deviceData(), execution_.sparse_.stream_);
         }
 
 

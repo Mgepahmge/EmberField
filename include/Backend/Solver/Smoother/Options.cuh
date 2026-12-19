@@ -113,4 +113,23 @@ namespace emberfield {
         T absoluteTolerance_{0}; //!< 有限非负的绝对残差阈值，默认 0。
         int residualRefreshInterval_{50}; //!< 真实残差刷新间隔，默认 50 轮，至少为 1。
     };
+
+    /**
+     * @struct emberfield::ChebyshevSmrOptions
+     * @brief 配置固定次数的 Chebyshev 更新与谱区间。
+     *
+     * @details 端点描述 D⁻¹A 的目标谱段，D 为 A 的对角部分。用于多重网格时，
+     * 可按层指定需衰减的高端谱段。每次 apply() 重启递推并执行 sweeps_ 次更新。
+     * 构造时校验 0 < lowerEigenvalue_ <= upperEigenvalue_、端点及系数的表示范围和正轮数。
+     * 默认端点为零，调用方构造组件前须填写有效区间。
+     *
+     * @tparam T 实数精度，支持 float 和 double。
+     * @see emberfield::ChebyshevSmoother
+     */
+    template <linalg::Scalar T>
+    struct ChebyshevSmrOptions {
+        T lowerEigenvalue_{0}; //!< 正且有限的谱下端点，构造组件前必填。
+        T upperEigenvalue_{0}; //!< 有限且不小于下端点的谱上端点，构造组件前必填。
+        int sweeps_{2}; //!< 一次应用的固定更新次数，至少为 1，默认 2。
+    };
 } // namespace emberfield

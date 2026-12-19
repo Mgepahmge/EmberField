@@ -1,12 +1,16 @@
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
+#include <Backend/Solver/Iterative/Chebyshev.cuh>
 #include <Backend/Solver/Iterative/Richardson.cuh>
 #include <Backend/Solver/Preconditioner/Amg.cuh>
 #include <Backend/Solver/Preconditioner/BlockSor.cuh>
+#include <Backend/Solver/Preconditioner/Chebyshev.cuh>
+#include <Backend/Solver/Preconditioner/Diagonal.cuh>
 #include <Backend/Solver/Preconditioner/Identity.cuh>
 #include <Backend/Solver/Preconditioner/Jacobi.cuh>
 #include <Backend/Solver/Smoother/BiCgStab.cuh>
 #include <Backend/Solver/Smoother/BlockSor.cuh>
 #include <Backend/Solver/Smoother/Cg.cuh>
+#include <Backend/Solver/Smoother/Chebyshev.cuh>
 #include <Backend/Solver/Smoother/Identity.cuh>
 #include <Backend/Solver/Smoother/Jacobi.cuh>
 #include <gtest/gtest.h>
@@ -399,6 +403,47 @@ namespace {
         const auto blockResult = blocked.apply(rhs, x);
         EXPECT_NEAR(blockResult.residualNorm_, first.residualNorm_, T(1e-6));
         EXPECT_EQ(linalg::detail::hostCopy(x), (std::vector<T>{1, T(0.5)}));
+    }
+
+    TYPED_TEST(SolverTest, ChebyshevFixedDegreeMatchesPolynomialAndRestarts) {
+        using T = TypeParam;
+        const auto matrix = poisson<T>(2);
+        const std::vector<T> right{2, 2}, initial{1, 1};
+        Vector<T> rhs{std::span<const T>(right)}, x{std::span<const T>(initial)};
+        ChebyshevSmoother<T> smoother({T(0.5), T(1.5), 2});
+        smoother.setup(matrix);
+        for (const T expected : {T(2) - T(1) / T(7), T(2) - T(1) / T(49)}) {
+            smoother.apply(rhs, x);
+            for (const auto value : linalg::detail::hostCopy(x)) {
+                EXPECT_NEAR(value, expected, T(4) * std::numeric_limits<T>::epsilon());
+            }
+        }
+        ChebyshevPreconditioner<T> action({T(0.5), T(1.5), 2});
+        action.setup(matrix);
+        action.apply(rhs, rhs);
+        for (const auto value : linalg::detail::hostCopy(rhs)) {
+            EXPECT_NEAR(value, T(12) / T(7), T(4) * std::numeric_limits<T>::epsilon());
+        }
+    }
+
+    TYPED_TEST(SolverTest, ChebyshevSolvesUsingSpectrumOfPreconditionedOperator) {
+        using T = TypeParam;
+        const auto matrix = poisson<T>(2);
+        const std::vector<T> right{1, 0}, initial{0, 0};
+        Vector<T> rhs{std::span<const T>(right)}, x{std::span<const T>(initial)};
+        ChebyshevSolverOptions<T> options;
+        EXPECT_THROW((Chebyshev<T>(options)), std::invalid_argument);
+        options.lowerEigenvalue_ = T(0.5);
+        options.upperEigenvalue_ = T(1.5);
+        Chebyshev<T> solver(options, std::make_unique<DiagonalPreconditioner<T>>());
+        EXPECT_THROW(solver.apply(rhs, x), std::logic_error);
+        solver.setup(matrix);
+        const auto result = solver.apply(rhs, x);
+        EXPECT_EQ(result.status_, SolveStatus::Converged);
+        EXPECT_LE(result.residualNorm_, options.relativeTolerance_);
+        const auto solution = linalg::detail::hostCopy(x);
+        EXPECT_NEAR(solution[0], T(2) / T(3), options.relativeTolerance_);
+        EXPECT_NEAR(solution[1], T(1) / T(3), options.relativeTolerance_);
     }
 
     TYPED_TEST(SolverTest, smoothersPreserveOrUpdateTheSuppliedInitialValue) {

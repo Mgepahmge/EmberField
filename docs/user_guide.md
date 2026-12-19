@@ -117,6 +117,30 @@ emberfield::SolveResult<double> solveMatrix(
 
 `x` 应先保存初值。检查返回的 `status_` 后再使用求解结果。Richardson 接收 `RichardsonSolverOptions` 和一个预条件子，可搭配 `JacobiPreconditioner` 或 `BlockSor`。算例 JSON 可选的方法和参数以[算例配置](case.md)为准。
 
+Chebyshev 半迭代通过 Backend API 使用。按用途包含对应目录下的 `Chebyshev.cuh`。
+
+| 用途 | 类与配置 | 谱区间 |
+| --- | --- | --- |
+| 平滑 | `ChebyshevSmoother`、`ChebyshevSmrOptions` | 对角预条件后算子的目标谱段。 |
+| 预条件 | `ChebyshevPreconditioner`、`ChebyshevPreOptions` | 对角预条件后算子的正谱区间。 |
+| 求解 | `Chebyshev`、`ChebyshevSolverOptions` | 覆盖实际预条件后算子的谱。默认用恒等预条件。 |
+
+构造前填写 `lowerEigenvalue_` 和 `upperEigenvalue_`，再调用 `setup(matrix)`。平滑器与求解器的 `apply(rhs, x)` 从已有 `x` 开始，预条件子的输出向量只需分配。以下示例假定 `matrix` 对称正定、已知谱区间且初值和右端在矩阵设备上。
+
+~~~cpp
+#include <Backend/Solver/Iterative/Chebyshev.cuh>
+
+emberfield::SolveResult<double> solveWithChebyshev(const emberfield::CsrMatrix<double>& matrix,
+    const emberfield::Vector<double>& rhs, emberfield::Vector<double>& x, double lower, double upper) {
+    emberfield::ChebyshevSolverOptions<double> options;
+    options.lowerEigenvalue_ = lower;
+    options.upperEigenvalue_ = upper;
+    emberfield::Chebyshev<double> solver(options);
+    solver.setup(matrix);
+    return solver.apply(rhs, x);
+}
+~~~
+
 分块预条件子分别使用 `BlockSor`、`BlockSsor` 和 `BlockCholesky`，头文件位于 `Backend/Solver/Preconditioner/`。分块平滑器使用同名头文件，位于 `Backend/Solver/Smoother/`，类名分别为 `BlockSorSmoother`、`BlockSsorSmoother` 和 `BlockCholeskySmoother`。配置类型定义在各目录的 `Options.cuh` 中。正向和反向 SOR 通过 `BlockSorPreOptions::backward_` 或 `BlockSorSmrOptions::backward_` 选择。
 
 ## CLI

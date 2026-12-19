@@ -68,4 +68,26 @@ namespace emberfield {
         T absoluteTolerance_{0}; //!< 与残差二范数同量纲的非负有限值，默认 0。
         T omega_{1}; //!< 外层校正的有限正权重，默认 1。
     };
+
+    /**
+     * @struct emberfield::ChebyshevSolverOptions
+     * @brief 配置求解预算、容差与谱区间。
+     *
+     * @details 端点须覆盖实际预条件算子 BA 的正谱，使用恒等预条件时对应 A。
+     * 两个端点默认均为零，构造前由调用方填写，并要求有限、为正、下界不大于上界且递推系数可表示。
+     * 停止阈值取绝对容差和相对容差乘以右端二范数两者的较大值。
+     * maxIterations_ 为零时只评估初值，仍可根据真实残差返回收敛或非有限状态。
+     *
+     * @tparam T 实数精度，支持 float 和 double。
+     * @see emberfield::Chebyshev
+     */
+    template <linalg::Scalar T>
+    struct ChebyshevSolverOptions {
+        T lowerEigenvalue_{0}; //!< 正且有限的谱下端点，构造组件前必填。
+        T upperEigenvalue_{0}; //!< 有限且不小于下端点的谱上端点，构造组件前必填。
+        int maxIterations_{1000}; //!< 非负预算，为零时只评估初值。
+        T relativeTolerance_{std::same_as<T, float> ? T(1e-5)
+                                                    : T(1e-8)}; //!< 取 [0, 1)，默认 float 为 1e-5，double 为 1e-8。
+        T absoluteTolerance_{0}; //!< 有限非负，与残差二范数同量纲，默认 0。
+    };
 } // namespace emberfield

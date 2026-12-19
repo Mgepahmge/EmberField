@@ -101,4 +101,22 @@ namespace emberfield {
         AmgCycle cycle_{AmgCycle::V}; //!< 循环类型。
     };
 
+
+    /**
+     * @struct emberfield::ChebyshevPreOptions
+     * @brief 配置固定次数的 Chebyshev 更新与谱区间。
+     *
+     * @details 端点针对主体动作所用的 D⁻¹A。主体以零初值执行 sweeps_ 次固定更新，
+     * 该次数独立于前后平滑工厂的调用次数。区间须有有限正下界、有限且不小于下界的上界，
+     * 并通过递推系数表示范围检查。默认端点为零，构造组件前须填入实际区间。
+     *
+     * @tparam T 实数精度，支持 float 和 double。
+     * @see emberfield::ChebyshevPreconditioner
+     */
+    template <linalg::Scalar T>
+    struct ChebyshevPreOptions {
+        T lowerEigenvalue_{0}; //!< 正且有限的谱下端点，构造组件前必填。
+        T upperEigenvalue_{0}; //!< 有限且不小于下端点的谱上端点，构造组件前必填。
+        int sweeps_{2}; //!< 一次应用的固定更新次数，至少为 1，默认 2。
+    };
 } // namespace emberfield
