@@ -6,11 +6,15 @@
  * @details 系数递推在主机上生成第一类 Chebyshev 多项式的归一化系数。平滑入口借用矩阵乘法和
  * 逆对角数据，以固定轮数更新近似解。求解入口借用固定预条件动作，逐轮计算真实残差并报告终止状态。
  * 两个入口共用系数递推和设备向量更新原语，工作向量及运算计划由调用方持有。
+ * 准备阶段可调用估谱入口，为对角缩放形式计算固定的目标谱段。
  */
 #pragma once
 #include <Core/Algorithms/Solver/KrylovContracts.cuh>
+#include <Core/DataStructure/Storage/CsrMatrix.cuh>
+#include <Core/Operators/Sparse/Chebyshev.cuh>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numeric>
 #include <stdexcept>
 #include <utility>
@@ -98,6 +102,56 @@ namespace emberfield::algorithms {
             !std::isfinite(T(2) / std::midpoint(lower, upper))) {
             throw std::invalid_argument("Invalid Chebyshev spectral interval");
         }
+    }
+
+    /*!
+     * @brief 为对角缩放 Chebyshev 平滑选择目标谱段。
+     *
+     * @details 设 D 为 A 的正对角部分。设备规约计算 D⁻¹A 的无穷范数，
+     * 即 @f$\max_i\sum_j |a_{ij}|/d_i@f$。精确算术下它界定谱半径。主机给规约结果增加
+     * 1% 的浮点计算余量，转为 T 后作为上端点，再乘 fraction 得到下端点。下端点控制多项式的目标谱段，
+     * 矩阵的最小特征值无需参与计算。行和上界可能偏宽，影响固定阶数下的衰减效果。
+     *
+     * @par 复杂度与调用边界
+     * 对 n 行、m 个存储系数的矩阵，设备工作量为 O(n + m)，主机只回读一个规约标量。
+     * 临时设备工作区由运算入口释放，调用方可缓存返回区间并与同一矩阵的乘法计划配套复用。
+     * 本入口校验行数的表示范围和结果区间。矩阵形状、数据有效性及比例范围由调用方保证。
+     *
+     * @tparam T 矩阵与区间的实数精度。
+     * @tparam I CSR 索引类型。
+     * @param[in] matrix 有限且非空的规范 CSR 方阵。
+     * @param[in] inverse 与矩阵行一一对应的正对角倒数。
+     * @param[in] fraction 下端点相对于上界的比例，取 (0, 1)。
+     * @pre 已选择矩阵设备，规范 CSR 与同设备逆对角已准备完毕且无并发写入。fraction 有限且位于 (0, 1)。
+     * @return 按下端点、上端点顺序存放的有效区间。
+     * @throws std::length_error 行数超出设备规约计数范围。
+     * @throws std::invalid_argument 区间端点或递推系数无法用 T 表示。
+     * @throws CudaError 设备分配、规约或标量回读失败。
+     *
+     * @code{.cpp}
+     * // matrix 已规范化，inverse 是在同一设备上准备好的正对角倒数。
+     * const auto [lower, upper] =
+     *     emberfield::algorithms::estimateChebyshevSmoothingInterval(matrix, inverse, 0.1);
+     * emberfield::algorithms::chebyshevSmooth(3, lower, upper, operations, inverse, rhs, x, product, direction);
+     * @endcode
+     */
+    template <linalg::Scalar T, CsrIndex I>
+    std::pair<T, T> estimateChebyshevSmoothingInterval(const CsrMatrix<T, I>& matrix, const Vector<T>& inverse,
+                                                       T fraction) {
+        if (matrix.rowCount() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+            throw std::length_error("Chebyshev spectral estimate exceeds device reduction range");
+        }
+        const double bound = operators::sparse::scaledAbsoluteRowMaximum(
+            static_cast<int>(matrix.rowCount()), matrix.rowOffsets().deviceData(), sizeof(I) == 8,
+            matrix.deviceValues(), inverse.deviceData());
+        const double padded = 1.01 * bound;
+        if (!std::isfinite(padded) || padded > static_cast<double>(std::numeric_limits<T>::max())) {
+            throw std::invalid_argument("Chebyshev estimated upper bound is not representable");
+        }
+        const T upper = static_cast<T>(padded);
+        const T lower = fraction * upper;
+        validateChebyshevInterval(lower, upper);
+        return {lower, upper};
     }
 
     /*!

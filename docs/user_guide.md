@@ -125,7 +125,9 @@ Chebyshev 半迭代通过 Backend API 使用。按用途包含对应目录下的
 | 预条件 | `ChebyshevPreconditioner`、`ChebyshevPreOptions` | 对角预条件后算子的正谱区间。 |
 | 求解 | `Chebyshev`、`ChebyshevSolverOptions` | 覆盖实际预条件后算子的谱。默认用恒等预条件。 |
 
-构造前填写 `lowerEigenvalue_` 和 `upperEigenvalue_`，再调用 `setup(matrix)`。平滑器与求解器的 `apply(rhs, x)` 从已有 `x` 开始，预条件子的输出向量只需分配。以下示例假定 `matrix` 对称正定、已知谱区间且初值和右端在矩阵设备上。
+平滑器和预条件子默认在 `setup(matrix)` 中自动选段。上端点取对角缩放矩阵的最大绝对行和并乘以 1.01，下端点取上端点乘 `spectralLowerFraction_`（默认 0.1）。也可为这两种接口同时填写 `lowerEigenvalue_` 和 `upperEigenvalue_`，直接使用指定区间。独立求解器须显式填写区间，覆盖所用预条件算子的正谱。
+
+平滑器与求解器的 `apply(rhs, x)` 从已有 `x` 开始，预条件子的输出向量只需分配。以下示例假定 `matrix` 对称正定、已知谱区间且初值和右端在矩阵设备上。
 
 ~~~cpp
 #include <Backend/Solver/Iterative/Chebyshev.cuh>

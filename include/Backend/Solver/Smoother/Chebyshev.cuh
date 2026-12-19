@@ -24,13 +24,19 @@ namespace emberfield {
      *
      * @par 矩阵条件与谱区间
      * 矩阵须为非空、有限的 CSR 方阵，规范化后各行对角须为正且倒数有限。设 D 为 A 的对角部分，
-     * 区间对应 D⁻¹A。对称正定性和区间的适用性由调用方保证。用作多重网格平滑时可选择需要衰减的高端谱段，
-     * 各层应按本层矩阵选择区间。上界低估时，区间之外的误差分量可能放大。
+     * 区间对应 D⁻¹A。显式选段的适用性及矩阵对称正定性由调用方保证。
+     *
+     * @par 区间配置方式
+     * - 自动选段是默认配置，两个端点均为零。setup() 在 GPU 上规约 D⁻¹A 的最大绝对行和，
+     *   增加 1% 余量作为上端点，再乘 spectralLowerFraction_ 取得下端点，比例默认 0.1。
+     *   下端点表示需要衰减的谱段起点。用于 AMG 时，每个平滑器实例根据 setup() 传入的层矩阵选段。
+     * - 显式配置须同时提供有效正端点。此时直接保存该区间，跳过规约，比例不参与计算。
      *
      * @par 准备、应用与复用
      * setup() 在矩阵设备上建立独立的规范快照、SpMV 计划和五个等阶向量，分别存放逆对角、右端、近似解、
      * 矩阵乘积和校正方向。逆对角在设备上提取，成功后可释放原矩阵。矩阵改变时须重新准备并核对区间。
      * apply() 在写回前暂存 rhs 和 x，允许两者引用同一向量。连续调用可沿用上次结果，仍按独立的固定阶多项式执行。
+     * 谱区间与候选矩阵状态一同发布。每次自动准备均重新计算区间，各次 apply() 复用已保存的端点。
      *
      * @par 失败边界
      * 候选准备失败保留上次成功状态。应用过程中发生异常时内部缓存可能已更新。
@@ -40,15 +46,18 @@ namespace emberfield {
      * @tparam I 满足 CsrIndex 的 CSR 索引类型，默认 int。
      * @see emberfield::ChebyshevSmrOptions
      * @see emberfield::algorithms::chebyshevSmooth
+     * @see emberfield::algorithms::estimateChebyshevSmoothingInterval
      *
      * @par 使用示例
-     * 调用方给出当前矩阵的目标谱段，rhs 和已初始化的 x 位于矩阵设备。本例在同一份计划上执行两次三轮平滑。
+     * rhs 和已初始化的 x 位于矩阵设备。本例自动选段，在同一份计划上执行两次三轮平滑。
      * @code{.cpp}
      * #include <Backend/Solver/Smoother/Chebyshev.cuh>
      *
      * void smoothWithChebyshev(const emberfield::CsrMatrix<double>& matrix,
-     *     const emberfield::Vector<double>& rhs, emberfield::Vector<double>& x, double lower, double upper) {
-     *     const emberfield::ChebyshevSmrOptions<double> options{lower, upper, 3};
+     *     const emberfield::Vector<double>& rhs, emberfield::Vector<double>& x) {
+     *     emberfield::ChebyshevSmrOptions<double> options;
+     *     options.sweeps_ = 3;
+     *     options.spectralLowerFraction_ = 0.15;
      *     emberfield::ChebyshevSmoother<double> smoother(options);
      *     smoother.setup(matrix);
      *     smoother.apply(rhs, x);
@@ -63,13 +72,19 @@ namespace emberfield {
         /*!
          * @brief 校验并保存固定轮数和谱区间。
          *
-         * @details 构造检查谱端点、递推系数的表示范围及正轮数。矩阵快照、逆对角和工作区由 setup() 建立。
+         * @details 显式配置检查两个谱端点和系数表示范围。两个端点均为零时检查比例是否在 (0, 1) 内。
+         * 两种模式均校验正轮数，矩阵相关资源和实际使用的端点由 setup() 建立。
          *
          * @param[in] options D⁻¹A 的目标谱段与单次应用的固定轮数。
-         * @throws std::invalid_argument 轮数不足一轮或谱区间不合法。
+         * @throws std::invalid_argument 轮数不足一轮，显式谱区间或自动选段比例不合法。
          */
         explicit ChebyshevSmoother(ChebyshevSmrOptions<T> options) : options_(options) {
-            algorithms::validateChebyshevInterval(options.lowerEigenvalue_, options.upperEigenvalue_);
+            if (!estimatesInterval()) {
+                algorithms::validateChebyshevInterval(options.lowerEigenvalue_, options.upperEigenvalue_);
+            }
+            else if (!(options.spectralLowerFraction_ > 0 && options.spectralLowerFraction_ < 1)) {
+                throw std::invalid_argument("Invalid Chebyshev spectral lower fraction");
+            }
             if (options.sweeps_ < 1) {
                 throw std::invalid_argument("Chebyshev requires a positive sweep count");
             }
@@ -79,11 +94,13 @@ namespace emberfield {
          * @brief 在矩阵设备准备 SpMV、逆对角和固定的迭代向量。
          *
          * @details 先校验形状，在矩阵设备创建候选上下文和等阶向量，再从规范矩阵提取正对角倒数。
-         * 对角检查通过后才替换旧状态。候选失败时自动释放已分配资源，原先成功准备的状态仍可使用。
+         * 自动模式在提取逆对角后调用 Core 计算目标谱段，显式模式直接复制所配置的端点。
+         * 实际端点随候选工作区一同保存。整个候选准备成功后才替换旧状态。
+         * 候选失败时自动释放已分配资源，原先成功准备的状态仍可使用。
          *
          * @param[in] matrix 借用至函数返回的 CSR 系数矩阵。
          * @pre 矩阵外部写入已完成，实例无并发操作。
-         * @throws std::invalid_argument 矩阵形状、系数或规范对角不符合要求。
+         * @throws std::invalid_argument 矩阵形状、系数或规范对角不符合要求，或估计区间不可表示。
          * @throws std::length_error 矩阵规模超出运算计划支持范围。
          * @throws CudaError 设备切换、内存分配或设备运算失败。
          * @note 主机分配和底层数学库异常向上传播。
@@ -98,6 +115,9 @@ namespace emberfield {
             algorithms::local::positiveDiagonal(a.rowCount(), a.rowOffsets().deviceData(),
                                                 a.columnIndices().deviceData(), a.deviceValues(), sizeof(I) == 8,
                                                 next->inverse_.deviceData(), status.deviceData());
+            next->interval_ = estimatesInterval()
+                ? algorithms::estimateChebyshevSmoothingInterval(a, next->inverse_, options_.spectralLowerFraction_)
+                : std::pair{options_.lowerEigenvalue_, options_.upperEigenvalue_};
             state_ = std::move(next);
         }
 
@@ -127,8 +147,8 @@ namespace emberfield {
             s.rhs_.copyDataFrom(rhs);
             s.x_.copyDataFrom(x);
             auto ops = s.context_.operations();
-            algorithms::chebyshevSmooth(options_.sweeps_, options_.lowerEigenvalue_, options_.upperEigenvalue_, ops,
-                                        s.inverse_, s.rhs_, s.x_, s.product_, s.direction_);
+            algorithms::chebyshevSmooth(options_.sweeps_, s.interval_.first, s.interval_.second, ops, s.inverse_,
+                                        s.rhs_, s.x_, s.product_, s.direction_);
             if (!linalg::detail::finiteValues(s.x_.size(), s.x_.deviceData())) {
                 throw std::runtime_error("Nonfinite Chebyshev smoother result");
             }
@@ -136,6 +156,11 @@ namespace emberfield {
         }
 
     private:
+        /** @brief 查询是否由 setup() 计算区间。 */
+        bool estimatesInterval() const noexcept {
+            return options_.lowerEigenvalue_ == 0 && options_.upperEigenvalue_ == 0;
+        }
+
         /**
          * @struct emberfield::ChebyshevSmoother::State
          * @brief 持有对角缩放平滑所需的矩阵计划和工作向量。
@@ -145,6 +170,7 @@ namespace emberfield {
          */
         struct State {
             linalg::IterationContext<T, I> context_; //!< 规范 CSR 及运算计划。
+            std::pair<T, T> interval_{}; //!< 与规范快照匹配的谱区间，准备成功前填充。
             Vector<T> inverse_, //!< 规范矩阵的正对角倒数。
                 rhs_, //!< 本次应用的右端副本。
                 x_, //!< 本次应用的近似解。

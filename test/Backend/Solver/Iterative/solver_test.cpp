@@ -426,6 +426,48 @@ namespace {
         }
     }
 
+    TYPED_TEST(SolverTest, ChebyshevSetupEstimatesScaledRowBoundAndRefreshesIt) {
+        using T = TypeParam;
+        const auto matrix = poisson<T, std::int64_t>(2);
+        const CsrMatrix<T, std::int64_t> diagonal(2, 2, std::vector<std::int64_t>{0, 1, 2},
+                                                  std::vector<std::int64_t>{0, 1}, std::vector<T>{T(2), T(4)});
+        const std::vector<T> right{2, 4}, initial{0, 0};
+        Vector<T> rhs{std::span<const T>(right)}, x{std::span<const T>(initial)};
+        ChebyshevSmrOptions<T> options;
+        options.sweeps_ = 1;
+        options.spectralLowerFraction_ = T(0.5);
+        ChebyshevSmoother<T, std::int64_t> smoother(options);
+        smoother.setup(matrix);
+        smoother.apply(rhs, x);
+        const T poissonCenter = T(1.5 * 1.01 * 0.75);
+        const T tolerance = T(8) * std::numeric_limits<T>::epsilon();
+        EXPECT_NEAR(linalg::detail::hostCopy(x)[0], T(1) / poissonCenter, tolerance);
+
+        smoother.setup(diagonal);
+        EXPECT_THROW(smoother.setup((CsrMatrix<T, std::int64_t>{})), std::invalid_argument);
+        x.copyFromHost(initial);
+        smoother.apply(rhs, x);
+        const T diagonalCenter = T(1.01 * 0.75);
+        for (const T value : linalg::detail::hostCopy(x)) {
+            EXPECT_NEAR(value, T(1) / diagonalCenter, tolerance);
+        }
+
+        ChebyshevPreOptions<T> preOptions;
+        preOptions.sweeps_ = 1;
+        preOptions.spectralLowerFraction_ = options.spectralLowerFraction_;
+        ChebyshevPreconditioner<T, std::int64_t> action(preOptions);
+        action.setup(diagonal);
+        action.apply(rhs, rhs);
+        for (const T value : linalg::detail::hostCopy(rhs)) {
+            EXPECT_NEAR(value, T(1) / diagonalCenter, tolerance);
+        }
+
+        options.spectralLowerFraction_ = T(1);
+        EXPECT_THROW((ChebyshevSmoother<T>(options)), std::invalid_argument);
+        options.upperEigenvalue_ = T(2);
+        EXPECT_THROW((ChebyshevSmoother<T>(options)), std::invalid_argument);
+    }
+
     TYPED_TEST(SolverTest, ChebyshevSolvesUsingSpectrumOfPreconditionedOperator) {
         using T = TypeParam;
         const auto matrix = poisson<T>(2);

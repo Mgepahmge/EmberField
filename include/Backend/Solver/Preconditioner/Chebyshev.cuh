@@ -23,7 +23,10 @@ namespace emberfield {
      *
      * @par 矩阵条件与谱区间
      * 主体要求非空有限 CSR 方阵，规范化后的对角须为正且倒数有限。区间针对 D⁻¹A，
-     * 其中 D 为矩阵对角部分。用作整体预条件时，调用方应为需要校正的谱选取区间。
+     * 其中 D 为矩阵对角部分。默认两个端点均为零，主体平滑器在 setup() 中计算 D⁻¹A 的最大绝对行和，
+     * 乘 1.01 得到上端点，再乘 spectralLowerFraction_ 得到目标谱段的下端点。
+     * 显式填写两个有效正端点可直接指定区间。区间始终针对主体的对角缩放算子。
+     * 前后平滑器各自准备状态与参数，调用次数独立于主体的 sweeps_。
      * 用于 PCG 时，调用方须保证系数矩阵及包含可选前后平滑在内的完整预条件动作满足对称正定契约。
      *
      * @par 前后平滑
@@ -44,7 +47,8 @@ namespace emberfield {
      * @see emberfield::algorithms::chebyshevSmooth
      *
      * @par 使用示例
-     * 矩阵已知对角预条件后的谱区间。本例为固定三轮主体校正增加一次 Jacobi 后平滑。
+     * 矩阵满足主体的对角要求，右端和已分配的 correction 与矩阵同阶同设备。
+     * 本例自动选段，为固定三轮主体校正增加一次 Jacobi 后平滑。
      * @code{.cpp}
      * #include <Backend/Solver/Preconditioner/Chebyshev.cuh>
      * #include <Backend/Solver/Smoother/Jacobi.cuh>
@@ -52,8 +56,9 @@ namespace emberfield {
      * #include <utility>
      *
      * void applyChebyshevCorrection(const emberfield::CsrMatrix<double>& matrix,
-     *     const emberfield::Vector<double>& rhs, emberfield::Vector<double>& correction, double lower, double upper) {
-     *     const emberfield::ChebyshevPreOptions<double> options{lower, upper, 3};
+     *     const emberfield::Vector<double>& rhs, emberfield::Vector<double>& correction) {
+     *     emberfield::ChebyshevPreOptions<double> options;
+     *     options.sweeps_ = 3;
      *     const emberfield::JacobiSmrOptions<double> smoothing{1, 0.75};
      *     emberfield::ChebyshevPreconditioner<double>::SmootherFactories factories;
      *     factories.post_ = [smoothing] {
@@ -74,30 +79,31 @@ namespace emberfield {
         /**
          * @brief 保存并校验 Chebyshev 主体校正配置。
          *
-         * @details 先构造一个未绑定矩阵的验证实例。扫描次数和谱区间通过检查后，
+         * @details 先构造一个未绑定矩阵的验证实例。扫描次数及显式区间或自动选段比例通过检查后，
          * 选项将用于之后各次 setup。此阶段只保存配置。
          *
-         * @param[in] options 主体校正的正谱区间及固定次数。
+         * @param[in] options 主体校正的区间选择方式与固定次数。
          * @param[in] factories 独立的前后平滑配置，空工厂对应恒等平滑。
-         * @throws std::invalid_argument 扫描次数小于 1 或谱区间无效。
+         * @throws std::invalid_argument 扫描次数小于 1，显式谱区间或自动选段比例不合法。
          */
         explicit ChebyshevPreconditioner(ChebyshevPreOptions<T> options, SmootherFactories factories = {}) :
             options_(options), factories_(std::move(factories)) {
-            const ChebyshevSmoother<T, I> validated(
-                ChebyshevSmrOptions<T>{options.lowerEigenvalue_, options.upperEigenvalue_, options.sweeps_});
+            const ChebyshevSmoother<T, I> validated(ChebyshevSmrOptions<T>{
+                options.lowerEigenvalue_, options.upperEigenvalue_, options.sweeps_, options.spectralLowerFraction_});
         }
 
         /*!
          * @brief 为给定 CSR 方阵准备可复用的预条件动作。
          *
          * @details 在矩阵设备上创建候选平滑器和校正向量，然后准备平滑器的规范快照、正对角倒数和执行计划。
+         * 主体的 setup() 根据配置计算或保存谱区间，候选区间与主体矩阵绑定。
          * 整个准备完成后提交候选状态，旧状态在准备失败时仍可用。
          *
          * 启用的前后平滑器也在候选阶段完成准备，其工厂和 setup 异常向上传播。
          *
          * @param[in] matrix 准备所依据的 CSR 方阵。
          * @pre 矩阵的外部写入已完成，同一实例上的操作串行进行。
-         * @throws std::invalid_argument 矩阵形状、系数或规范化后的对角及其倒数不满足要求。
+         * @throws std::invalid_argument 矩阵或对角不满足要求，或主体估计的谱区间不可表示。
          * @throws std::length_error 矩阵尺寸超出执行计划支持的范围。
          * @throws std::bad_alloc 无法分配主机状态。
          * @throws CudaError CUDA 设备操作失败。
@@ -179,7 +185,9 @@ namespace emberfield {
              * @throws CudaError 校正向量分配失败。
              */
             State(std::size_t size, ChebyshevPreOptions<T> options) :
-                smoother_({options.lowerEigenvalue_, options.upperEigenvalue_, options.sweeps_}), correction_(size) {}
+                smoother_({options.lowerEigenvalue_, options.upperEigenvalue_, options.sweeps_,
+                           options.spectralLowerFraction_}),
+                correction_(size) {}
         };
 
         ChebyshevPreOptions<T> options_; //!< 主体校正配置。

@@ -106,17 +106,19 @@ namespace emberfield {
      * @struct emberfield::ChebyshevPreOptions
      * @brief 配置固定次数的 Chebyshev 更新与谱区间。
      *
-     * @details 端点针对主体动作所用的 D⁻¹A。主体以零初值执行 sweeps_ 次固定更新，
-     * 该次数独立于前后平滑工厂的调用次数。区间须有有限正下界、有限且不小于下界的上界，
-     * 并通过递推系数表示范围检查。默认端点为零，构造组件前须填入实际区间。
+     * @details 区间针对主体动作所用的 D⁻¹A。主体以零初值执行 sweeps_ 次固定更新，
+     * 该次数独立于前后平滑工厂的调用次数。两端均为零时，主体在 setup() 中自动选段，
+     * spectralLowerFraction_ 决定下端点占上端点的比例。显式配置要求两个端点均有限且为正，
+     * 下端点不大于上端点，系数可表示。显式区间下，比例字段不参与主体校正。
      *
      * @tparam T 实数精度，支持 float 和 double。
      * @see emberfield::ChebyshevPreconditioner
      */
     template <linalg::Scalar T>
     struct ChebyshevPreOptions {
-        T lowerEigenvalue_{0}; //!< 正且有限的谱下端点，构造组件前必填。
-        T upperEigenvalue_{0}; //!< 有限且不小于下端点的谱上端点，构造组件前必填。
+        T lowerEigenvalue_{0}; //!< 正谱下端点。与上端点同时为零时自动选段。
+        T upperEigenvalue_{0}; //!< 有限且不小于下端点的谱上端点。与下端点同时为零时自动选段。
         int sweeps_{2}; //!< 一次应用的固定更新次数，至少为 1，默认 2。
+        T spectralLowerFraction_{T(0.1)}; //!< 自动选段时下端点与上端点的比例，取 (0, 1)，显式区间忽略。
     };
 } // namespace emberfield

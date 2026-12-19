@@ -120,16 +120,18 @@ namespace emberfield {
      *
      * @details 端点描述 D⁻¹A 的目标谱段，D 为 A 的对角部分。用于多重网格时，
      * 可按层指定需衰减的高端谱段。每次 apply() 重启递推并执行 sweeps_ 次更新。
-     * 构造时校验 0 < lowerEigenvalue_ <= upperEigenvalue_、端点及系数的表示范围和正轮数。
-     * 默认端点为零，调用方构造组件前须填写有效区间。
+     * 两端均为零时，在 setup() 中由缩放行和确定上端点，再按 spectralLowerFraction_ 选择下端点。
+     * 显式配置须同时提供两个有限正端点，且下端点不大于上端点，比例字段仅在自动模式下校验和使用。
+     * 两种模式都要求 sweeps_ 至少为 1，实际区间须通过递推系数的表示范围检查。
      *
      * @tparam T 实数精度，支持 float 和 double。
      * @see emberfield::ChebyshevSmoother
      */
     template <linalg::Scalar T>
     struct ChebyshevSmrOptions {
-        T lowerEigenvalue_{0}; //!< 正且有限的谱下端点，构造组件前必填。
-        T upperEigenvalue_{0}; //!< 有限且不小于下端点的谱上端点，构造组件前必填。
+        T lowerEigenvalue_{0}; //!< 正谱下端点。与上端点同时为零时自动选段。
+        T upperEigenvalue_{0}; //!< 有限且不小于下端点的谱上端点。与下端点同时为零时自动选段。
         int sweeps_{2}; //!< 一次应用的固定更新次数，至少为 1，默认 2。
+        T spectralLowerFraction_{T(0.1)}; //!< 自动选段时下端点与上端点的比例，取 (0, 1)，显式区间忽略。
     };
 } // namespace emberfield
