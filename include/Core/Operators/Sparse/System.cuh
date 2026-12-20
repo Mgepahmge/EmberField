@@ -169,4 +169,37 @@ namespace emberfield::operators::system {
                    const double* oldRhs, const unsigned char* mask, const double* g, double* out, double* rhs,
                    int* flag);
 
+    /*!
+     * @brief 组合已按同一 CSR 模式对齐的导热与对流数值。
+     *
+     * @param[in] n 两个矩阵共有的 CSR 数值槽数。
+     * @param[in] conductivity 本轮导热数值。
+     * @param[in] convection 本步对流数值。
+     * @param[out] spatial 接收逐槽之和。
+     * @param[in,out] flag 已清零的设备状态字，任一和非有限时置为非零。
+     * @pre CSR 结构逐项相同。数值数组位于当前设备且覆盖 n 项，输出与输入独立。
+     * @note 默认流异步提交，n 为零时直接返回。调用方检查执行及状态后使用输出。
+     */
+    void combineSpatial(std::size_t n, const double* conductivity, const double* convection, double* spatial,
+                        int* flag);
+
+    /*!
+     * @brief 原地形成真实残差，并将自由行复制到独立工作向量。
+     *
+     * @param[in] n 全局自由度数。
+     * @param[in] temperature 已投影规定温度的候选值。
+     * @param[in] load 本步固定外载，单位 W。
+     * @param[in] storage 节点焓差向量，单位 J，稳态为空。
+     * @param[in] timeStep 瞬态的实际正有限步长，单位 s，稳态忽略。
+     * @param[in] constrained 非零项标记规定温度行。
+     * @param[in] prescribed 以全局自由度为索引的规定温度表，只读取受约束项。
+     * @param[in,out] full 初值为当前空间矩阵乘积，完成后保存全部节点的未消元残差。
+     * @param[out] free 自由行残差，受约束项置零。
+     * @param[in,out] flag 已清零的设备状态字，温度或残差检查失败时置为非零。
+     * @pre 各非空数据数组在当前设备覆盖 n 项，输出互不重叠且与其他输入独立。
+     * @note 默认流异步提交，n 为零时直接返回。数值异常也可能写入输出。
+     */
+    void candidateResidual(std::size_t n, const double* temperature, const double* load, const double* storage,
+                           double timeStep, const unsigned char* constrained, const double* prescribed, double* full,
+                           double* free, int* flag);
 } // namespace emberfield::operators::system

@@ -74,6 +74,7 @@ add_library(emberfield_core STATIC
     src/Core/Algorithms/Solver/AmgHierarchy.cu
     src/Core/Algorithms/Thermal/TimeAdvance.cu
     src/Core/Algorithms/Thermal/SystemAssembly.cu
+    src/Core/Algorithms/Thermal/CandidateResidual.cu
     src/Core/Algorithms/Thermal/Postprocess.cu
     src/Core/Algorithms/Thermal/Balances.cu
     src/Core/DataStructure/FEM/ReferenceElement.cu
@@ -99,6 +100,7 @@ add_library(emberfield STATIC
     src/Backend/FEM/Assembly/Plan.cu
     src/Backend/FEM/Assembly/Operations.cu
     src/Backend/Thermal/LinearSystem/Operations.cu
+    src/Backend/Thermal/LinearSystem/CandidateAssembly.cu
     src/Backend/Case/Assembly.cu
     src/Backend/Case/System.cu
     src/Backend/Case/SolveSession.cu

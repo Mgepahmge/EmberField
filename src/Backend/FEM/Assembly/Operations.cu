@@ -15,6 +15,7 @@
 #include <Core/Algorithms/FEM/Scatter.cuh>
 #include <Core/DataStructure/Execution/DeviceChecks.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
+#include <Core/Operators/Utilities.cuh>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -48,6 +49,15 @@ namespace emberfield::assembly {
 
     void AssemblyAccumulator::addMatrix(std::size_t first, std::size_t count, const CudaBuffer<double>& entries) {
         add(first, count, entries, true);
+    }
+
+    void AssemblyAccumulator::reset() {
+        if (matrix_.rowCount() != plan_->dofCount()) {
+            throw std::logic_error("累加器结果已接管");
+        }
+        device::require(matrix_.values(), matrix_.rowOffsets().deviceId());
+        linalg::detail::zero(matrix_.deviceValues(), matrix_.nonZeroCount());
+        linalg::detail::zero(load_.deviceData(), load_.size());
     }
 
     void AssemblyAccumulator::addVector(std::size_t first, std::size_t count, const CudaBuffer<double>& entries) {

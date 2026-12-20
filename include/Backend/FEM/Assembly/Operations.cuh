@@ -226,6 +226,20 @@ namespace emberfield::assembly {
         void addVector(std::size_t firstStencil, std::size_t count, const CudaBuffer<double>& entries);
 
         /*!
+         * @brief 清零本次数值矩阵和载荷，保留 CSR 与散布资源。
+         *
+         * @details 在同一符号计划下开始新的数值装配。矩阵数值和全局载荷依次在设备上清零，
+         * 行偏移、列索引、数值分配和共享执行计划可继续复用。返回时两次清零均已完成。
+         * 清零过程中发生设备错误时，矩阵或载荷可能已经被改写。
+         *
+         * @pre 在累加器所属设备上调用，且与同一累加器及共享执行计划的读写串行。
+         * @throws std::logic_error 结果已移出。
+         * @throws std::invalid_argument 当前设备与矩阵存储不匹配。
+         * @throws CudaError 清零失败。
+         */
+        void reset();
+
+        /*!
          * @brief 查询当前累加的全局矩阵。
          * @return 本对象持有的设备矩阵引用，后续累加会更新其数值。
          */

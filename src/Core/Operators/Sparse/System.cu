@@ -79,4 +79,19 @@ namespace emberfield::operators::system {
         kernels::system::eliminate<<<grid(n), 128>>>(n, rp, ci, old, oldRhs, mask, g, out, rhs, flag);
     }
 
+    void combineSpatial(std::size_t n, const double* conductivity, const double* convection, double* spatial,
+                        int* flag) {
+        if (n) {
+            kernels::system::combineSpatial<<<grid(n), 128>>>(n, conductivity, convection, spatial, flag);
+        }
+    }
+
+    void candidateResidual(std::size_t n, const double* temperature, const double* load, const double* storage,
+                           double timeStep, const unsigned char* constrained, const double* prescribed, double* full,
+                           double* free, int* flag) {
+        if (n) {
+            kernels::system::candidateResidual<<<grid(n), 128>>>(n, temperature, load, storage, timeStep, constrained,
+                                                                 prescribed, full, free, flag);
+        }
+    }
 } // namespace emberfield::operators::system

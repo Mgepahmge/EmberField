@@ -279,4 +279,65 @@ namespace emberfield::kernels::system {
             }
         }
     }
+
+    /*!
+     * @brief 按已匹配的 CSR 槽组合导热和对流数值。
+     *
+     * @details 每个网格步幅下标覆盖一个数值槽。各线程独立相加并写出，
+     * 仅通过状态字汇报非有限值。行偏移及列索引由调用方预先核对。
+     *
+     * @param[in] n 数值槽数。
+     * @param[in] conductivity 同序导热系数。
+     * @param[in] convection 同序对流系数。
+     * @param[out] spatial 逐槽之和。
+     * @param[in,out] flag 数值失败时原子置位的设备状态字。
+     */
+    __global__ void combineSpatial(std::size_t n, const double* conductivity, const double* convection, double* spatial,
+                                   int* flag) {
+        for (std::size_t i = std::size_t(blockIdx.x) * blockDim.x + threadIdx.x; i < n;
+             i += std::size_t(gridDim.x) * blockDim.x) {
+            const double value = conductivity[i] + convection[i];
+            spatial[i] = value;
+            if (!isfinite(value)) {
+                atomicExch(flag, 1);
+            }
+        }
+    }
+
+    /*!
+     * @brief 从空间矩阵乘积构造全节点功率残差及其自由节点投影。
+     *
+     * @details full 原先保存空间矩阵乘积。检查候选温度满足约束后，
+     * 原地减去外载并在瞬态加上焓差除以步长。独立输出将约束行置零，
+     * 以便求范数时仍能保留全残差中的反力。
+     *
+     * @param[in] n 全局自由度数。
+     * @param[in] temperature 候选温度，单位 K。
+     * @param[in] load 固定外载，单位 W。
+     * @param[in] storage 节点焓差，单位 J，稳态为空。
+     * @param[in] timeStep 瞬态实际步长，须正有限。
+     * @param[in] constrained 全长约束掩码。
+     * @param[in] prescribed 全长规定温度表。
+     * @param[in,out] full 输入空间矩阵乘积并接收全长真实残差。
+     * @param[out] free 接收约束行置零后的残差。
+     * @param[in,out] flag 预清零的状态字，温度非法或残差非有限时原子置位。
+     */
+    __global__ void candidateResidual(std::size_t n, const double* temperature, const double* load,
+                                      const double* storage, double timeStep, const unsigned char* constrained,
+                                      const double* prescribed, double* full, double* free, int* flag) {
+        for (std::size_t i = std::size_t(blockIdx.x) * blockDim.x + threadIdx.x; i < n;
+             i += std::size_t(gridDim.x) * blockDim.x) {
+            const auto value = temperature[i];
+            if (!isfinite(value) || value < 0 || (constrained[i] && value != prescribed[i])) {
+                atomicExch(flag, 1);
+            }
+            const double power = storage ? storage[i] / timeStep : 0;
+            const double residual = (full[i] - load[i]) + power;
+            full[i] = residual;
+            free[i] = constrained[i] ? 0 : residual;
+            if (!isfinite(residual)) {
+                atomicExch(flag, 1);
+            }
+        }
+    }
 } // namespace emberfield::kernels::system

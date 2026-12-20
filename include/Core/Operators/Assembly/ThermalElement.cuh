@@ -126,4 +126,23 @@ namespace emberfield::operators::element {
      */
     void integrateMaterialElementsBatch(const MaterialElementBatchView& batch, const MaterialElementBatchOutput& out);
 
+    /*!
+     * @brief 归约单元状态，回读首个失败位置和总焓差误差估计。
+     *
+     * @details CUB 在默认流上从逐单元状态计算最小失败下标，并对成功单元的能量误差求和。
+     * 调用方可复用归约结果缓冲及工作区。仅回读一个汇总记录，返回前数据传输已完成。
+     * 调用方先判断失败位置，再判断整批误差是否可用于后续计算。
+     *
+     * @param[in] statuses 输入批次的设备状态数组。
+     * @param[in,out] scratch 可复用设备暂存，容量不足时扩充。
+     * @param[out] summary 一个元素的设备归约结果缓冲。
+     * @return 主机批次汇总。空输入直接返回成功与零误差。
+     * @pre 非空批的三个设备缓冲均采用当前设备的 Global 存储且彼此独立。
+     * @throws std::invalid_argument 设备不匹配、批次超过 int 上限或结果缓冲长度不为 1。
+     * @throws CudaError 工作区准备、归约或回读失败。
+     */
+    [[nodiscard]] MaterialElementSummary summarizeMaterialElements(const CudaBuffer<MaterialElementStatus>& statuses,
+                                                                   CudaBuffer<std::byte>& scratch,
+                                                                   CudaBuffer<MaterialElementSummary>& summary);
+
 } // namespace emberfield::operators::element

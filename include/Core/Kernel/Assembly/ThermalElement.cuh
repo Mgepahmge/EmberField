@@ -21,9 +21,42 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 
 namespace emberfield::kernels::element {
     using namespace thermal;
+
+    inline constexpr auto noFailedCell = std::numeric_limits<std::size_t>::max();
+
+    /**
+     * @struct MaterialStatusAt
+     * @brief 将一个单元状态映射为可由 CUB 归约的记录。
+     */
+    struct MaterialStatusAt {
+        const MaterialElementStatus* statuses_; //!< 借用的设备状态数组。
+
+        /*! @brief 失败时保留本单元下标，成功时贡献本单元的焓差误差估计。 */
+        __host__ __device__ MaterialElementSummary operator()(int i) const {
+            const auto status = statuses_[i];
+            return status.code_ == MaterialElementCode::ok
+                ? MaterialElementSummary{noFailedCell, {}, status.enthalpyError_}
+                : MaterialElementSummary{static_cast<std::size_t>(i), status, 0};
+        }
+    };
+
+    /**
+     * @struct MergeMaterialStatus
+     * @brief 保留最早失败位置，同时累计独立单元的误差估计。
+     */
+    struct MergeMaterialStatus {
+        /*! @brief 返回合并的诊断及误差估计。 */
+        __host__ __device__ MaterialElementSummary operator()(MaterialElementSummary a,
+                                                              MaterialElementSummary b) const {
+            auto result = a.failedCell_ <= b.failedCell_ ? a : b;
+            result.enthalpyError_ = a.enthalpyError_ + b.enthalpyError_;
+            return result;
+        }
+    };
 
     /*!
      * @brief 通过尾数与指数分离计算最多五个因子的乘积。
@@ -249,7 +282,8 @@ namespace emberfield::kernels::element {
                 (transient &&
                  (enthalpy.status != EnthalpyStatus::ok ||
                   !(enthalpy.meanCapacity > 0 && enthalpy.meanCapacity <= DBL_MAX) ||
-                  !(enthalpy.difference >= -DBL_MAX && enthalpy.difference <= DBL_MAX)))) {
+                  !(enthalpy.difference >= -DBL_MAX && enthalpy.difference <= DBL_MAX) ||
+                  !(enthalpy.estimatedError >= 0 && enthalpy.estimatedError <= DBL_MAX)))) {
                 return q;
             }
         }
@@ -290,6 +324,7 @@ namespace emberfield::kernels::element {
                 continue;
             }
             double conductivity[16]{}, capacity[16]{}, storage[4]{};
+            double enthalpyError = 0;
             int error = accumulateElement(e, n, qCount, d, 0, batch.weights_, batch.values_, batch.gradients_, nullptr,
                                           nullptr, batch.scales_, batch.samples_, conductivity, nullptr);
             if (!error && transient) {
@@ -298,6 +333,12 @@ namespace emberfield::kernels::element {
                 if (!error) {
                     error = accumulateElement(e, n, qCount, d, 2, batch.weights_, batch.values_, batch.gradients_,
                                               nullptr, nullptr, batch.scales_, batch.samples_, nullptr, storage);
+                    for (unsigned q = 0; q < qCount; ++q) {
+                        const auto p = e * qCount + q;
+                        enthalpyError +=
+                            scaledProduct(scale, ::fabs(batch.weights_[p]), batch.samples_[p].enthalpy_.estimatedError);
+                    }
+                    finite(enthalpyError, error);
                 }
             }
             if (error) {
@@ -318,7 +359,7 @@ namespace emberfield::kernels::element {
                     }
                 }
             }
-            out.status_[e] = {MaterialElementCode::ok, 0};
+            out.status_[e] = {MaterialElementCode::ok, 0, enthalpyError};
         }
     }
 

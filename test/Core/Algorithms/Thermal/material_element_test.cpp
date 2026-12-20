@@ -58,6 +58,11 @@ namespace {
             const auto status = algorithms::thermal::integrateMaterialElement(triangle, samples, thickness,
                                                                               conductivity, capacity, storage);
             ASSERT_EQ(status.code_, MaterialElementCode::ok);
+            const double expectedError = thickness * weights[0] *
+                (samples[0].enthalpy_.estimatedError + samples[1].enthalpy_.estimatedError +
+                 samples[2].enthalpy_.estimatedError);
+            EXPECT_GT(status.enthalpyError_, 0);
+            EXPECT_NEAR(status.enthalpyError_, expectedError, 1e-20);
             checkTriangle(conductivity, capacity, storage);
         }
     }
@@ -186,6 +191,8 @@ namespace {
         deviceStorage.copyToHost(storage);
         ASSERT_EQ(status[0].code_, MaterialElementCode::ok);
         ASSERT_EQ(status[1].code_, MaterialElementCode::ok);
+        EXPECT_GT(status[0].enthalpyError_, 0);
+        EXPECT_NEAR(status[0].enthalpyError_, status[1].enthalpyError_, 1e-20);
         EXPECT_EQ(status[2].code_, MaterialElementCode::invalidSample);
         EXPECT_EQ(status[2].point_, 1u);
         checkTriangle(conductivity, capacity, storage);

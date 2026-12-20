@@ -15,15 +15,20 @@
 #include <Core/Kernel/Assembly/ThermalElement.cuh>
 #include <Core/Operators/Assembly/ThermalElement.cuh>
 #include <algorithm>
+#include <array>
+#include <cub/device/device_reduce.cuh>
+#include <cub/iterator/counting_input_iterator.cuh>
+#include <cub/iterator/transform_input_iterator.cuh>
 #include <limits>
 #include <stdexcept>
 
 namespace emberfield::operators::element {
+    using namespace thermal;
+
     namespace {
         unsigned grid(std::size_t n) { return static_cast<unsigned>(std::min<std::size_t>(1 + (n - 1) / 128, 65535)); }
-    } // namespace
 
-    using namespace thermal;
+    } // namespace
 
     void elementKernel(std::size_t count, unsigned n, unsigned qCount, unsigned d, int op, const double* weights,
                        const double* values, const double* gradients, const double* coefficient, const double* ambient,
@@ -65,6 +70,39 @@ namespace emberfield::operators::element {
         kernels::element::materialElementKernel<<<grid(batch.count_), 128>>>(batch, out);
         device::check(cudaGetLastError());
         device::check(cudaStreamSynchronize(nullptr));
+    }
+
+    MaterialElementSummary summarizeMaterialElements(const CudaBuffer<MaterialElementStatus>& statuses,
+                                                     CudaBuffer<std::byte>& scratch,
+                                                     CudaBuffer<MaterialElementSummary>& summary) {
+        using kernels::element::MaterialStatusAt;
+        using kernels::element::MergeMaterialStatus;
+        const MaterialElementSummary initial{kernels::element::noFailedCell, {}, 0};
+        if (statuses.empty()) {
+            return initial;
+        }
+        if (statuses.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()) || summary.size() != 1) {
+            throw std::invalid_argument("物性单元批状态数量或归约缓冲错误");
+        }
+        const auto deviceId = statuses.deviceId();
+        device::require(statuses, deviceId);
+        device::require(scratch, deviceId);
+        device::require(summary, deviceId);
+        using Index = cub::CountingInputIterator<int>;
+        const cub::TransformInputIterator<MaterialElementSummary, MaterialStatusAt, Index> input(
+            Index(0), MaterialStatusAt{statuses.deviceData()});
+        const auto count = static_cast<int>(statuses.size());
+        std::size_t bytes = 0;
+        device::check(cub::DeviceReduce::Reduce(nullptr, bytes, input, summary.deviceData(), count,
+                                                MergeMaterialStatus{}, initial));
+        if (scratch.size() < bytes) {
+            scratch = CudaBuffer<std::byte>(bytes);
+        }
+        device::check(cub::DeviceReduce::Reduce(scratch.deviceData(), bytes, input, summary.deviceData(), count,
+                                                MergeMaterialStatus{}, initial));
+        std::array<MaterialElementSummary, 1> host{};
+        summary.copyToHost(host);
+        return host.front();
     }
 
 } // namespace emberfield::operators::element

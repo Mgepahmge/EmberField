@@ -131,6 +131,7 @@ namespace emberfield::algorithms::thermal {
         std::vector<double> coefficients(q);
         std::array<double, 16> localConductivity{}, localCapacity{};
         std::array<double, 4> localStorage{};
+        double enthalpyError = 0;
         try {
             std::ranges::transform(samples, coefficients.begin(),
                                    [](const auto& sample) { return sample.conductivity_; });
@@ -142,6 +143,12 @@ namespace emberfield::algorithms::thermal {
                 std::ranges::transform(samples, coefficients.begin(),
                                        [](const auto& sample) { return sample.enthalpy_.difference; });
                 integrateVolumeSource(t, coefficients, scale, std::span(localStorage).first(n));
+                long double total = 0;
+                for (std::size_t p = 0; p < q; ++p) {
+                    total +=
+                        static_cast<long double>(scale) * std::abs(t.weights_[p]) * samples[p].enthalpy_.estimatedError;
+                }
+                enthalpyError = number(total, t.cell_, {}, q);
             }
         }
         catch (const fem::EvaluationError& error) {
@@ -154,7 +161,7 @@ namespace emberfield::algorithms::thermal {
             std::copy_n(localCapacity.begin(), n * n, capacity.begin());
             std::copy_n(localStorage.begin(), n, storage.begin());
         }
-        return {MaterialElementCode::ok, 0};
+        return {MaterialElementCode::ok, 0, enthalpyError};
     }
 
     void integrateConductivity(emberfield::thermal::IntegrationView t, std::span<const double> k, double s,

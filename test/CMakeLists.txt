@@ -38,6 +38,7 @@ target_sources(emberfield_tests PRIVATE Frontend/IO/Case/tui_progress_test.cpp)
 target_compile_definitions(emberfield_tests PRIVATE EMBERFIELD_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 include(GoogleTest)
 target_sources(emberfield_tests PRIVATE Backend/FEM/Assembly/assembly_test.cpp Backend/Thermal/LinearSystem/system_test.cpp Backend/Case/thermal_assembly_test.cpp)
+target_sources(emberfield_tests PRIVATE Backend/Thermal/LinearSystem/candidate_assembly_test.cpp)
 gtest_discover_tests(emberfield_tests NO_PRETTY_VALUES)
 
 add_executable(emberfield_amg_tests Backend/Solver/Preconditioner/amg_native_test.cpp

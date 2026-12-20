@@ -67,10 +67,27 @@ namespace emberfield::thermal {
      * 在设备批次中，使用 e*points_+point_ 定位原始样本。若样本记录了失败字段，
      * 可继续读取其公式求值或焓差诊断。若材料取样成功但传入的数值违反积分契约，
      * 应检查该点的导热率、有效热容及焓差。其余状态只定位到单元。
+     * 瞬态成功时 enthalpyError_ 按截面尺度和求积权重绝对值汇总逐点误差，
+     * 单位 J。使用权重绝对值可避免误差估计的正负抵消。
      */
     struct MaterialElementStatus {
         MaterialElementCode code_; //!< 单元状态。
         unsigned point_; //!< 局部求积点号，仅在 invalidSample 时有效。
+        double enthalpyError_; //!< 本单元加权焓差绝对误差估计，单位 J，稳态或失败时为零。
+    };
+
+    /**
+     * @struct MaterialElementSummary
+     * @brief 汇总批次的首个失败单元及焓差误差估计。
+     *
+     * @details 合并时保留下标最小的失败单元。误差字段只累计成功单元，
+     * 批次存在失败时不能把这一部分累计作为完整物理步的误差量。
+     * 成功批次可将该值与其他批的误差相加，瞬态再除以实际步长。
+     */
+    struct MaterialElementSummary {
+        std::size_t failedCell_; //!< 批内失败单元下标，无失败时为 std::size_t 的最大值。
+        MaterialElementStatus failure_; //!< 首个失败单元的状态。
+        double enthalpyError_; //!< 成功单元的加权误差估计总和，单位 J。
     };
 
     /**
