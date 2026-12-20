@@ -11,6 +11,7 @@
  * @brief 计算离散热系统及约束消元所需的数据。
  */
 
+#include <Core/DataStructure/Execution/DeviceChecks.cuh>
 #include <Core/Kernel/Sparse/System.cuh>
 #include <Core/Operators/Sparse/System.cuh>
 #include <algorithm>
@@ -93,5 +94,19 @@ namespace emberfield::operators::system {
             kernels::system::candidateResidual<<<grid(n), 128>>>(n, temperature, load, storage, timeStep, constrained,
                                                                  prescribed, full, free, flag);
         }
+    }
+
+    bool relaxTemperature(std::size_t n, const double* linear, const unsigned char* constrained, double omega,
+                          double* current, CudaBuffer<int>& changed) {
+        if (!n) {
+            return false;
+        }
+        device::check(cudaMemset(changed.deviceData(), 0, sizeof(int)));
+        kernels::system::relaxTemperature<<<grid(n), 128>>>(n, linear, constrained, omega, current,
+                                                            changed.deviceData());
+        device::check(cudaGetLastError());
+        int value = 0;
+        changed.copyToHost(std::span<int>(&value, 1));
+        return value != 0;
     }
 } // namespace emberfield::operators::system

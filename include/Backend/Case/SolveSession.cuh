@@ -97,6 +97,40 @@ namespace emberfield::problem {
          */
         void prepare(const systems::LinearSystem& system, std::size_t revision, std::optional<double> dt,
                      const Vector<double>* previous);
+
+        /*!
+         * @brief 为一个独立线性子问题准备求解，限制其绝对残差目标。
+         *
+         * @details 计算当前右端二范数，取 min(ceiling, max(atol, rtol*||rhs||₂))
+         * 作为实际阈值。本次内部求解器使用等效绝对容差。每次重新绑定矩阵和预条件器，
+         * 上次矩阵修订失效。实际阈值不变时可复用求解器对象。后续常规 prepare 恢复原容差设置。
+         *
+         * 使用 PreviousStep 策略时复制 previous 至内部候选，否则清零初猜。
+         * 成功返回后可执行 solve，再使用 projectAndCheck 重算投影后真实残差。
+         * 准备失败后须重新准备，才能再次求解。
+         *
+         * @param[in] system 当前已消元冻结系统，矩阵与右端同设备。
+         * @param[in] previous 供 PreviousStep 策略使用的同维、同设备温度。
+         * @param[in] ceiling 正有限的绝对残差上限，热问题中单位 W。
+         * @return 本次求解和投影复核共同使用的非负阈值。
+         * @throws std::invalid_argument 残差上限或输入设备、形状非法。
+         * @throws std::overflow_error 冻结系统右端范数不可表示。
+         * @throws CudaError 设备准备、复制或范数计算失败。
+         *
+         * @par 使用示例
+         * @code{.cpp}
+         * const auto target = session.prepareCapped(frozen, current, linearCeiling);
+         * const auto report = session.solve(frozen.rhs());
+         * if (report.status_ == emberfield::SolveStatus::Converged) {
+         *     const auto checked = session.projectAndCheck(frozen.rhs(), dofs, prescribed);
+         *     if (std::isfinite(checked) && checked <= target) {
+         *         consumeLinearCandidate(session.candidate());
+         *     }
+         * }
+         * @endcode
+         * consumeLinearCandidate 由调用方提供，须在下次修改会话前完成。
+         */
+        double prepareCapped(const systems::LinearSystem& system, const Vector<double>& previous, double ceiling);
         /*!
          * @brief 从当前候选初猜开始求解，并记录是否收敛。
          *

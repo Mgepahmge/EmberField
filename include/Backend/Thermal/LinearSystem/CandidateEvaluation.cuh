@@ -197,6 +197,11 @@ namespace emberfield::systems {
          */
         [[nodiscard]] double volume() const noexcept;
         /*!
+         * @brief 查询评估器准备时保存的物理步长。
+         * @return 瞬态返回以 s 表示的正有限实际步长，稳态返回空值。
+         */
+        [[nodiscard]] std::optional<double> timeStep() const noexcept;
+        /*!
          * @brief 查询设备积分批次的固定数量。
          * @return 按体单元顺序创建的批数，也是 samples 可接受的下标上界。
          */

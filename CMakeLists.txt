@@ -76,6 +76,7 @@ add_library(emberfield_core STATIC
     src/Core/Algorithms/Thermal/SystemAssembly.cu
     src/Core/Algorithms/Thermal/CandidateResidual.cu
     src/Core/Algorithms/Thermal/CandidateEvaluation.cu
+    src/Core/Algorithms/Thermal/Picard.cu
     src/Core/Algorithms/Thermal/Postprocess.cu
     src/Core/Algorithms/Thermal/Balances.cu
     src/Core/DataStructure/FEM/ReferenceElement.cu
@@ -103,6 +104,7 @@ add_library(emberfield STATIC
     src/Backend/Thermal/LinearSystem/Operations.cu
     src/Backend/Thermal/LinearSystem/CandidateAssembly.cu
     src/Backend/Thermal/LinearSystem/CandidateEvaluation.cu
+    src/Backend/Case/Picard.cu
     src/Backend/Case/Assembly.cu
     src/Backend/Case/System.cu
     src/Backend/Case/SolveSession.cu

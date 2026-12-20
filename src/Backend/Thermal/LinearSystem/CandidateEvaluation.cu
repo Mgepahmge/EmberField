@@ -131,7 +131,7 @@ namespace emberfield::systems {
         CandidateAssembly assembly_;
         int device_;
         std::size_t nodeCount_;
-        bool transient_;
+        std::optional<double> timeStep_;
         std::vector<DeviceScalarFunction> programs_;
         CudaBuffer<MaterialSamplingLaw> laws_;
         std::vector<Batch> batches_;
@@ -149,7 +149,7 @@ namespace emberfield::systems {
              std::span<const std::uint64_t> dofs, std::span<const double> prescribed,
              std::optional<CandidateHistory> history, std::size_t maxBatchCells) :
             assembly_(plan, cells.size(), convection, load, dofs, prescribed, history), device_(load.deviceId()),
-            nodeCount_(plan->dofCount()), transient_(history.has_value()) {
+            nodeCount_(plan->dofCount()), timeStep_(history ? std::optional{history->timeStep_} : std::nullopt) {
             if (materials.empty() || maxBatchCells == 0 ||
                 maxBatchCells > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
                 throw std::invalid_argument("候选评估的材料表或批次上限非法");
@@ -161,7 +161,7 @@ namespace emberfield::systems {
                 const auto& t = input.integration_;
                 if (t.side_ || (t.dimension_ != 2 && t.dimension_ != 3) || t.dofs_ != t.dimension_ + 1 ||
                     t.dofs_ != plan->stencils()[i].size() || !t.points_ ||
-                    t.points_ > std::numeric_limits<unsigned>::max() || t.degree_ < (transient_ ? 2u : 1u) ||
+                    t.points_ > std::numeric_limits<unsigned>::max() || t.degree_ < (timeStep_ ? 2u : 1u) ||
                     input.material_ >= materials.size() || !std::isfinite(input.sectionScale_) ||
                     input.sectionScale_ <= 0 || (t.dimension_ == 3 && input.sectionScale_ != 1)) {
                     throw std::invalid_argument("候选单元维数、规则、尺度或材料非法");
@@ -192,7 +192,7 @@ namespace emberfield::systems {
                 MaterialSamplingLaw law{};
                 law.conductivity_ = {upload(material.conductivity_), material.conductivityRange_[0],
                                      material.conductivityRange_[1]};
-                if (transient_) {
+                if (timeStep_) {
                     validateRange(material.capacityRange_);
                     const auto representation = material.capacityRepresentation_;
                     const bool specific = representation == CapacityRepresentation::specific;
@@ -242,7 +242,7 @@ namespace emberfield::systems {
         state.ready_ = false;
         device::require(temperature.values(), state.device_);
         if (temperature.size() != state.nodeCount_ ||
-            (state.transient_ && (!std::isfinite(enthalpyTolerance) || enthalpyTolerance <= 0))) {
+            (state.timeStep_ && (!std::isfinite(enthalpyTolerance) || enthalpyTolerance <= 0))) {
             throw std::invalid_argument("候选温度长度或焓差预算非法");
         }
 
@@ -269,6 +269,8 @@ namespace emberfield::systems {
     }
 
     double CandidateEvaluation::volume() const noexcept { return impl_->volume_; }
+
+    std::optional<double> CandidateEvaluation::timeStep() const noexcept { return impl_->timeStep_; }
 
     std::size_t CandidateEvaluation::batchCount() const noexcept { return impl_->batches_.size(); }
 

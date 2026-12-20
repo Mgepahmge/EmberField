@@ -202,4 +202,23 @@ namespace emberfield::operators::system {
     void candidateResidual(std::size_t n, const double* temperature, const double* load, const double* storage,
                            double timeStep, const unsigned char* constrained, const double* prescribed, double* full,
                            double* free, int* flag);
+    /*!
+     * @brief 更新自由行温度并同步返回是否发生变化。
+     *
+     * @details 对自由行计算 current + omega*(linear-current)，omega 为 1 时直接复制 linear。
+     * 逐项比较更新后的双精度值与原值，任一变化都会置位标志。规定行保留已投影温度。
+     * 默认流完成后回读一个状态字，n 为零时直接返回 false，不访问缓冲。
+     *
+     * @param[in] n 全局节点数。
+     * @param[in] linear 已验证的线性候选温度。
+     * @param[in] constrained 约束掩码。
+     * @param[in] omega 松弛系数，范围 (0,1]。
+     * @param[in,out] current 已投影的当前候选温度。
+     * @param[out] changed 借用一个设备整数，由入口清零。
+     * @return 至少一个自由行发生变化时返回 true。
+     * @pre 数组位于当前设备且覆盖 n 项，写入区独立。非空批的 changed 恰有一个元素。
+     * @throws CudaError 清零、CUDA 启动或状态回读失败，current 可能已写入。
+     */
+    bool relaxTemperature(std::size_t n, const double* linear, const unsigned char* constrained, double omega,
+                          double* current, CudaBuffer<int>& changed);
 } // namespace emberfield::operators::system

@@ -340,4 +340,33 @@ namespace emberfield::kernels::system {
             }
         }
     }
+
+    /*!
+     * @brief 在自由行松弛更新并记录是否存在可表示的变化。
+     *
+     * @details 线程按网格步长遍历全局节点。规定行沿用已经精确投影的温度。
+     * 自由行只由一个线程写入，发生可表示变化时原子置位共享状态。
+     * 一般松弛系数用融合乘加更新，系数为 1 时直接保留线性候选的精度。
+     *
+     * @param[in] n 全局节点数。
+     * @param[in] linear 已复核的线性候选温度。
+     * @param[in] constrained 全长约束掩码。
+     * @param[in] omega 固定松弛系数，范围 (0,1]。
+     * @param[in,out] current 当前候选温度，只更新自由行。
+     * @param[in,out] changed 已清零的设备标志，值发生变化时原子置位。
+     */
+    __global__ void relaxTemperature(std::size_t n, const double* linear, const unsigned char* constrained,
+                                     double omega, double* current, int* changed) {
+        for (auto i = std::size_t(blockIdx.x) * blockDim.x + threadIdx.x; i < n;
+             i += std::size_t(gridDim.x) * blockDim.x) {
+            if (!constrained[i]) {
+                const double old = current[i];
+                const double next = omega == 1 ? linear[i] : ::fma(omega, linear[i] - old, old);
+                current[i] = next;
+                if (next != old) {
+                    atomicExch(changed, 1);
+                }
+            }
+        }
+    }
 } // namespace emberfield::kernels::system

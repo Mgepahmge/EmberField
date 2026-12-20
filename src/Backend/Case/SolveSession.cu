@@ -15,6 +15,7 @@
 #include <Backend/Solver/Preconditioner/Diagonal.cuh>
 #include <algorithm>
 #include <climits>
+#include <cmath>
 
 namespace emberfield::problem {
     namespace {
@@ -87,6 +88,8 @@ namespace emberfield::problem {
      */
     struct SolveSession::Impl {
         LinearOptions options_; //!< 固定配置。
+        IterationObserver<double>* observer_; //!< 借用的线性迭代观察者。
+        std::optional<double> ceiling_; //!< 当前专用求解器的绝对目标。
         std::unique_ptr<Solver<double, assembly::Index>> solver_; //!< 拥有求解器及其预条件资源。
         std::unique_ptr<linalg::IterationContext<double, assembly::Index>> acceptance_; //!< 真实残差检查计划。
         std::optional<std::size_t> revision_; //!< 成功绑定的矩阵修订。
@@ -104,7 +107,7 @@ namespace emberfield::problem {
          * @note 无返回值。
          */
         explicit Impl(LinearOptions options, IterationObserver<double>* observer) :
-            options_(options), solver_(solver(options)) {
+            options_(options), observer_(observer), solver_(solver(options)) {
             solver_->setObserver(observer);
         }
     };
@@ -118,6 +121,12 @@ namespace emberfield::problem {
                                const Vector<double>* previous) {
         auto& s = *impl_;
         s.ready_ = s.solved_ = false;
+        if (s.ceiling_) {
+            s.revision_.reset();
+            s.solver_ = solver(s.options_);
+            s.solver_->setObserver(s.observer_);
+            s.ceiling_.reset();
+        }
         if (!s.revision_ || *s.revision_ != revision || s.dt_ != dt) {
             auto acceptance = std::make_unique<linalg::IterationContext<double, assembly::Index>>(system.matrix());
             s.revision_.reset();
@@ -138,6 +147,46 @@ namespace emberfield::problem {
             s.acceptance_->clear(s.candidate_);
         }
         s.ready_ = true;
+    }
+
+    double SolveSession::prepareCapped(const systems::LinearSystem& system, const Vector<double>& previous,
+                                       double ceiling) {
+        auto& s = *impl_;
+        s.ready_ = s.solved_ = false;
+        s.revision_.reset();
+        if (!std::isfinite(ceiling) || ceiling <= 0) {
+            throw std::invalid_argument("线性子问题的残差上限必须正有限");
+        }
+        linalg::detail::OperationScope scope(system.rhs().deviceId());
+        auto acceptance = std::make_unique<linalg::IterationContext<double, assembly::Index>>(system.matrix());
+        const double rhsNorm = acceptance->norm(system.rhs());
+        if (!std::isfinite(rhsNorm)) {
+            throw std::overflow_error("冻结系统右端范数不可表示");
+        }
+        const double target =
+            std::min(ceiling, std::max(s.options_.absoluteTolerance_, s.options_.relativeTolerance_ * rhsNorm));
+        if (s.ceiling_ != target) {
+            auto options = s.options_;
+            options.relativeTolerance_ = 0;
+            options.absoluteTolerance_ = target;
+            s.solver_ = solver(options);
+            s.solver_->setObserver(s.observer_);
+            s.ceiling_ = target;
+        }
+        s.solver_->setup(system.matrix());
+        if (s.candidate_.size() != system.rhs().size() || s.candidate_.deviceId() != system.rhs().deviceId()) {
+            s.candidate_ = Vector<double>(system.rhs().size());
+            s.residual_ = Vector<double>(system.rhs().size());
+        }
+        if (s.options_.initialGuess_ == InitialGuess::PreviousStep) {
+            s.candidate_.copyDataFrom(previous);
+        }
+        else {
+            acceptance->clear(s.candidate_);
+        }
+        s.acceptance_ = std::move(acceptance);
+        s.ready_ = true;
+        return target;
     }
 
     SolveResult<double> SolveSession::solve(const Vector<double>& rhs) {
@@ -165,6 +214,9 @@ namespace emberfield::problem {
     double SolveSession::tolerance(const Vector<double>& rhs) {
         if (!impl_->ready_) {
             throw std::logic_error("SolveSession requires successful prepare");
+        }
+        if (impl_->ceiling_) {
+            return *impl_->ceiling_;
         }
         return std::max(impl_->options_.absoluteTolerance_,
                         impl_->options_.relativeTolerance_ * impl_->acceptance_->norm(rhs));
