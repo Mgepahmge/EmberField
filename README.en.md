@@ -60,6 +60,7 @@ EmberField/
 | GoogleTest | **1.17.0** recommended; v1.17.0 fetched by default | Needed only when tests are enabled; use an installed CMake package, Git download, or local source | Not needed when tests are disabled. |
 | Doxygen | **1.9.1 or later** recommended | Needed only to build documentation locally | No mandatory minimum; Graphviz and LaTeX are not required. |
 | Bash | A Bash implementation capable of running project scripts | Needed for the documentation build script | The CMake docs target is an alternative. |
+| PEGTL | **3.2.8**, vendored source | Scalar expression parsing in `third-party/PEGTL/` | Shipped with the project. No separate installation required. |
 | picojson | Vendored source version | JSON parser in third-party/picojson/ | No separate installation. |
 | CLI11 | **2.6.1**, vendored source | Command-line parser in third-party/CLI11/ | No separate installation. |
 | FTXUI | Linux only, vendored source | Interactive terminal interface in `third-party/ftxui/` | Shipped with the project. No separate installation required. |

@@ -57,7 +57,7 @@ target_sources(emberfield_tests PRIVATE Backend/Solver/LinearAlgebra/optimizatio
 target_sources(emberfield_tests PRIVATE Backend/Solver/Preconditioner/local_preconditioner_test.cpp)
 
 # This target intentionally has no Frontend dependency.
-add_executable(emberfield_backend_tests Backend/Case/session_test.cpp)
+add_executable(emberfield_backend_tests Backend/Case/session_test.cpp Backend/Expression/scalar_function_test.cpp)
 target_link_libraries(emberfield_backend_tests PRIVATE EmberField::emberfield GTest::gtest_main)
 target_include_directories(emberfield_backend_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 gtest_discover_tests(emberfield_backend_tests NO_PRETTY_VALUES)

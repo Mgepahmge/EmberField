@@ -38,6 +38,18 @@
 | 安装产物 | `LICENSE` 和 `NOTICE` 安装到 `${CMAKE_INSTALL_DATADIR}/licenses/EmberField/NVTXProfiler/`。 |
 | 完整性记录 | 原 README 登记的来源头文件 SHA256 为 `8f2edaa7236ef9e542446a7b950baedde909d9524ec2984c5bed3d5870fe27e1`，来源许可证 SHA256 为 `ebde68e358a77e10df42a65e1a0c61f7ea1042f2447b9d4d75a168fd78a467b4`。当前仓库 `LICENSE` 的 SHA256 为 `89aa607b81d3963a7933c36070f11104ca551836cb114390bf714ccbfd70385b`。 |
 
+## PEGTL
+
+| 字段 | 说明 |
+| --- | --- |
+| 项目与用途 | C++ 解析表达式文法库，用于 Core 的标量表达式解析。[上游项目](https://github.com/taocpp/PEGTL) |
+| 来源与版本 | 收录上游 **3.2.8** 发布归档的 `include/` 和 `LICENSE`。[发布归档](https://codeload.github.com/taocpp/PEGTL/zip/refs/tags/3.2.8) |
+| 源码与接入 | 头文件由 `emberfield_core` 私有引入。解析在主机执行，CPU 和 CUDA 求值均使用 EmberField 自身的指令表示。[头文件目录](PEGTL/include) |
+| 本地变更 | 按原样收录头文件与许可证。 |
+| 许可证 | MIT，保留 Dr. Colin Hirsch 和 Daniel Frey 的原始版权声明。[许可证原文](PEGTL/LICENSE) |
+| 安装产物 | 许可证安装到 `${CMAKE_INSTALL_DATADIR}/licenses/EmberField/PEGTL/`。公开 API 头文件无需 PEGTL。 |
+| 完整性记录 | 上游 ZIP 的 SHA256 为 `064f230cc12029802013fde046f754be956f589bcc2206fd70a31aea5df22b3b`。 |
+
 ## picojson
 
 | 字段 | 说明 |

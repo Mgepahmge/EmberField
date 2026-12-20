@@ -60,6 +60,7 @@ EmberField/
 | GoogleTest | 推荐 **1.17.0**；默认下载 `v1.17.0` | 启用测试时需要；优先使用已安装的 CMake 包，否则通过 Git 获取，也可指定离线源码 | 不构建测试时无需安装 |
 | Doxygen | 推荐 **1.9.1 或更新版本** | 仅自行生成文档时需要 | 项目未强制最低版本；不需要 Graphviz 或 LaTeX |
 | Bash | 可执行项目中的 Bash 脚本 | 使用文档构建脚本时需要 | 也可通过 CMake 的 `docs` 目标生成文档 |
+| PEGTL | **3.2.8**，源码内附 | 标量表达式解析；位于 `third-party/PEGTL/` | 随项目发布，无需另行安装 |
 | picojson | 使用源码内附版本 | JSON 解析；位于 `third-party/picojson/` | 随项目发布，无需另行安装 |
 | CLI11 | **2.6.1**，源码内附 | 命令行解析；位于 `third-party/CLI11/` | 随项目发布，无需另行安装 |
 | FTXUI | 仅 Linux，使用源码内附版本 | 交互式终端界面；位于 `third-party/ftxui/` | 随项目发布，无需另行安装 |

@@ -42,6 +42,8 @@ add_library(emberfield_core STATIC
     src/Core/DataStructure/FEM/Quadrature.cu
     src/Core/Operators/Vector/Iteration.cu
     src/Core/Algorithms/Thermal/ScalarField.cu
+    src/Core/Algorithms/Expression/Compile.cu
+    src/Core/Operators/Expression/Evaluate.cu
     src/Core/DataStructure/Field/Snapshot.cu
     src/Core/DataStructure/Case/Definition.cu
     src/Core/DataStructure/Case/OutputOptions.cu
@@ -74,6 +76,7 @@ add_library(emberfield_core STATIC
 )
 add_library(emberfield STATIC
     src/Backend/version.cu
+    src/Backend/Expression/ScalarFunction.cu
     src/Backend/Case/Validation.cu
     src/Backend/Case/Region.cu
     src/Backend/Case/Binding.cu
@@ -122,6 +125,7 @@ target_link_libraries(emberfield_frontend PUBLIC EmberField::emberfield)
 
 add_library(EmberField::emberfield ALIAS emberfield)
 target_include_directories(emberfield_frontend SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third-party/picojson")
+target_include_directories(emberfield_core SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third-party/PEGTL/include")
 target_include_directories(emberfield_core PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
@@ -226,6 +230,7 @@ install(PROGRAMS scripts/convert_case.py DESTINATION ${CMAKE_INSTALL_DATADIR}/Em
 install(DIRECTORY scripts/caseconvert DESTINATION ${CMAKE_INSTALL_DATADIR}/EmberField/scripts
     FILES_MATCHING PATTERN "*.py" PATTERN "__pycache__" EXCLUDE)
 install(FILES third-party/picojson/LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/EmberField/picojson)
+install(FILES third-party/PEGTL/LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/EmberField/PEGTL)
 install(FILES third-party/CLI11/LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/EmberField/CLI11)
 install(FILES third-party/CLI11/CLI11.hpp DESTINATION ${CMAKE_INSTALL_DATADIR}/EmberField/third-party/CLI11)
 install(FILES third-party/picojson/picojson.h DESTINATION ${CMAKE_INSTALL_DATADIR}/EmberField/third-party/picojson)
