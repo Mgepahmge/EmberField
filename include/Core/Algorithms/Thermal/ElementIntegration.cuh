@@ -4,13 +4,73 @@
  * @brief 计算单元导热、容量、源及自然边界局部贡献。
  *
  * @details
- * 积分按借用表的点、权重、基值或梯度累积，体项和侧项统一使用截面因子。对流输出同时写入局部矩阵与环境温度载荷，数值越界给出所属母元或侧。
+ * 积分按借用表的点、权重、基值或梯度累积，体项和侧项统一使用截面因子。
+ * 变物性入口从同序材料样本生成冻结导热矩阵、一致容量矩阵和有向蓄热向量。
+ * 对流入口同时计算局部矩阵与环境温度载荷。
  */
 #pragma once
 #include <Core/DataStructure/Thermal/IntegrationView.cuh>
+#include <Core/DataStructure/Thermal/MaterialElement.cuh>
 #include <string>
 
 namespace emberfield::algorithms::thermal {
+    /*!
+     * @brief 从一个 P1 单元的积分点物性样本生成局部矩阵和焓差向量。
+     *
+     * @details 在同一空间求积表上用逐点材料属性离散导热项和可选的瞬态项。
+     * 对应的物性样本已在候选温度下计算，瞬态的焓差端点还包含已接受旧步的积分点温度。
+     *
+     * @par 单元贡献
+     * 设 s 为截面尺度，w_q 为几何映射后的物理权重，N_a 为局部基函数。
+     * 导热矩阵累加 s*w_q*k_q 乘梯度内积，单位 W/K。瞬态的一致容量矩阵累加
+     * s*w_q*Cavg_q*N_a*N_b，单位 J/K。蓄热向量累加 s*w_q*deltaH_q*N_a，单位 J。
+     * 容量矩阵用于冻结系数的线性子问题。焓差向量保留候选状态相对于旧步的能量变化，
+     * 在构造真实功率残差时由调用方除以实际步长。降温产生的负焓差和同温的零焓差均合法。
+     *
+     * @par 检查、计算与写回
+     * 1. 检查单元形状、规则精度、截面尺度及本次使用的材料样本。
+     * 2. 复用一个临时系数数组，依次调用导热、容量及有符号体源积分，矩阵采用行主序。
+     * 3. 全部成功后才复制局部工作区到输出。形状、物性或数值失败均保留原数值输出。
+     *
+     * 稳态将两个瞬态输出跨度同时留空，只需要导热率和梯度。瞬态要求二次或更高精确规则，
+     * 并且使用同一积分点顺序的基函数值、导热率、有效热容及焓差。
+     *
+     * @param[in] integration 与物性样本对应的单元体积分视图，要求预先验证几何和表内容。
+     * @param[in] samples 与权重同序的已取样材料记录。
+     * @param[in] sectionScale 二维厚度或三维单位尺度。
+     * @param[out] conductivity 行主序导热矩阵，长度为局部自由度数的平方。
+     * @param[out] capacity 行主序容量矩阵，稳态传空，瞬态与 conductivity 等长。
+     * @param[out] storage 有向蓄热向量，稳态传空，瞬态长度为局部自由度数。
+     * @pre 输出之间以及输入与输出之间均不重叠。
+     * @return 单元状态。物性失败时附首个失败的局部求积点下标。
+     * @throws std::invalid_argument 积分视图或输出形状非法，或瞬态规则精度低于二阶。
+     * @throws std::bad_alloc 创建临时系数数组失败，数值输出未写入。
+     *
+     * @par 使用示例
+     * 设 cell 是已验证的 P1 三角形体积分视图，pointSamples 是同序的瞬态样本。
+     * @code{.cpp}
+     * using emberfield::algorithms::thermal::integrateMaterialElement;
+     * using emberfield::thermal::MaterialElementCode;
+     * std::array<double, 9> conductivity{};
+     * std::array<double, 9> capacity{};
+     * std::array<double, 3> storage{};
+     * const auto status = integrateMaterialElement(cell, pointSamples, thickness,
+     *                                              conductivity, capacity, storage);
+     * if (status.code_ != MaterialElementCode::ok) {
+     *     reportElementFailure(cell.cell_, status);
+     *     return;
+     * }
+     * const double firstNodeStoragePower = storage.front() / timeStep;
+     * @endcode
+     * thickness 为以 m 表示的正厚度，timeStep 为以 s 表示的正步长。
+     * reportElementFailure 由调用方实现。
+     */
+    [[nodiscard]] emberfield::thermal::MaterialElementStatus
+    integrateMaterialElement(emberfield::thermal::IntegrationView integration,
+                             std::span<const emberfield::thermal::MaterialPointSample> samples, double sectionScale,
+                             std::span<double> conductivity, std::span<double> capacity = {},
+                             std::span<double> storage = {});
+
     /*!
      * @brief 计算单元导热刚度矩阵。
      *

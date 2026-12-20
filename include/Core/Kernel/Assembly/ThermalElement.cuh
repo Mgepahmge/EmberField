@@ -6,6 +6,7 @@
  * @details elementKernel 对均质批次执行体积分或侧积分，每个实体的矩阵、载荷和数值状态分别写出。
  * 带权贡献通过 scaledProduct 计算，addKernel 用于合并局部自由度顺序一致的载荷。
  * 调用方提供设备积分表和结果存储，并在计算完成后解释逐实体状态。
+ * materialElementKernel 直接读取变物性样本，复用相同的积分计算，并按单元提交全部贡献。
  */
 /**
  * @namespace emberfield::kernels::element
@@ -15,7 +16,9 @@
 #pragma once
 #include <Core/DataStructure/Scalar.cuh>
 #include <Core/DataStructure/Storage/CudaBuffer.cuh>
+#include <Core/DataStructure/Thermal/MaterialElement.cuh>
 #include <Core/DataStructure/Thermal/Samples.cuh>
+#include <cfloat>
 #include <cmath>
 #include <cstdint>
 
@@ -66,6 +69,87 @@ namespace emberfield::kernels::element {
         if (!isfinite(x)) {
             error = 1;
         }
+    }
+
+    /*!
+     * @brief 将一个单元的积分累加到线程私有矩阵和载荷。
+     *
+     * @details 普通路径借用标量系数数组。物性路径在设备上直接从已有样本读取导热率、
+     * 有效体积热容或有向焓差，三个量共用相同的积分和数值检查。
+     * 调用前须将所需的局部累加数组置零。矩阵只累加上三角，由外层决定写回时机。
+     *
+     * @param[in] e 批内单元或侧下标。
+     * @param[in] n 局部自由度数，范围为 1 到 4。
+     * @param[in] qCount 每实体的积分点数。
+     * @param[in] d 物理维数。
+     * @param[in] op 热积分编号，物性样本路径仅使用导热、容量和有符号体积分。
+     * @param[in] weights 物理积分权重。
+     * @param[in] values 对应各点的基函数值，导热分支不读取。
+     * @param[in] gradients 对应各点的物理梯度，仅导热分支读取。
+     * @param[in] coefficient 逐点标量系数，materialSamples 有效时可为空。
+     * @param[in] ambient 逐点环境温度，仅对流分支读取。
+     * @param[in] scales 逐实体截面尺度。
+     * @param[in] materialSamples 逐点物性样本，普通标量路径传空。
+     * @param[in,out] matrix 已清零的局部矩阵，运算不产生矩阵时可为空。
+     * @param[in,out] load 已清零的局部向量，运算不产生向量时可为空。
+     * @retval 0 局部贡献通过检查。
+     * @retval 1 出现非有限乘加。
+     * @retval 2 要求非零的矩阵贡献全部消失。
+     */
+    __device__ int accumulateElement(std::size_t e, unsigned n, unsigned qCount, unsigned d, int op,
+                                     const double* weights, const double* values, const double* gradients,
+                                     const double* coefficient, const double* ambient, const double* scales,
+                                     const MaterialPointSample* materialSamples, double* matrix, double* load) {
+        int error = 0;
+        bool positive = false, nonzero = false;
+        for (unsigned q = 0; q < qCount; ++q) {
+            const auto point = e * qCount + q;
+            const auto base = point * n;
+            const double w = weights[point], s = scales[e];
+            const double c = materialSamples ? (op == 0       ? materialSamples[point].conductivity_
+                                                    : op == 1 ? materialSamples[point].enthalpy_.meanCapacity
+                                                              : materialSamples[point].enthalpy_.difference)
+                                             : coefficient[point];
+            if (op == 4) {
+                positive |= c > 0;
+            }
+            for (unsigned a = 0; a < n; ++a) {
+                if (op == 2 || op == 3 || op == 4) {
+                    const double term = scaledProduct(s, w, c, values[base + a],
+                                                      op == 4       ? ambient[point]
+                                                          : op == 3 ? -1
+                                                                    : 1);
+                    finite(term, error);
+                    load[a] += term;
+                    finite(load[a], error);
+                }
+                if (op == 0 || op == 1 || op == 4) {
+                    for (unsigned b = a; b < n; ++b) {
+                        double term = 0;
+                        if (op == 0) {
+                            for (unsigned k = 0; k < d; ++k) {
+                                const double component = scaledProduct(s, w, c, gradients[(base + a) * d + k],
+                                                                       gradients[(base + b) * d + k]);
+                                finite(component, error);
+                                term += component;
+                                finite(term, error);
+                            }
+                        }
+                        else {
+                            term = scaledProduct(s, w, c, values[base + a], values[base + b]);
+                        }
+                        finite(term, error);
+                        matrix[a * n + b] += term;
+                        finite(matrix[a * n + b], error);
+                        nonzero |= term != 0;
+                    }
+                }
+            }
+        }
+        if (!error && (op == 0 || op == 1 || (op == 4 && positive)) && !nonzero) {
+            error = 2;
+        }
+        return error;
     }
 
     /*!
@@ -126,51 +210,8 @@ namespace emberfield::kernels::element {
         for (std::size_t e = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x; e < count;
              e += static_cast<std::size_t>(gridDim.x) * blockDim.x) {
             double matrix[16] = {}, load[4] = {};
-            int error = 0;
-            bool positive = false, nonzero = false;
-            for (unsigned q = 0; q < qCount; ++q) {
-                const auto point = e * qCount + q;
-                const auto base = point * n;
-                const double w = weights[point], c = coefficient[point], s = scales[e];
-                if (op == 4) {
-                    positive |= c > 0;
-                }
-                for (unsigned a = 0; a < n; ++a) {
-                    if (op == 2 || op == 3 || op == 4) {
-                        const double term = scaledProduct(s, w, c, values[base + a],
-                                                          op == 4       ? ambient[point]
-                                                              : op == 3 ? -1
-                                                                        : 1);
-                        finite(term, error);
-                        load[a] += term;
-                        finite(load[a], error);
-                    }
-                    if (op == 0 || op == 1 || op == 4) {
-                        for (unsigned b = a; b < n; ++b) {
-                            double term = 0;
-                            if (op == 0) {
-                                for (unsigned k = 0; k < d; ++k) {
-                                    const double component = scaledProduct(s, w, c, gradients[(base + a) * d + k],
-                                                                           gradients[(base + b) * d + k]);
-                                    finite(component, error);
-                                    term += component;
-                                    finite(term, error);
-                                }
-                            }
-                            else {
-                                term = scaledProduct(s, w, c, values[base + a], values[base + b]);
-                            }
-                            finite(term, error);
-                            matrix[a * n + b] += term;
-                            finite(matrix[a * n + b], error);
-                            nonzero |= term != 0;
-                        }
-                    }
-                }
-            }
-            if (!error && (op == 0 || op == 1 || (op == 4 && positive)) && !nonzero) {
-                error = 2;
-            }
+            const int error = accumulateElement(e, n, qCount, d, op, weights, values, gradients, coefficient, ambient,
+                                                scales, nullptr, matrix, load);
             for (unsigned a = 0; a < n; ++a) {
                 if (loads) {
                     loads[e * n + a] = load[a];
@@ -183,6 +224,101 @@ namespace emberfield::kernels::element {
                 }
             }
             errors[e] = error;
+        }
+    }
+
+    /*!
+     * @brief 定位首个不可用于单元积分的物性样本。
+     *
+     * @details 稳态只检查取样状态及正有限导热率。瞬态还要求焓差求积成功、
+     * 有效热容为正有限值，且焓差有限。降温产生的负焓差及同温的零焓差均有效。
+     * 返回 count 时全段有效。
+     *
+     * @param[in] samples 当前执行端可读的同一单元的逐点样本。
+     * @param[in] count 样本数。
+     * @param[in] transient 是否要求有效热容和焓差。
+     * @return 第一个非法样本的局部下标，全部通过时返回 count。
+     */
+    __host__ __device__ inline std::size_t firstInvalidMaterialPoint(const MaterialPointSample* samples,
+                                                                     std::size_t count, bool transient) {
+        for (std::size_t q = 0; q < count; ++q) {
+            const auto& sample = samples[q];
+            const auto& enthalpy = sample.enthalpy_;
+            if (sample.failedField_ != MaterialSampleField::none ||
+                !(sample.conductivity_ > 0 && sample.conductivity_ <= DBL_MAX) ||
+                (transient &&
+                 (enthalpy.status != EnthalpyStatus::ok ||
+                  !(enthalpy.meanCapacity > 0 && enthalpy.meanCapacity <= DBL_MAX) ||
+                  !(enthalpy.difference >= -DBL_MAX && enthalpy.difference <= DBL_MAX)))) {
+                return q;
+            }
+        }
+        return count;
+    }
+
+    /*!
+     * @brief 从驻留设备的积分点物性样本生成单元矩阵和焓差向量。
+     *
+     * @details 每线程处理独立单元。检查厚度及全部样本后，使用通用积分原语计算
+     * 导热矩阵，瞬态再计算容量矩阵和有向焓差向量。全部计算通过后统一写回本单元，
+     * 并按行主序镜像矩阵上三角。失败时只写状态，保留已有的数值输出。
+     *
+     * @par 工作区与成本
+     * 单元内的导热矩阵、容量矩阵和蓄热向量在私有数组中分别累计。
+     * 一个线程依次处理其网格步幅下标，无需与其他线程共享中间量。
+     * 对 n 个局部自由度、Q 个积分点和 d 维梯度，导热耗时量级为 O(Q*n²*d)，
+     * 瞬态另包含 O(Q*n²) 的容量积分和 O(Q*n) 的焓差积分。
+     *
+     * @param[in] batch 已校验的设备批次。
+     * @param[out] out 独立的设备输出数组。
+     */
+    __global__ void materialElementKernel(MaterialElementBatchView batch, MaterialElementBatchOutput out) {
+        const auto n = batch.dofs_;
+        const auto qCount = batch.points_;
+        const auto d = batch.dimension_;
+        const bool transient = out.capacity_ != nullptr;
+        for (std::size_t e = std::size_t(blockIdx.x) * blockDim.x + threadIdx.x; e < batch.count_;
+             e += std::size_t(gridDim.x) * blockDim.x) {
+            const auto scale = batch.scales_[e];
+            if (!(scale > 0 && scale <= DBL_MAX) || (d == 3 && scale != 1)) {
+                out.status_[e] = {MaterialElementCode::invalidScale, 0};
+                continue;
+            }
+            const auto invalid = firstInvalidMaterialPoint(batch.samples_ + e * qCount, qCount, transient);
+            if (invalid != qCount) {
+                out.status_[e] = {MaterialElementCode::invalidSample, static_cast<unsigned>(invalid)};
+                continue;
+            }
+            double conductivity[16]{}, capacity[16]{}, storage[4]{};
+            int error = accumulateElement(e, n, qCount, d, 0, batch.weights_, batch.values_, batch.gradients_, nullptr,
+                                          nullptr, batch.scales_, batch.samples_, conductivity, nullptr);
+            if (!error && transient) {
+                error = accumulateElement(e, n, qCount, d, 1, batch.weights_, batch.values_, batch.gradients_, nullptr,
+                                          nullptr, batch.scales_, batch.samples_, capacity, nullptr);
+                if (!error) {
+                    error = accumulateElement(e, n, qCount, d, 2, batch.weights_, batch.values_, batch.gradients_,
+                                              nullptr, nullptr, batch.scales_, batch.samples_, nullptr, storage);
+                }
+            }
+            if (error) {
+                out.status_[e] = {
+                    error == 2 ? MaterialElementCode::numericalUnderflow : MaterialElementCode::numericalOverflow, 0};
+                continue;
+            }
+            for (unsigned a = 0; a < n; ++a) {
+                if (transient) {
+                    out.storage_[e * n + a] = storage[a];
+                }
+                for (unsigned b = 0; b < n; ++b) {
+                    const auto upper = a <= b ? a * n + b : b * n + a;
+                    const auto target = (e * n + a) * n + b;
+                    out.conductivity_[target] = conductivity[upper];
+                    if (transient) {
+                        out.capacity_[target] = capacity[upper];
+                    }
+                }
+            }
+            out.status_[e] = {MaterialElementCode::ok, 0};
         }
     }
 

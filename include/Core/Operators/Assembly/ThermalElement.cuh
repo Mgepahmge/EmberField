@@ -5,10 +5,12 @@
  *
  * @details
  * 原语借用已经对齐的设备表、系数和输出数组，按批次大小分配启动网格。数值错误按实体写入状态，调用方在读取前负责同步。
+ * 变物性批次直接借用设备物性样本，并在返回前同步默认流。
  */
 #pragma once
 #include <Core/DataStructure/Scalar.cuh>
 #include <Core/DataStructure/Storage/CudaBuffer.cuh>
+#include <Core/DataStructure/Thermal/MaterialElement.cuh>
 #include <Core/DataStructure/Thermal/Samples.cuh>
 #include <cmath>
 #include <cstdint>
@@ -68,5 +70,60 @@ namespace emberfield::operators::element {
      * @pre 输入与输出布局一致且可由当前设备访问。
      */
     void addKernel(std::size_t count, unsigned n, const double* a, const double* b, double* out, int* errors);
+
+    /*!
+     * @brief 在主机检查一段物性样本，返回首个失败点或样本总数。
+     *
+     * @details 按局部求积顺序检查取样状态和导热率。瞬态同时检查焓差求积状态、
+     * 有效热容及焓差的可用性。检查规则与设备批量积分一致。
+     *
+     * @param[in] samples 按同一单元的求积顺序保存的主机样本。
+     * @param[in] transient 是否检查有效热容和焓差。
+     * @return 失败点的局部下标，无失败时返回 samples.size()。
+     */
+    [[nodiscard]] std::size_t firstInvalidMaterialPoint(std::span<const MaterialPointSample> samples, bool transient);
+
+    /*!
+     * @brief 从设备物性样本同步生成一批单元贡献。
+     *
+     * @details 直接读取取样模块产生的设备数组。几何表与材料样本必须按同一批单元
+     * 及局部积分点顺序排列。稳态只写导热矩阵，瞬态同时生成一致容量矩阵和有向蓄热向量。
+     *
+     * @par 启动、生命周期与状态
+     * 非空批在主机侧检查维数、形状、精度阶、索引范围及必需指针，然后在当前设备
+     * 的默认流上提交一次网格步幅核函数。入口检查启动并同步该流。数组、材料样本和
+     * 结果均驻留设备，空批直接返回。调用方负责实际存储容量和指针归属。
+     *
+     * 每个单元独立检查截面尺度、物性样本和积分结果。成功单元写回全部所需贡献。
+     * 失败单元仅覆盖本次状态，调用方须在后续散布或残差计算前检查这些状态。
+     * invalidSample 时可用失败点下标查询原输入记录，取得该点的物性字段和底层状态。
+     *
+     * @param[in] batch 预先验证的同类 P1 单元积分表与材料样本。
+     * @param[out] out 独立的设备矩阵、向量与状态数组。
+     * @pre 非空批对所有必需数组提供足够存储。借用的数据在当前设备有效且已对默认流可见，
+     * 输出之间以及输入与输出之间均不重叠。
+     * @throws std::invalid_argument 批次形状或必需指针非法。
+     * @throws CudaError 设备启动或同步失败，输出可能不完整。
+     *
+     * @par 使用示例
+     * batch 借用已准备的几何表和同序瞬态样本。下列设备数组由调用方分配。
+     * @code{.cpp}
+     * const emberfield::thermal::MaterialElementBatchOutput output{
+     *     deviceConductivity, deviceCapacity, deviceStorage, deviceStatus.deviceData()
+     * };
+     * emberfield::operators::element::integrateMaterialElementsBatch(batch, output);
+     * std::vector<emberfield::thermal::MaterialElementStatus> status(batch.count_);
+     * deviceStatus.copyToHost(status);
+     * for (std::size_t e = 0; e < status.size(); ++e) {
+     *     if (status[e].code_ != emberfield::thermal::MaterialElementCode::ok) {
+     *         reportElementFailure(e, status[e]);
+     *         return;
+     *     }
+     * }
+     * @endcode
+     * deviceStatus 是由调用方持有的设备状态缓冲，reportElementFailure 由调用方实现。
+     * 检查通过后，三个数值输出可以继续在设备上消费。稳态调用将容量和蓄热输出同时设为空指针。
+     */
+    void integrateMaterialElementsBatch(const MaterialElementBatchView& batch, const MaterialElementBatchOutput& out);
 
 } // namespace emberfield::operators::element

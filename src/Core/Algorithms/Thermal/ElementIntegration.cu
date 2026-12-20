@@ -13,9 +13,12 @@
 
 #include <Core/Algorithms/Thermal/ElementIntegration.cuh>
 #include <Core/DataStructure/FEM/EvaluationError.cuh>
+#include <Core/Operators/Assembly/ThermalElement.cuh>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
+#include <vector>
 
 namespace emberfield::algorithms::thermal {
     namespace {
@@ -99,6 +102,60 @@ namespace emberfield::algorithms::thermal {
             }
         }
     } // namespace
+
+    emberfield::thermal::MaterialElementStatus
+    integrateMaterialElement(emberfield::thermal::IntegrationView t,
+                             std::span<const emberfield::thermal::MaterialPointSample> samples, double scale,
+                             std::span<double> conductivity, std::span<double> capacity, std::span<double> storage) {
+        using emberfield::thermal::MaterialElementCode;
+        const auto n = t.dofs_;
+        const auto q = t.points_;
+        const bool transient = !capacity.empty();
+        if ((t.dimension_ != 2 && t.dimension_ != 3) || n != t.dimension_ + 1 || t.side_ || q == 0 ||
+            q > std::numeric_limits<unsigned>::max() ||
+            q > std::numeric_limits<std::size_t>::max() / n / t.dimension_ || t.degree_ < (transient ? 2u : 1u) ||
+            samples.size() != q || t.weights_.size() != q || t.gradients_.size() != q * n * t.dimension_ ||
+            conductivity.size() != n * n ||
+            (transient ? capacity.size() != n * n || storage.size() != n || t.values_.size() != q * n
+                       : !storage.empty())) {
+            throw std::invalid_argument("物性单元积分的主机视图或输出形状非法");
+        }
+        if (!std::isfinite(scale) || scale <= 0 || (t.dimension_ == 3 && scale != 1)) {
+            return {MaterialElementCode::invalidScale, 0};
+        }
+        const auto invalid = operators::element::firstInvalidMaterialPoint(samples, transient);
+        if (invalid != q) {
+            return {MaterialElementCode::invalidSample, static_cast<unsigned>(invalid)};
+        }
+
+        std::vector<double> coefficients(q);
+        std::array<double, 16> localConductivity{}, localCapacity{};
+        std::array<double, 4> localStorage{};
+        try {
+            std::ranges::transform(samples, coefficients.begin(),
+                                   [](const auto& sample) { return sample.conductivity_; });
+            integrateConductivity(t, coefficients, scale, std::span(localConductivity).first(n * n));
+            if (transient) {
+                std::ranges::transform(samples, coefficients.begin(),
+                                       [](const auto& sample) { return sample.enthalpy_.meanCapacity; });
+                integrateCapacity(t, coefficients, scale, std::span(localCapacity).first(n * n));
+                std::ranges::transform(samples, coefficients.begin(),
+                                       [](const auto& sample) { return sample.enthalpy_.difference; });
+                integrateVolumeSource(t, coefficients, scale, std::span(localStorage).first(n));
+            }
+        }
+        catch (const fem::EvaluationError& error) {
+            return {error.code() == fem::EvaluationCode::NumericalUnderflow ? MaterialElementCode::numericalUnderflow
+                                                                            : MaterialElementCode::numericalOverflow,
+                    0};
+        }
+        std::copy_n(localConductivity.begin(), n * n, conductivity.begin());
+        if (transient) {
+            std::copy_n(localCapacity.begin(), n * n, capacity.begin());
+            std::copy_n(localStorage.begin(), n, storage.begin());
+        }
+        return {MaterialElementCode::ok, 0};
+    }
 
     void integrateConductivity(emberfield::thermal::IntegrationView t, std::span<const double> k, double s,
                                std::span<double> out) {
