@@ -208,6 +208,12 @@ namespace emberfield {
         DeviceScalarFunction(const DeviceScalarFunction&) = delete;
 
         /*!
+         * @brief 转移设备程序所有权，保留底层数组地址。
+         * @param[in,out] other 源所有者。转移后仅可析构，原视图的生命周期由新所有者延续。
+         */
+        DeviceScalarFunction(DeviceScalarFunction&& other) noexcept = default;
+
+        /*!
          * @brief 禁止用另一实例覆盖当前设备程序。
          */
         DeviceScalarFunction& operator=(const DeviceScalarFunction&) = delete;
