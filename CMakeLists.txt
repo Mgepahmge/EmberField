@@ -42,6 +42,8 @@ add_library(emberfield_core STATIC
     src/Core/DataStructure/FEM/Quadrature.cu
     src/Core/Operators/Vector/Iteration.cu
     src/Core/Algorithms/Thermal/ScalarField.cu
+    src/Core/Algorithms/Thermal/Enthalpy.cu
+    src/Core/Operators/Thermal/Enthalpy.cu
     src/Core/Algorithms/Expression/Compile.cu
     src/Core/Operators/Expression/Evaluate.cu
     src/Core/DataStructure/Field/Snapshot.cu
