@@ -130,19 +130,27 @@ namespace emberfield::io {
             analysis["thickness"] = J(*c.analysis_.thickness_);
         }
         root["analysis"] = J(analysis);
+        const auto materialFunction = [](const ScalarField& field, const std::optional<std::array<double, 2>>& range) {
+            auto function = scalarFunction(field, "T");
+            if (range) {
+                function.get<O>()["validTemperatureRange"] = J(A{J((*range)[0]), J((*range)[1])});
+            }
+            return function;
+        };
         A materials, assignments, sources, boundaries;
         for (const auto& m : c.materials_) {
             O o{{"id", J(m.id_)},
                 {"displayName", J(m.displayName_)},
-                {"conductivity", scalarFunction(m.conductivity_, "T")}};
+                {"conductivity", materialFunction(m.conductivity_, m.conductivityRange_)}};
             if (m.density_) {
                 o["density"] = scalar(*m.density_);
             }
             if (m.specificHeat_) {
-                o["specificHeat"] = scalarFunction(*m.specificHeat_, "T");
+                o["specificHeat"] = materialFunction(*m.specificHeat_, m.specificHeatRange_);
             }
             if (m.volumetricHeatCapacity_) {
-                o["volumetricHeatCapacity"] = scalarFunction(*m.volumetricHeatCapacity_, "T");
+                o["volumetricHeatCapacity"] =
+                    materialFunction(*m.volumetricHeatCapacity_, m.volumetricHeatCapacityRange_);
             }
             materials.emplace_back(o);
         }
@@ -199,6 +207,21 @@ namespace emberfield::io {
         root["discretization"] = J(O{{"family", J("lagrangeContinuous")},
                                      {"order", count(c.discretization_.order_)},
                                      {"quadrature", J("auto")}});
+        const auto& nonlinear = c.nonlinearSolver_;
+        const NonlinearOptions defaults;
+        if (nonlinear.relativeTolerance_ != defaults.relativeTolerance_ ||
+            nonlinear.absoluteTolerance_ != defaults.absoluteTolerance_ ||
+            nonlinear.maxIterations_ != defaults.maxIterations_ || nonlinear.relaxation_ != defaults.relaxation_ ||
+            nonlinear.initialTemperature_) {
+            O options{{"relativeTolerance", J(nonlinear.relativeTolerance_)},
+                      {"absoluteTolerance", J(nonlinear.absoluteTolerance_)},
+                      {"maxIterations", count(nonlinear.maxIterations_)},
+                      {"relaxation", J(nonlinear.relaxation_)}};
+            if (nonlinear.initialTemperature_) {
+                options["initialTemperature"] = J(*nonlinear.initialTemperature_);
+            }
+            root["nonlinearSolver"] = J(std::move(options));
+        }
         const auto& l = c.linearSolver_;
         const auto& pc = l.preconditioner_;
         O preconditioner{{"kind", J(std::string(preconditionerName(pc.kind_)))}};

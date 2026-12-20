@@ -65,7 +65,8 @@ namespace emberfield::problem {
      * @brief 构造已施加规定温度的稳态系统。
      *
      * @details
-     * 先要求无容量的稳态模型，再检查各连通分量是否锚定。以导热和对流的空间算子及原始载荷建立候选系统，按约束编号消元并校正右端。原始模型可继续用于热平衡检查。
+     * 先要求常物性、无容量的稳态模型，再检查各连通分量是否锚定。变物性稳态须由 CaseSession
+     * 构建候选评估器和冻结系统。以导热和对流的空间算子及原始载荷建立候选系统，按约束编号消元并校正右端。原始模型可继续用于热平衡检查。
      *
      * @par 消元后的系统
      *
@@ -76,7 +77,7 @@ namespace emberfield::problem {
      * @code{.cpp}
      * std::optional<emberfield::systems::LinearSystem> buildAnchoredSteadySystem(
      *     const emberfield::problem::AssembledThermalModel& model) {
-     *     if (model.capacity()) {
+     *     if (model.capacity() || model.plan()->prepared()->needsPicard()) {
      *         return std::nullopt;
      *     }
      *
@@ -91,7 +92,7 @@ namespace emberfield::problem {
      *
      * @param[in] model 已组装的常量稳态模型。
      * @return 可交给求解器的设备线性系统。
-     * @throws std::invalid_argument 输入携带瞬态容量或系统数据不合法。
+     * @throws std::invalid_argument 输入含瞬态容量、需要变物性候选评估或系统数据不合法。
      * @throws std::domain_error 至少一个分量未锚定。异常消息区分平衡纯 Neumann 与载荷不相容。
      * @throws std::overflow_error 消元或右端校正产生不可表示数值。
      * @throws CudaError 设备操作失败。

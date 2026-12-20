@@ -21,6 +21,8 @@ namespace emberfield {
                                    std::span<const expression::SegmentDefinition> segments) :
         program_(expression::compile(argument, fallback, segments)) {}
 
+    ScalarFunction::ScalarFunction(const expression::PreparedFunction& prepared) : program_(prepared.program()) {}
+
     expression::Result ScalarFunction::evaluate(double input) const noexcept {
         return expression::evaluate(
             {program_.instructions.data(), program_.segments.data(), program_.segments.size(), program_.fallback},

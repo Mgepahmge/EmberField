@@ -73,7 +73,7 @@ namespace emberfield::problem {
 
     systems::LinearSystem buildThermalSteadySystem(const AssembledThermalModel& m) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::problem::buildThermalSteadySystem", emberfield::NvtxColor::Yellow);
-        if (m.capacity()) {
+        if (m.capacity() || m.plan()->prepared()->needsPicard()) {
             throw std::invalid_argument("稳态工厂需要稳态模型");
         }
         requireAnchors(m);

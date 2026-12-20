@@ -1,5 +1,6 @@
 
 #include <Backend/Case/Session.cuh>
+#include <Core/Algorithms/Expression/Compile.cuh>
 #include <Core/Algorithms/FEM/ReferenceElement.cuh>
 #include <Core/Algorithms/Thermal/TimeAdvance.cuh>
 #include <gtest/gtest.h>
@@ -100,6 +101,79 @@ namespace {
         fields = session.fields(false);
         EXPECT_NEAR(fields.maximumK_, 300, 1e-8);
         session.commitStep();
+        EXPECT_FALSE(session.nextStep());
+    }
+
+    std::shared_ptr<const PreparedThermalCase> prepareVariable(const CaseDefinition& definition) {
+        auto data = casefixture::meshData();
+        data.elements_[0].physicalTags_ = std::vector<std::int64_t>{11};
+        return prepareCase(definition, std::make_shared<const mesh::Mesh>(std::move(data))).prepared_;
+    }
+
+    TEST_F(MemorySession, VariableSteadyUsesConfiguredInitialGuessAndCommitsOnlyOnce) {
+        auto definition = casefixture::definition();
+        definition.materials_[0].conductivity_ = expression::compileFunction({"T", "T/100", {}});
+        definition.materials_[0].conductivityRange_ = std::array{250., 400.};
+        definition.nonlinearSolver_.initialTemperature_ = 340;
+        const auto input = prepareVariable(definition);
+        ASSERT_TRUE(input);
+        CaseSession session(input);
+        ASSERT_TRUE(session.needsPicard());
+        session.assemble();
+        EXPECT_EQ(session.eventCount(), 0u);
+        ASSERT_TRUE(session.beginStep());
+        session.buildSystem();
+        session.setupSolve();
+        const auto report = session.solveNonlinear();
+        ASSERT_EQ(report.status_, thermal::PicardStatus::converged);
+        EXPECT_GT(report.iterations_, 0u);
+        const auto [residual, threshold] = session.check();
+        EXPECT_LE(residual, threshold);
+        EXPECT_THROW(session.commitStep(), std::logic_error);
+        const auto fields = session.fields(true);
+        EXPECT_NEAR(fields.minimumK_, 300, 1e-7);
+        EXPECT_NEAR(fields.maximumK_, 300, 1e-7);
+        EXPECT_TRUE(fields.snapshot_);
+        EXPECT_EQ(fields.energy_.status_, "unavailable");
+        session.commitStep();
+        EXPECT_FALSE(session.beginStep());
+    }
+
+    TEST_F(MemorySession, VariableTransientFreezesEndLoadsAndKeepsHistoryUntilCommit) {
+        auto definition = casefixture::definition();
+        casefixture::makeTransient(definition);
+        definition.boundaries_.clear();
+        definition.time_ = TimeOptions{0., 0.2, 0.1, 4};
+        definition.materials_[0].volumetricHeatCapacity_ = expression::compileFunction({"T", "2*T", {}});
+        definition.sources_.push_back(
+            {"source", casefixture::group(2, 11), expression::compileFunction({"t", "10000+1000*t", {}})});
+        const auto input = prepareVariable(definition);
+        ASSERT_TRUE(input);
+        CaseSession session(input);
+        session.assemble();
+        EXPECT_NEAR(session.fields(false, true).minimumK_, 300, 1e-10);
+        double enthalpy = 90000;
+        for (std::size_t step = 1; step <= 2; ++step) {
+            ASSERT_TRUE(session.beginStep());
+            session.buildSystem();
+            session.setupSolve();
+            if (step == 1) {
+                EXPECT_EQ(session.solveNonlinear([] { return true; }).status_, thermal::PicardStatus::cancelled);
+                EXPECT_THROW(session.commitStep(), std::logic_error);
+                ASSERT_TRUE(session.nextStep());
+                EXPECT_EQ(session.nextStep()->index_, 1u);
+            }
+            ASSERT_EQ(session.solveNonlinear().status_, thermal::PicardStatus::converged);
+            const auto [residual, threshold] = session.check();
+            EXPECT_LE(residual, threshold);
+            const auto fields = session.fields(false);
+            enthalpy += 0.1 * (10000 + 100 * step);
+            EXPECT_NEAR(fields.minimumK_, std::sqrt(enthalpy), 1e-6);
+            EXPECT_NEAR(fields.maximumK_, std::sqrt(enthalpy), 1e-6);
+            ASSERT_TRUE(session.nextStep());
+            EXPECT_EQ(session.nextStep()->index_, step);
+            session.commitStep();
+        }
         EXPECT_FALSE(session.nextStep());
     }
 

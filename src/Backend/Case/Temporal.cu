@@ -183,13 +183,15 @@ namespace emberfield::problem {
     std::shared_ptr<const ThermalEvolutionPlan> buildThermalEvolutionPlan(std::shared_ptr<const PreparedThermalCase> p,
                                                                           ThermalAssemblyOptions options) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::problem::buildThermalEvolutionPlan", emberfield::NvtxColor::Yellow);
-        if (!p || !p->bound()->data().definition_.time_) {
-            throw std::invalid_argument("演化计划需要已准备瞬态算例");
+        if (!p || (!p->bound()->data().definition_.time_ && !p->needsPicard())) {
+            throw std::invalid_argument("演化计划需要瞬态或变物性稳态算例");
         }
         auto result = std::shared_ptr<ThermalEvolutionPlan>(new ThermalEvolutionPlan);
         result->assemblyPlan_ = buildThermalAssemblyPlan(p, options);
         const auto& def = p->bound()->data().definition_;
-        algorithms::thermal::collectTimeEvents(def, *def.time_, result->events_);
+        if (def.time_) {
+            algorithms::thermal::collectTimeEvents(def, *def.time_, result->events_);
+        }
         return result;
     }
 
@@ -199,7 +201,7 @@ namespace emberfield::problem {
             throw std::invalid_argument("时间快照参数非法");
         }
         const auto& def = plan->assemblyPlan()->prepared()->bound()->data().definition_;
-        if (time < def.time_->start_ || time > def.time_->end_) {
+        if (def.time_ ? time < def.time_->start_ || time > def.time_->end_ : time != 0) {
             throw std::invalid_argument("快照时刻不在算例区间");
         }
         EvaluatedThermalState result;
@@ -218,7 +220,7 @@ namespace emberfield::problem {
     ThermalTimeCursor::ThermalTimeCursor(std::shared_ptr<const ThermalEvolutionPlan> plan) : plan_(std::move(plan)) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::problem::ThermalTimeCursor::ThermalTimeCursor",
                                     emberfield::NvtxColor::Yellow);
-        if (!plan_) {
+        if (!plan_ || !plan_->assemblyPlan()->prepared()->bound()->data().definition_.time_) {
             throw std::invalid_argument("时间游标计划为空");
         }
         const auto& t = *plan_->assemblyPlan()->prepared()->bound()->data().definition_.time_;
@@ -275,8 +277,12 @@ namespace emberfield::problem {
         }
         const auto& planRef = *impl_->plan_->assemblyPlan();
         const auto& p = *planRef.prepared();
-        const auto initial = evaluateThermalState(impl_->plan_, p.bound()->data().definition_.time_->start_);
         impl_->assemblyExecution_ = std::make_shared<assembly::detail::DeviceAssemblyPlan>(planRef.plan());
+        if (p.needsPicard()) {
+            impl_->mass_ = std::make_shared<const std::optional<assembly::Matrix>>();
+            return;
+        }
+        const auto initial = evaluateThermalState(impl_->plan_, p.bound()->data().definition_.time_->start_);
         assembly::AssemblyAccumulator k(planRef.plan(), impl_->assemblyExecution_),
             mass(planRef.plan(), impl_->assemblyExecution_);
         const auto maxBatch = batchSize(planRef, p.space()->dimension() == 2 ? 18 : 48);
@@ -346,7 +352,8 @@ namespace emberfield::problem {
                 if (revision == SIZE_MAX) {
                     throw std::overflow_error("矩阵版本溢出");
                 }
-                spatial = std::make_shared<const assembly::Matrix>(linalg::add(*c.k_, values.matrix_));
+                spatial = std::make_shared<const assembly::Matrix>(c.k_ ? linalg::add(*c.k_, values.matrix_)
+                                                                        : std::move(values.matrix_));
                 ++revision;
             }
         }
@@ -366,7 +373,9 @@ namespace emberfield::problem {
         model->load_ = load;
         ThermalNumericState result;
         result.parameters_ = std::make_shared<const EvaluatedThermalState>(state);
-        model->parameters_ = result.parameters_;
+        if (def.time_) {
+            model->parameters_ = result.parameters_;
+        }
         result.model_ = std::move(model);
         result.matrixRevision_ = revision;
         c.volume_ = std::move(volume);
@@ -384,7 +393,7 @@ namespace emberfield::problem {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::problem::buildThermalStepSystem", emberfield::NvtxColor::Yellow);
         const auto& state = numeric.parameters();
         const auto& model = numeric.model();
-        if (state.plan() != old.plan() || old.time() != step.start_ || state.time() != step.end_ ||
+        if (!model.capacity() || state.plan() != old.plan() || old.time() != step.start_ || state.time() != step.end_ ||
             !std::isfinite(step.duration_) || step.duration_ <= 0 || step.duration_ != step.end_ - step.start_ ||
             model.plan() != state.plan()->assemblyPlan()) {
             throw std::invalid_argument("时变系统来源或时间错配");
@@ -403,7 +412,7 @@ namespace emberfield::problem {
         EMBERFIELD_NVTX_SCOPE("emberfield::problem::detail::ThermalStepSystemCache::build");
         const auto& state = numeric.parameters();
         const auto& model = numeric.model();
-        if (state.plan() != old.plan() || old.time() != step.start_ || state.time() != step.end_ ||
+        if (!model.capacity() || state.plan() != old.plan() || old.time() != step.start_ || state.time() != step.end_ ||
             !std::isfinite(step.duration_) || step.duration_ <= 0 || step.duration_ != step.end_ - step.start_ ||
             model.plan() != state.plan()->assemblyPlan()) {
             throw std::invalid_argument("时变系统来源或时间错配");

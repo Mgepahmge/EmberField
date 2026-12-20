@@ -96,7 +96,8 @@ namespace emberfield::problem {
      * @brief 持有施加规定温度前的设备矩阵和全局热载荷。
      *
      * @details
-     * spatial() 是导热与对流矩阵之和。load()
+     * 常物性模型的 spatial() 是导热与对流矩阵之和。变物性演化上下文发布的 spatial()
+     * 只有随当前工况确定的对流贡献，导热及热容由候选评估器建立。load()
      * 包含体源、外向热流和对流环境温度项。瞬态还携带与空间算子使用同一符号图的容量矩阵。系统构建器使用这些原始项形成稳态或时间离散系统，并另行施加约束。
      *
      * 复制模型共享只读矩阵、向量和来源。时变组装发布带参数快照的模型，后处理使用同一快照解释载荷。旧模型仍持有其组装时的矩阵和载荷，即便演化上下文后来更新了缓存。
@@ -209,7 +210,7 @@ namespace emberfield::problem {
      *
      * @param[in] plan 非空的热组装计划。
      * @return 持有设备空间算子、载荷和可选容量的模型。
-     * @throws std::invalid_argument 计划为空或定义含时变参数。
+     * @throws std::invalid_argument 计划为空，或定义含时变工况或需要候选取样的材料。
      * @see ThermalAssemblyPlan
      */
     [[nodiscard]] AssembledThermalModel assembleThermalModel(std::shared_ptr<const ThermalAssemblyPlan> plan);
@@ -229,7 +230,7 @@ namespace emberfield::problem {
      * @param[in] plan 非空热组装计划。
      * @param[in,out] observer 可空进度观察者，借用至调用返回。
      * @return 同源空间算子、载荷和瞬态容量模型。
-     * @throws std::invalid_argument 计划为空或算例含时变参数。
+     * @throws std::invalid_argument 计划为空，或算例含时变工况或需要候选取样的材料。
      * @throws fem::EvaluationError 局部积分失败。
      * @throws CudaError 设备资源或数值组装失败。
      * @see buildThermalAssemblyPlan

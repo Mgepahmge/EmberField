@@ -9,10 +9,117 @@
 #include <Backend/Case/System.cuh>
 #include <Backend/Case/TemperatureSpace.cuh>
 #include <algorithm>
+#include <charconv>
 #include <cmath>
+#include <numeric>
 #include "StepSystemCache.cuh"
 
 namespace emberfield::problem {
+    namespace {
+        ScalarFunction materialProgram(const MaterialField& field) {
+            if (const auto* expression = std::get_if<expression::PreparedFunction>(&field)) {
+                return ScalarFunction(*expression);
+            }
+            char digits[64];
+            const auto [end, error] =
+                std::to_chars(digits, digits + sizeof(digits), std::get<ConstantScalar>(field).value_);
+            if (error != std::errc{}) {
+                throw std::logic_error("无法转换常量材料程序");
+            }
+            return ScalarFunction("T", std::string_view(digits, end));
+        }
+
+        std::unique_ptr<systems::CandidateEvaluation>
+        prepareCandidate(const AssembledThermalModel& model, std::span<const double> prescribed,
+                         std::optional<systems::CandidateHistory> history) {
+            const auto& plan = *model.plan();
+            const auto& p = *plan.prepared();
+            const auto& definition = p.bound()->data().definition_;
+            const auto& indices = p.conditions()->materialIndices();
+            std::vector<std::size_t> mapping(definition.materials_.size(), definition.materials_.size());
+            std::vector<ScalarFunction> programs;
+            const auto used = std::min(indices.size(), definition.materials_.size());
+            programs.reserve(emberfield::detail::checkedProduct(used, 2));
+            std::vector<systems::CandidateMaterialInput> materials;
+            materials.reserve(used);
+            constexpr std::array fullRange{0., std::numeric_limits<double>::max()};
+            for (auto id : indices) {
+                if (mapping[id] != definition.materials_.size()) {
+                    continue;
+                }
+                mapping[id] = materials.size();
+                const auto& material = definition.materials_[id];
+                const auto& conductivity = programs.emplace_back(materialProgram(material.conductivity_));
+                systems::CandidateMaterialInput input{conductivity, material.conductivityRange_.value_or(fullRange)};
+                if (history) {
+                    const bool specific = material.specificHeat_.has_value();
+                    input.capacity_ = &programs.emplace_back(
+                        materialProgram(specific ? *material.specificHeat_ : *material.volumetricHeatCapacity_));
+                    input.capacityRange_ =
+                        (specific ? material.specificHeatRange_ : material.volumetricHeatCapacityRange_)
+                            .value_or(fullRange);
+                    if (specific) {
+                        input.capacityRepresentation_ = thermal::CapacityRepresentation::specific;
+                        input.density_ = evaluate(*material.density_);
+                    }
+                }
+                materials.push_back(input);
+            }
+
+            std::vector<fem::CellIntegrationData> tables;
+            tables.reserve(indices.size());
+            std::vector<systems::CandidateCellInput> cells;
+            cells.reserve(indices.size());
+            const auto scale = definition.analysis_.thickness_.value_or(1);
+            for (std::size_t i = 0; i < indices.size(); ++i) {
+                const auto& t = tables.emplace_back(fem::evaluateCellIntegration(p.geometry(), i, 2));
+                cells.push_back({{t.dofCount(),
+                                  t.pointCount(),
+                                  t.dimension(),
+                                  t.exactDegree(),
+                                  t.physicalWeights(),
+                                  t.values(),
+                                  t.gradients(),
+                                  p.space()->cells()[i],
+                                  {}},
+                                 mapping[indices[i]],
+                                 scale});
+            }
+            const auto& limits = plan.options();
+            const auto batch = std::min({limits.batchElements_, limits.gpuLimits_.maxElements_,
+                                         limits.gpuLimits_.maxScalars_ / (p.space()->dimension() == 2 ? 18u : 48u),
+                                         static_cast<std::size_t>(std::numeric_limits<int>::max())});
+            return std::make_unique<systems::CandidateEvaluation>(plan.plan(), cells, materials, model.spatial(),
+                                                                  model.load(), p.conditions()->constraints().dofs(),
+                                                                  prescribed, history, batch);
+        }
+
+        double steadyInitialTemperature(const PreparedThermalCase& prepared) {
+            const auto& def = prepared.bound()->data().definition_;
+            if (def.nonlinearSolver_.initialTemperature_) {
+                return *def.nonlinearSolver_.initialTemperature_;
+            }
+            const auto& prescribed = prepared.conditions()->constraints().temperatures();
+            if (!prescribed.empty()) {
+                const auto [low, high] = std::ranges::minmax_element(prescribed);
+                return std::midpoint(*low, *high);
+            }
+            double low = INFINITY, high = 0;
+            for (const auto& term : prepared.conditions()->naturalTerms()) {
+                const auto& boundary = def.boundaries_[term.definitionIndex()].value_;
+                if (const auto* h = std::get_if<ConvectionBoundary>(&boundary); h && evaluate(h->coefficient_) > 0) {
+                    const auto ambient = evaluate(h->ambientTemperature_);
+                    low = std::min(low, ambient);
+                    high = std::max(high, ambient);
+                }
+            }
+            if (!std::isfinite(low)) {
+                throw std::domain_error("无法为未锚定的稳态问题确定初猜");
+            }
+            return std::midpoint(low, high);
+        }
+    } // namespace
+
     CasePreparation prepareCase(const CaseDefinition& definition, std::shared_ptr<const mesh::Mesh> mesh,
                                 const CaseComputeLimits& limits) {
         CasePreparation result;
@@ -44,6 +151,9 @@ namespace emberfield::problem {
         ProgressObserver* progress_; //!< 借用计数观察者。
         ThermalPostprocessPlan postprocess_; //!< 拥有定位及设备批工作区。
         SolveSession solve_; //!< 拥有求解及接受复核计划。
+        IterationObserver<double>* iteration_; //!< 变物性线性子问题的观察者。
+        std::unique_ptr<systems::CandidateEvaluation> evaluator_; //!< 当前物理步的变物性工作区。
+        std::optional<PicardStepResult> nonlinear_; //!< 最新步内结果。
         std::shared_ptr<const ThermalEvolutionPlan> evolutionPlan_; //!< 时间事件和不可变系数。
         std::optional<ThermalEvolutionContext> evolution_; //!< 可复用数值组装缓存。
         std::optional<ThermalTimeCursor> cursor_; //!< 只有提交才推进的时间游标。
@@ -75,7 +185,7 @@ namespace emberfield::problem {
         Impl(std::shared_ptr<const PreparedThermalCase> prepared, ThermalAssemblyOptions options,
              ProgressObserver* progress, IterationObserver<double>* iteration) :
             prepared_(std::move(prepared)), options_(options), progress_(progress), postprocess_(prepared_),
-            solve_(prepared_->bound()->data().definition_.linearSolver_, iteration) {}
+            solve_(prepared_->bound()->data().definition_.linearSolver_, iteration), iteration_(iteration) {}
 
         /*!
          * @brief 读取与准备上下文绑定的算例定义。
@@ -100,11 +210,16 @@ namespace emberfield::problem {
         if (s.model_) {
             throw std::logic_error("CaseSession is already assembled");
         }
-        if (!s.definition().time_) {
+        if (!s.definition().time_ && !needsPicard()) {
             s.model_ = assembleThermalModel(buildThermalAssemblyPlan(s.prepared_, s.options_), s.progress_);
             return;
         }
         s.evolutionPlan_ = buildThermalEvolutionPlan(s.prepared_, s.options_);
+        if (!s.definition().time_) {
+            s.evolution_.emplace(s.evolutionPlan_, s.progress_);
+            s.model_ = s.evolution_->assemble(evaluateThermalState(s.evolutionPlan_, 0)).model();
+            return;
+        }
         try {
             s.cursor_.emplace(s.evolutionPlan_);
         }
@@ -138,6 +253,8 @@ namespace emberfield::problem {
             s.model_ = s.numeric_->model();
         }
         s.system_.reset();
+        s.evaluator_.reset();
+        s.nonlinear_.reset();
         s.systemBuilt_ = s.solvePrepared_ = s.solved_ = s.postprocessed_ = false;
         s.pending_ = true;
         s.checked_ = false;
@@ -156,7 +273,19 @@ namespace emberfield::problem {
         if (!s.pending_ || s.systemBuilt_) {
             throw std::logic_error("Candidate system is unavailable or already built");
         }
-        if (s.cursor_) {
+        if (needsPicard()) {
+            if (!s.cursor_ && !checkThermalSolvability(*s.model_).canBuildSystem()) {
+                throw std::domain_error("变物性稳态的每个连通分量都须有温度或正对流锚定");
+            }
+            const auto& fixed = s.prepared_->conditions()->constraints();
+            const auto& prescribed = s.parameters_ ? s.parameters_->constraints() : fixed.temperatures();
+            std::optional<systems::CandidateHistory> history;
+            if (s.step_) {
+                history.emplace(systems::CandidateHistory{s.previous_, s.step_->duration_});
+            }
+            s.evaluator_ = prepareCandidate(*s.model_, prescribed, history);
+        }
+        else if (s.cursor_) {
             s.system_ = s.stepSystems_.build(*s.numeric_, s.previous_, *s.oldState_, *s.step_);
         }
         else {
@@ -170,15 +299,17 @@ namespace emberfield::problem {
         if (!s.pending_ || !s.systemBuilt_ || s.solvePrepared_) {
             throw std::logic_error("Candidate system must be built before setup");
         }
-        s.solve_.prepare(*s.system_, s.numeric_ ? s.numeric_->matrixRevision() : 0,
-                         s.step_ ? std::optional<double>(s.step_->duration_) : std::nullopt,
-                         s.cursor_ ? &s.previous_ : nullptr);
+        if (!needsPicard()) {
+            s.solve_.prepare(*s.system_, s.numeric_ ? s.numeric_->matrixRevision() : 0,
+                             s.step_ ? std::optional<double>(s.step_->duration_) : std::nullopt,
+                             s.cursor_ ? &s.previous_ : nullptr);
+        }
         s.solvePrepared_ = true;
     }
 
     SolveResult<double> CaseSession::solve() {
         auto& s = *impl_;
-        if (!s.pending_ || !s.solvePrepared_ || s.solved_) {
+        if (!s.pending_ || !s.solvePrepared_ || s.solved_ || needsPicard()) {
             throw std::logic_error("Candidate solver must be prepared before solve");
         }
         auto result = s.solve_.solve(s.system_->rhs());
@@ -186,10 +317,40 @@ namespace emberfield::problem {
         return result;
     }
 
+    bool CaseSession::needsPicard() const noexcept { return impl_->prepared_->needsPicard(); }
+
+    thermal::PicardReport CaseSession::solveNonlinear(const std::function<bool()>& cancelled) {
+        auto& s = *impl_;
+        if (!needsPicard() || !s.pending_ || !s.solvePrepared_ || s.solved_) {
+            throw std::logic_error("变物性候选尚未准备或已收敛");
+        }
+        const auto& def = s.definition();
+        const auto& constraints = s.prepared_->conditions()->constraints();
+        const auto& prescribed = s.parameters_ ? s.parameters_->constraints() : constraints.temperatures();
+        std::optional<Vector<double>> steadyInitial;
+        if (!s.cursor_) {
+            const std::vector<double> values(s.prepared_->space()->dofCount(), steadyInitialTemperature(*s.prepared_));
+            steadyInitial.emplace(values);
+        }
+        const auto& options = def.nonlinearSolver_;
+        s.nonlinear_.emplace(solvePicardStep(
+            *s.evaluator_, steadyInitial ? *steadyInitial : s.previous_, constraints.dofs(), prescribed,
+            def.linearSolver_,
+            {options.relativeTolerance_, options.absoluteTolerance_, options.maxIterations_, options.relaxation_},
+            cancelled, s.iteration_));
+        s.solved_ = s.nonlinear_->temperature_.has_value();
+        return s.nonlinear_->report_;
+    }
+
     std::pair<double, double> CaseSession::check() {
         auto& s = *impl_;
         if (!s.pending_ || !s.solved_) {
             throw std::logic_error("Candidate must converge before check");
+        }
+        if (s.nonlinear_) {
+            const auto& report = s.nonlinear_->report_;
+            s.checked_ = true;
+            return {report.residual_->freeNorm_ + report.residual_->enthalpyPowerError_, report.threshold_};
         }
         const auto& constraints = s.prepared_->conditions()->constraints();
         const auto residual =
@@ -211,10 +372,11 @@ namespace emberfield::problem {
         if (!s.pending_ || !s.checked_) {
             throw std::logic_error("Candidate is not accepted");
         }
+        const auto& temperature = s.nonlinear_ ? *s.nonlinear_->temperature_ : s.solve_.candidate();
         auto result = s.numeric_
-            ? s.postprocess_.evaluate(*s.numeric_, s.solve_.candidate(), &s.previous_, &*s.oldState_,
-                                      s.step_->duration_, s.step_->index_, false, includeFrame)
-            : s.postprocess_.evaluate(*s.model_, s.solve_.candidate(), nullptr, {}, 0, {}, false, includeFrame);
+            ? s.postprocess_.evaluate(*s.numeric_, temperature, &s.previous_, &*s.oldState_, s.step_->duration_,
+                                      s.step_->index_, false, includeFrame)
+            : s.postprocess_.evaluate(*s.model_, temperature, nullptr, {}, 0, {}, false, includeFrame);
         s.postprocessed_ = true;
         return result;
     }
@@ -225,9 +387,15 @@ namespace emberfield::problem {
             throw std::logic_error("Candidate must pass check and postprocess before commit");
         }
         if (s.cursor_) {
-            auto previous = s.solve_.candidate();
-            s.cursor_->accept(*s.step_);
-            s.previous_ = std::move(previous);
+            if (s.nonlinear_) {
+                s.cursor_->accept(*s.step_);
+                s.previous_ = std::move(*s.nonlinear_->temperature_);
+            }
+            else {
+                auto previous = s.solve_.candidate();
+                s.cursor_->accept(*s.step_);
+                s.previous_ = std::move(previous);
+            }
             s.oldState_ = std::move(s.parameters_);
         }
         s.committed_ = true;
@@ -241,7 +409,7 @@ namespace emberfield::problem {
 
     std::size_t CaseSession::eventCount() const noexcept {
         const auto& s = *impl_;
-        if (!s.evolutionPlan_) {
+        if (!s.evolutionPlan_ || !s.definition().time_) {
             return 0;
         }
         const auto& time = *s.definition().time_;

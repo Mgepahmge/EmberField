@@ -202,9 +202,11 @@ namespace emberfield::problem {
             }
             const auto material = p.conditions()->materialIndices()[row];
             const auto& mat = def.materials_[material];
-            sample.conductivity_ = detail::requireMaterialConstant(mat.conductivity_);
-            if (def.time_) {
-                sample.capacity_ = detail::thermalCapacity(mat, ref);
+            if (!p.needsPicard()) {
+                sample.conductivity_ = detail::requireMaterialConstant(mat.conductivity_);
+                if (def.time_) {
+                    sample.capacity_ = detail::thermalCapacity(mat, ref);
+                }
             }
             const auto& sourceOffsets = p.conditions()->sourceOffsets();
             const auto sourceRows = std::span<const std::size_t>(p.conditions()->sourceIndices())
@@ -486,6 +488,13 @@ namespace emberfield::problem {
             throw std::invalid_argument("后处理模型与参数快照身份错配");
         }
         auto& s = *impl_;
+        if (s.prepared_->needsPicard()) {
+            HeatBalanceReport unavailable;
+            if (s.prepared_->bound()->data().definition_.output_.energy_.enabled_) {
+                unavailable.status_ = "unavailable";
+            }
+            return unavailable;
+        }
         const auto& def = s.prepared_->bound()->data().definition_;
         const auto& output = def.output_;
         systems::validateTemperatureState(temperature, s.prepared_->conditions()->constraints().dofs(),

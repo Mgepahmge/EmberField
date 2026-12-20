@@ -314,11 +314,35 @@ namespace emberfield::problem {
                     setupS += record.setupS_;
                     tick = Clock::now();
                     phase(RunStage::Solving);
-                    record.solve_ = session.solve();
+                    if (session.needsPicard()) {
+                        const auto report = session.solveNonlinear(cancelled);
+                        record.solve_ = report.linear_;
+                        record.solveS_ = elapsed(tick);
+                        if (report.status_ == thermal::PicardStatus::cancelled) {
+                            throw std::runtime_error("用户请求中断");
+                        }
+                        if (report.status_ != thermal::PicardStatus::converged) {
+                            record.kind_ = "failedAttempt";
+                            record.status_ = report.status_ == thermal::PicardStatus::stalled ? "stalled"
+                                : report.status_ == thermal::PicardStatus::iterationLimit     ? "iterationLimit"
+                                                                                              : "linearFailure";
+                            record.errorCode_ = "NONLINEAR_SOLVER_FAILED";
+                            outputStage = true;
+                            archive->publishStep(record, nullptr, false);
+                            archive->finish(false, record.errorCode_, "变物性 Picard 求解未收敛");
+                            outputStage = false;
+                            message("[错误] 变物性 Picard 求解未收敛 (" + record.status_ + ")\n", true);
+                            return false;
+                        }
+                        record.status_ = "converged";
+                    }
+                    else {
+                        record.solve_ = session.solve();
+                        record.status_ = statusName(record.solve_->status_);
+                    }
                     record.solveS_ = elapsed(tick);
                     solveS += record.solveS_;
-                    record.status_ = statusName(record.solve_->status_);
-                    if (record.solve_->status_ != SolveStatus::Converged) {
+                    if (!session.needsPicard() && record.solve_->status_ != SolveStatus::Converged) {
                         record.kind_ = "failedAttempt";
                         record.errorCode_ = "SOLVER_FAILED";
                         outputStage = true;
@@ -355,12 +379,20 @@ namespace emberfield::problem {
                     observer.onEvent({.kind_ = RunEventKind::SolveAccepted,
                                       .step_ = record.step_,
                                       .acceptedResidual_ = record.acceptedResidual_});
-                    archive->accepted(record.step_, record.time_);
+                    if (!session.needsPicard()) {
+                        archive->accepted(record.step_, record.time_);
+                    }
                     phase(RunStage::Postprocessing);
                     tick = Clock::now();
                     const bool saveFrame =
                         io::shouldSave(c.publication_, c.time_.has_value(), record.step_, final, false);
                     auto fields = session.fields(saveFrame);
+                    if (session.needsPicard()) {
+                        if (cancelled()) {
+                            throw std::runtime_error("用户请求中断");
+                        }
+                        archive->accepted(record.step_, record.time_);
+                    }
                     record.postprocessS_ = elapsed(tick);
                     postprocessS += record.postprocessS_;
                     outputStage = true;

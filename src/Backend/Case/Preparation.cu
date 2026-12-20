@@ -41,14 +41,18 @@ namespace emberfield::problem {
             return usesTemperatureDependentMaterial(def.materials_[index], def.analysis_.type_);
         });
         if (variable != indices.end()) {
-            const auto& material = def.materials_[*variable];
-            result.diagnostics_.add({Severity::Error,
-                                     "TEMPERATURE_DEPENDENT_MATERIAL_UNSUPPORTED",
-                                     "/materials/" + std::to_string(*variable),
-                                     material.id_,
-                                     {},
-                                     "当前求解流程尚未实现温度相关材料的非线性求解"});
-            return result;
+            const bool heatFlux =
+                std::ranges::find(def.output_.fields_, OutputField::HeatFlux) != def.output_.fields_.end();
+            const bool storedEnergy = std::ranges::any_of(def.output_.monitors_, [](const auto& monitor) {
+                const auto* region = std::get_if<RegionMonitor>(&monitor.value_);
+                return region &&
+                    std::ranges::find(region->statistics_, RegionStatistic::StoredEnergy) != region->statistics_.end();
+            });
+            if (heatFlux || storedEnergy) {
+                detail::issue(result.diagnostics_, "VARIABLE_MATERIAL_OUTPUT_UNAVAILABLE",
+                              "变物性热流和区域储能尚未接入结果输出");
+                return result;
+            }
         }
         fem::GeometryOptions geometryOptions;
         geometryOptions.frame_ =
@@ -90,6 +94,7 @@ namespace emberfield::problem {
             auto p = std::shared_ptr<PreparedThermalCase>(new PreparedThermalCase);
             p->geometry_ = std::move(geometry);
             p->conditions_ = conditions.conditions();
+            p->needsPicard_ = variable != indices.end();
             result.prepared_ = std::move(p);
         }
         return result;

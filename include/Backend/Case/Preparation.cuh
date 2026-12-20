@@ -42,10 +42,10 @@ namespace emberfield::problem {
      *
      * @par 材料路径分派
      * 预检通过后，沿活动行对应的材料索引检查导热系数。瞬态还检查实际采用的热容表示，
-     * 因此稳态中未使用的变物性热容不会阻止准备。常物性继续进入几何、积分规则及条件准备。
-     * 当前变物性路径在第一处需要变物性的活动材料上返回
-     * TEMPERATURE_DEPENDENT_MATERIAL_UNSUPPORTED，诊断携带材料路径和标识。
-     * 此时三个阶段均为 NotRun，结果不包含 PreparedThermalCase。
+     * 稳态仅使用导热率，两种分析均继续准备几何、积分规则和条件。
+     * 显式分段、仍需执行的材料公式和显式有效温区会启用 Picard。成功结果保存分派，供 CaseSession
+     * 选择入口。变物性算例请求 heatFlux 或 storedEnergy 时，预检报告
+     * VARIABLE_MATERIAL_OUTPUT_UNAVAILABLE，调用方可以调整输出配置后重新准备。
      *
      * @par 几何与条件准备
      * 几何阶段共享原空间及绑定的活动侧拓扑，按定义缩放为米制坐标，并检查仿射映射的数值质量。
@@ -218,6 +218,12 @@ namespace emberfield::problem {
          */
         [[nodiscard]] const std::shared_ptr<const BoundCase>& bound() const noexcept { return conditions_->bound(); }
 
+        /*!
+         * @brief 查询本次分析是否要求对活动材料执行候选物性取样。
+         * @return 参与分析的导热率或实际采用的热容触发 Picard 时为 true。该值由准备工厂确定。
+         */
+        [[nodiscard]] bool needsPicard() const noexcept { return needsPicard_; }
+
     private:
         friend PreparationResult prepareThermalCase(std::shared_ptr<const BoundCase> bound,
                                                     std::shared_ptr<const fem::FiniteElementSpace> space,
@@ -225,6 +231,7 @@ namespace emberfield::problem {
         PreparedThermalCase() = default; //!< 仅联合工厂候选。
         std::shared_ptr<const fem::PreparedGeometry> geometry_; //!< 同一空间上的几何。
         std::shared_ptr<const PreparedConditions> conditions_; //!< 同一空间上的物理关联。
+        bool needsPicard_{}; //!< 本次分析使用的活动材料需要候选取样。
     };
 
     /**

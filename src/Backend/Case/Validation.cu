@@ -217,7 +217,7 @@ namespace emberfield::problem {
     } // namespace
 
     bool usesTemperatureDependentMaterial(const Material& material, AnalysisType analysis) noexcept {
-        if (!materialConstant(material.conductivity_)) {
+        if (material.conductivityRange_ || !materialConstant(material.conductivity_)) {
             return true;
         }
         if (analysis == AnalysisType::Steady) {
@@ -225,7 +225,9 @@ namespace emberfield::problem {
         }
         const auto& capacity =
             material.volumetricHeatCapacity_ ? material.volumetricHeatCapacity_ : material.specificHeat_;
-        return capacity && !materialConstant(*capacity);
+        const auto& range =
+            material.volumetricHeatCapacity_ ? material.volumetricHeatCapacityRange_ : material.specificHeatRange_;
+        return capacity && (range || !materialConstant(*capacity));
     }
 
     Diagnostics validateCase(const CaseDefinition& c, CaseLimits limits) {
@@ -279,6 +281,18 @@ namespace emberfield::problem {
             v.id(m.id_, p + "/id", materials);
             v.text(m.displayName_, p + "/displayName");
             v.scalar(m.conductivity_, p + "/conductivity", 1, false, true);
+            const auto range = [&](const std::optional<std::array<double, 2>>& temperatures, bool present,
+                                   const std::string& name) {
+                if (temperatures &&
+                    (!present || !std::isfinite((*temperatures)[0]) || !std::isfinite((*temperatures)[1]) ||
+                     (*temperatures)[0] < 0 || (*temperatures)[0] >= (*temperatures)[1])) {
+                    v.error("INVALID_VALUE", p + "/" + name + "/validTemperatureRange",
+                            "有效温区需要对应材料字段，且须满足 0 <= min < max");
+                }
+            };
+            range(m.conductivityRange_, true, "conductivity");
+            range(m.specificHeatRange_, m.specificHeat_.has_value(), "specificHeat");
+            range(m.volumetricHeatCapacityRange_, m.volumetricHeatCapacity_.has_value(), "volumetricHeatCapacity");
             if (m.density_.has_value() != m.specificHeat_.has_value() || (m.density_ && m.volumetricHeatCapacity_)) {
                 v.error("INVALID_VALUE", p, "热容量两种表示互斥，密度与比热必须成对");
             }
@@ -379,6 +393,18 @@ namespace emberfield::problem {
         }
         if (!c.discretization_.order_) {
             v.error("INVALID_VALUE", "/discretization/order", "近似阶次必须为正整数");
+        }
+        const auto& nonlinear = c.nonlinearSolver_;
+        if (!std::isfinite(nonlinear.relativeTolerance_) || nonlinear.relativeTolerance_ < 0 ||
+            nonlinear.relativeTolerance_ >= 1 || !std::isfinite(nonlinear.absoluteTolerance_) ||
+            nonlinear.absoluteTolerance_ <= 0 || !nonlinear.maxIterations_ || !std::isfinite(nonlinear.relaxation_) ||
+            nonlinear.relaxation_ <= 0 || nonlinear.relaxation_ > 1) {
+            v.error("INVALID_VALUE", "/nonlinearSolver", "非线性容差、迭代上限或松弛系数非法");
+        }
+        if (nonlinear.initialTemperature_ &&
+            (c.analysis_.type_ != AnalysisType::Steady || !std::isfinite(*nonlinear.initialTemperature_) ||
+             *nonlinear.initialTemperature_ < 0)) {
+            v.error("INVALID_VALUE", "/nonlinearSolver/initialTemperature", "稳态初猜须为非负有限绝对温度");
         }
         const auto& s = c.linearSolver_;
         if (s.method_ != LinearMethod::BiCgStab && s.method_ != LinearMethod::Cg) {

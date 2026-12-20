@@ -103,6 +103,9 @@ namespace emberfield::problem {
             throw std::invalid_argument("热组装计划为空");
         }
         const auto& p = *plan->prepared();
+        if (p.needsPicard()) {
+            throw std::invalid_argument("变物性材料须通过算例会话装配候选系统");
+        }
         if (hasTimeDependentFields(p.bound()->data().definition_)) {
             throw std::invalid_argument("时变工况算例请使用ThermalEvolutionContext::assemble");
         }

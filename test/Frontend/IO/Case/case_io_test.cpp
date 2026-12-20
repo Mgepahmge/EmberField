@@ -102,12 +102,10 @@ namespace {
         EXPECT_EQ(source.fallback, "14");
         ASSERT_EQ(source.segments.size(), 2);
         EXPECT_EQ(source.segments[1].expression, "15 + 0.02*(Temp-300)");
-        const auto unsupported =
+        const auto variablePrepared =
             problem::prepareCase(*restored.definition_, std::make_shared<const mesh::Mesh>(meshData()));
-        EXPECT_FALSE(unsupported.prepared_);
-        ASSERT_FALSE(unsupported.diagnostics_.empty());
-        EXPECT_TRUE(
-            hasCode(unsupported.diagnostics_.back().diagnostics_, "TEMPERATURE_DEPENDENT_MATERIAL_UNSUPPORTED"));
+        ASSERT_TRUE(variablePrepared.prepared_);
+        EXPECT_TRUE(variablePrepared.prepared_->needsPicard());
     }
 
     TEST(CaseIO, ChecksMaterialFunctionConstraintsAndAnalysisSpecificHeatCapacity) {
@@ -138,6 +136,31 @@ namespace {
         EXPECT_TRUE(
             problem::prepareCase(*steadyWithCapacity.definition_, std::make_shared<const mesh::Mesh>(meshData()))
                 .prepared_);
+    }
+
+    TEST(CaseIO, RoundTripsNonlinearOptionsAndMaterialTemperatureRange) {
+        auto text = steady();
+        replace(text, R"("argument": "T", "default": "15")",
+                R"("argument":"T","default":"15","validTemperatureRange":[250,500])");
+        replace(
+            text, "\"linearSolver\":",
+            R"("nonlinearSolver":{"relativeTolerance":1e-7,"absoluteTolerance":1e-6,"maxIterations":32,"relaxation":0.75,"initialTemperature":305},"linearSolver":)");
+        const auto parsed = parse(text);
+        ASSERT_TRUE(parsed.definition_);
+        const auto roundTrip = parse(io::serializeCase(*parsed.definition_));
+        ASSERT_TRUE(roundTrip.definition_);
+        const auto& result = *roundTrip.definition_;
+        EXPECT_EQ(result.materials_[0].conductivityRange_, (std::array{250., 500.}));
+        EXPECT_EQ(result.nonlinearSolver_.relativeTolerance_, 1e-7);
+        EXPECT_EQ(result.nonlinearSolver_.absoluteTolerance_, 1e-6);
+        EXPECT_EQ(result.nonlinearSolver_.maxIterations_, 32u);
+        EXPECT_EQ(result.nonlinearSolver_.relaxation_, 0.75);
+        EXPECT_EQ(result.nonlinearSolver_.initialTemperature_, 305.);
+        replace(text, "[250,500]", "[500,250]");
+        EXPECT_FALSE(parse(text).definition_);
+        replace(text, "[500,250]", "[250,500]");
+        replace(text, "\"relaxation\":0.75", "\"relaxation\":0");
+        EXPECT_FALSE(parse(text).definition_);
     }
 
     TEST(CaseIO, ParsesFullTransientDefaultsAndOverrides) {

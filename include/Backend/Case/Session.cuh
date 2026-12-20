@@ -8,6 +8,7 @@
  */
 #pragma once
 #include <Backend/Case/ComputeLimits.cuh>
+#include <Backend/Case/Picard.cuh>
 #include <Backend/Case/Postprocess.cuh>
 #include <Backend/Case/SolveSession.cuh>
 #include <Backend/Case/Temporal.cuh>
@@ -49,8 +50,7 @@ namespace emberfield::problem {
      * 依次保存 binding、space 和 preparation
      * 下的报告。若出现数据错误，最后一项通常是阻止进入下一阶段的报告。调用方可将每条诊断连同阶段交给日志、界面或其他内存消费者。prepared_
      * 为非空时可把结果交给 CaseSession、符号计划或独立取样入口。
-     * 材料表达式可通过绑定检查。若活动材料在本次分析中需要变物性求解，preparation 报告
-     * TEMPERATURE_DEPENDENT_MATERIAL_UNSUPPORTED，prepared_ 为空。
+     * 成功准备时根据活动材料记录所需的求解路径。稳态依据导热率，瞬态另检查所选热容。
      *
      * @param[in] definition 内存定义，成功绑定会保存快照。
      * @param[in] mesh 共享的不可变网格。
@@ -81,17 +81,18 @@ namespace emberfield::problem {
      *
      * @details
      * 构造时共享准备对象并建立后处理和求解会话。assemble()
-     * 为稳态组装一次常量模型，为瞬态建立事件游标、固定体项、起点参数和初温。已组装的瞬态会话可在首个候选前单独读取初始结果。
+     * 为常物性稳态组装完整模型，为变物性稳态在零时刻组装外载与对流贡献。瞬态建立事件游标、起点工况和初温。已组装的瞬态会话可在首个候选前单独读取初始结果。
      *
      * @par 候选与接受
-     * 每步按 beginStep()、buildSystem()、setupSolve()、solve()、check()、fields()、commitStep()
-     * 执行。投影后的真实残差有限且不超过阈值才允许读取候选结果。fields() 计算所请求结果，commitStep()
-     * 才推进时间并携带候选温度作为历史前态。稳态采用同样的接受流程，提交后没有下一候选。
+     * 每步依次调用 beginStep()、buildSystem()、setupSolve()，再按 needsPicard() 选择 solveNonlinear() 或
+     * solve()。收敛后依次调用
+     * check()、fields()、commitStep()。投影后的真实残差有限且不超过阈值才允许读取候选结果。fields()
+     * 计算所请求结果，commitStep() 才推进时间并携带候选温度作为历史前态。稳态采用同样的接受流程，提交后没有下一候选。
      *
      * @par 资源复用和生命周期
      * 瞬态按参数变化复用已有组装数据，后向 Euler
      * 系统计划检查空间矩阵、容量和实际跨度。求解器按矩阵修订和跨度决定是否重新
-     * setup。会话独占可写状态并串行使用。两个观察者均由调用方持有，须覆盖会话回调。返回的模型和步引用反映会话当前状态，跨步保留数据时应取得自己的值或共享所有权。
+     * setup。变物性候选在一个物理步内复用设备积分几何、材料程序和固定工况。每个冻结子问题按该轮矩阵准备线性求解。会话独占可写状态并串行使用。两个观察者均由调用方持有，须覆盖会话回调。返回的模型和步引用反映会话当前状态，跨步保留数据时应取得自己的值或共享所有权。
      *
      * @par 稳态、瞬态及观测
      *
@@ -117,9 +118,16 @@ namespace emberfield::problem {
      *     while (session.beginStep()) {
      *         session.buildSystem();
      *         session.setupSolve();
-     *         const auto solve = session.solve();
-     *         if (solve.status_ != emberfield::SolveStatus::Converged) {
-     *             return false;
+     *         if (session.needsPicard()) {
+     *             const auto report = session.solveNonlinear();
+     *             if (report.status_ != emberfield::thermal::PicardStatus::converged) {
+     *                 return false;
+     *             }
+     *         } else {
+     *             const auto report = session.solve();
+     *             if (report.status_ != emberfield::SolveStatus::Converged) {
+     *                 return false;
+     *             }
      *         }
      *
      *         const auto [residual, tolerance] = session.check();
@@ -161,7 +169,7 @@ namespace emberfield::problem {
          * @brief 组装稳态模型或建立瞬态起始模型。
          *
          * @details
-         * 稳态执行符号及数值组装。瞬态建立事件计划与时间游标，组装起点参数对应的模型，并将规定的初温上传为历史向量。成功后可生成候选。组装异常可能留下部分运行资源，调用方可销毁会话并用原准备对象创建新会话。
+         * 常物性稳态执行完整组装。变物性稳态在零时刻建立外载与对流贡献。瞬态建立事件计划与时间游标，组装起点参数对应的模型，并将规定的初温上传为历史向量。成功后可生成候选。组装异常可能留下部分运行资源，调用方可销毁会话并用原准备对象创建新会话。
          *
          * @par 启动后的状态
          *
@@ -199,8 +207,8 @@ namespace emberfield::problem {
          * @brief 为已构建的候选系统准备求解器和初猜。
          *
          * @details
-         * 向求解会话传递矩阵修订和可选实际步长。瞬态可按配置使用上一个已接受温度，稳态使用零初猜。成功后可以调用
-         * solve()。
+         * 向求解会话传递矩阵修订和可选实际步长。常物性瞬态可按配置使用上一个已接受温度，稳态使用零初猜。常物性分支随后调用
+         * solve()。变物性分支在此登记候选已就绪，由 solveNonlinear() 建立初猜并在迭代中准备各个冻结线性系统。
          *
          * 求解会话在修订号及实际跨度均未变化时复用已有矩阵资源。候选初猜每次初始化，因此右端变化也能搭配原矩阵资源重新求解。
          *
@@ -210,13 +218,15 @@ namespace emberfield::problem {
          */
         void setupSolve();
         /*!
-         * @brief 按当前候选构造已施加温度约束的线性系统。
+         * @brief 为当前候选构造线性系统或准备变物性评估器。
          *
          * @details
          * 稳态检查分量锚定并施加规定温度。瞬态借用已接受温度和起点快照，以末态模型及实际跨度形成后向 Euler
          * 系统。空间矩阵、容量及确切跨度匹配时复用系统计划，再生成当前右端。
          *
-         * 系统矩阵计划的复用要同时匹配计划身份、空间矩阵地址、容量矩阵地址和精确实际跨度。即使命中，仍会从最新载荷、前态及末态规定温度重新形成右端。
+         * 变物性分支先核对稳态各分量是否锚定，再准备活动材料的设备程序、积分几何、工况与约束映射。瞬态评估器同时取得已接受温度和实际跨度，供每轮计算焓差。
+         *
+         * 常物性系统矩阵计划的复用要同时匹配计划身份、空间矩阵地址、容量矩阵地址和精确实际跨度。即使命中，仍会从最新载荷、前态及末态规定温度重新形成右端。
          *
          * @throws std::logic_error 无候选或系统已建立。
          * @throws std::domain_error 稳态存在未锚定分量。
@@ -243,20 +253,48 @@ namespace emberfield::problem {
          * 使 check() 可以继续执行。
          *
          * @return 求解结果，包括迭代状态、次数和残差信息。
-         * @throws std::logic_error 未准备当前求解或候选已经收敛。
+         * @throws std::logic_error 未准备当前求解、候选已经收敛或当前材料路径要求调用 solveNonlinear()。
          * @throws CudaError 设备求解失败。
          */
         SolveResult<double> solve();
+
         /*!
-         * @brief 投影规定温度并复核当前候选的真实残差。
+         * @brief 查询是否应使用变物性步内求解入口。
+         * @return 活动物性要求逐候选取样时为 true。构造后即可查询，整个会话期间保持一致。
+         */
+        [[nodiscard]] bool needsPicard() const noexcept;
+
+        /*!
+         * @brief 运行当前物理步的 Picard 迭代并保留收敛候选。
          *
          * @details
-         * 按当前步终点的约束值或稳态规定值投影温度。用实际系统重算残差范数，并与绝对容差和相对容差乘右端范数中的较大值比较。有限残差不超过阈值时才标记为通过。
+         * 瞬态从上一已接受温度开始，使用候选步末工况与实际跨度。稳态使用配置指定的统一初猜，省略时取规定温度极值的中点，或取正对流环境温度极值的中点。步内求解先投影规定温度，每轮从积分点物性构造冻结系统，并在新候选上复核真实残差。
          *
-         * 复核是在当前候选被精确写回规定温度之后进行。返回的数值应由调用方读取以决定是否继续。失败候选在 fields() 和
-         * commitStep() 的前置状态检查中被拒绝。
+         * 收敛时会话持有候选温度，供 check() 和 fields()
+         * 消费。取消、停滞、迭代用尽或冻结线性求解失败时，报告给出停止状态，已接受温度和时间保持在原位置。对同一个未收敛候选再次调用时，从该步的原始初猜重新开始。
          *
-         * @return 依次为真实残差二范数和接受阈值。
+         * @param[in] cancelled 可空的取消谓词。返回 true 时请求在步内检查点停止，回调在本次调用期间借用。
+         * @pre 当前候选需要变物性求解，且已成功调用 setupSolve()。
+         * @return Picard 停止状态、外层接受阈值及已有的候选残差和线性诊断。收敛结果须经过 check() 和 fields()
+         * 才能提交。
+         * @throws std::logic_error 材料路径不符、候选未准备或已经收敛。
+         * @throws std::domain_error 无法确定稳态初猜。
+         * @throws systems::CandidateAssemblyError 积分点取样或变物性单元积分失败，异常保留活动单元下标和计算状态。
+         * @throws CudaError 变物性求解的设备操作失败。
+         * @see solvePicardStep
+         */
+        thermal::PicardReport solveNonlinear(const std::function<bool()>& cancelled = {});
+        /*!
+         * @brief 确认当前候选满足其求解路径的残差验收条件。
+         *
+         * @details
+         * 常物性路径按当前步终点的约束值或稳态规定值投影温度。用实际系统重算残差范数，并与绝对容差和相对容差乘右端范数中的较大值比较。有限残差不超过阈值时才标记为通过。
+         *
+         * 变物性路径读取 Picard
+         * 在投影后候选上得到的验收结果，返回自由行残差与焓差误差功率估计之和及外层阈值。返回的数值应由调用方读取以决定是否继续。失败候选在
+         * fields() 和 commitStep() 的前置状态检查中被拒绝。
+         *
+         * @return 依次为当前路径的验收量和与其对应的阈值。
          * @throws std::logic_error 候选尚未收敛。
          * @throws std::invalid_argument 候选向量或约束数据无效。
          * @throws CudaError 投影或设备残差计算失败。
@@ -267,7 +305,8 @@ namespace emberfield::problem {
          *
          * @details
          * 初始路径仅在瞬态组装后、开启候选前且尚未提交时使用。候选路径要求 check()
-         * 通过，瞬态会借用已接受前态及实际步长计算热平衡。关闭场快照时仍求监测、极值和热平衡。候选后处理成功后允许提交。
+         * 通过。常物性瞬态借用已接受前态及实际跨度计算热平衡。变物性候选支持节点温度和温度监测，已启用的热平衡记录为
+         * unavailable。关闭场快照时仍返回极值、监测和热平衡记录。候选后处理成功后允许提交。
          *
          * @par 结果读取与提交
          *
@@ -287,7 +326,7 @@ namespace emberfield::problem {
          * @brief 提交已经复核且完成后处理的候选步。
          *
          * @details
-         * 瞬态先复制候选温度，接受时间区间后移入历史并更新前态快照。稳态将唯一候选标记为已提交。随后退出待提交状态，可再次查询是否还有后继候选。
+         * 常物性瞬态先复制候选温度，再接受时间区间并更新历史。变物性瞬态在游标接受后将已持有的收敛温度移入历史。两条路径均将本步工况更新为历史快照。稳态将唯一候选标记为已提交。随后退出待提交状态，可再次查询是否还有后继候选。
          *
          * 游标接受成功后，下一步使用本次候选温度及其参数作为历史。会话保留最近读取的步信息，已接受与待提交状态由后续
          * beginStep() 和提交顺序管理。
@@ -303,7 +342,7 @@ namespace emberfield::problem {
         std::size_t plannedSteps() const noexcept;
         /*!
          * @brief 查询分析区间内部的事件数。
-         * @return 严格位于起止时刻之间的事件数量，演化计划未建立时为零。
+         * @return 严格位于起止时刻之间的事件数量。稳态或演化计划未建立时为零。
          */
         std::size_t eventCount() const noexcept;
         /*!
@@ -314,7 +353,8 @@ namespace emberfield::problem {
         /*!
          * @brief 借用会话当前的已组装模型。
          * @pre 已成功调用 assemble()。
-         * @return 当前模型的引用。瞬态开始新候选时会更新模型。
+         * @return 当前模型的引用。变物性路径中的模型只含固定对流和外载，
+         * 温度相关贡献由候选评估器持有。瞬态开始新候选时会更新模型。
          */
         const AssembledThermalModel& model() const noexcept;
         /*!

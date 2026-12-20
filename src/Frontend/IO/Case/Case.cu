@@ -739,8 +739,23 @@ namespace emberfield::io {
                 }
             }
 
-            expression::PreparedFunction scalarFunction(const Json& value, const std::string& path) {
-                object(value, path, {"argument", "intervals", "expressions", "default"});
+            expression::PreparedFunction
+            scalarFunction(const Json& value, const std::string& path,
+                           std::optional<std::array<double, 2>>* temperatureRange = nullptr) {
+                if (temperatureRange) {
+                    object(value, path, {"argument", "intervals", "expressions", "default", "validTemperatureRange"});
+                    if (has(value, "validTemperatureRange")) {
+                        const auto p = path + "/validTemperatureRange";
+                        const auto& range = array(value.get("validTemperatureRange"), p);
+                        if (range.size() != 2) {
+                            fail("INVALID_VALUE", p, "有效温区必须包含两个端点");
+                        }
+                        *temperatureRange = std::array{number(range[0], p + "/0"), number(range[1], p + "/1")};
+                    }
+                }
+                else {
+                    object(value, path, {"argument", "intervals", "expressions", "default"});
+                }
                 expression::FunctionDefinition definition;
                 definition.argument = text(required(value, "argument", path), path + "/argument");
                 definition.fallback = text(required(value, "default", path), path + "/default");
@@ -848,7 +863,7 @@ namespace emberfield::io {
             object(root, "",
                    {"schemaVersion", "name", "description", "mesh", "analysis", "materials", "materialAssignments",
                     "sources", "boundaries", "boundaryPolicy", "initialState", "time", "discretization", "linearSolver",
-                    "output"});
+                    "nonlinearSolver", "output"});
             CaseDocument c;
             if (integer(required(root, "schemaVersion", ""), "/schemaVersion") != 1) {
                 fail("UNSUPPORTED_VERSION", "/schemaVersion", "只支持协议版本1");
@@ -911,16 +926,19 @@ namespace emberfield::io {
                 if (has(m, "displayName")) {
                     value.displayName_ = text(m.get("displayName"), p + "/displayName");
                 }
-                value.conductivity_ = scalarFunction(required(m, "conductivity", p), p + "/conductivity");
+                value.conductivity_ =
+                    scalarFunction(required(m, "conductivity", p), p + "/conductivity", &value.conductivityRange_);
                 if (has(m, "density")) {
                     value.density_ = constantField(m.get("density"), p + "/density");
                 }
                 if (has(m, "specificHeat")) {
-                    value.specificHeat_ = scalarFunction(m.get("specificHeat"), p + "/specificHeat");
+                    value.specificHeat_ =
+                        scalarFunction(m.get("specificHeat"), p + "/specificHeat", &value.specificHeatRange_);
                 }
                 if (has(m, "volumetricHeatCapacity")) {
                     value.volumetricHeatCapacity_ =
-                        scalarFunction(m.get("volumetricHeatCapacity"), p + "/volumetricHeatCapacity");
+                        scalarFunction(m.get("volumetricHeatCapacity"), p + "/volumetricHeatCapacity",
+                                       &value.volumetricHeatCapacityRange_);
                 }
                 c.materials_.push_back(std::move(value));
             }
@@ -1046,6 +1064,28 @@ namespace emberfield::io {
                         fail("INTEGER_RANGE", p + "/order", "阶次超过unsigned范围");
                     }
                     c.discretization_.order_ = static_cast<unsigned>(n);
+                }
+            }
+            if (has(root, "nonlinearSolver")) {
+                const auto& v = root.get("nonlinearSolver");
+                const std::string p = "/nonlinearSolver";
+                object(v, p,
+                       {"relativeTolerance", "absoluteTolerance", "maxIterations", "relaxation", "initialTemperature"});
+                auto& options = c.nonlinearSolver_;
+                if (has(v, "relativeTolerance")) {
+                    options.relativeTolerance_ = number(v.get("relativeTolerance"), p + "/relativeTolerance");
+                }
+                if (has(v, "absoluteTolerance")) {
+                    options.absoluteTolerance_ = number(v.get("absoluteTolerance"), p + "/absoluteTolerance");
+                }
+                if (has(v, "maxIterations")) {
+                    options.maxIterations_ = positive(v.get("maxIterations"), p + "/maxIterations");
+                }
+                if (has(v, "relaxation")) {
+                    options.relaxation_ = number(v.get("relaxation"), p + "/relaxation");
+                }
+                if (has(v, "initialTemperature")) {
+                    options.initialTemperature_ = number(v.get("initialTemperature"), p + "/initialTemperature");
                 }
             }
             if (has(root, "linearSolver")) {

@@ -134,6 +134,12 @@ namespace emberfield::problem {
      * // 将 material 加入算例的材料库，并在材料分配中引用 solid。
      * @endcode
      *
+     * @par 有效温区
+     * 三个可选温区分别约束对应材料函数的输入。按 [下界, 上界] 顺序保存有限绝对温度，单位
+     * K，下界非负且严格小于上界。两端均可取。温区用于积分点的物理有效性检查，表达式内部仍以左闭右开的分段选择公式。温区缺省时，材料求值接受全部有限非负温度。
+     *
+     * 有效温区属于具体物性。活动单元使用的物性一旦声明温区，即使公式已折叠成常量也走候选取样路径。稳态只使用导热率及其温区。瞬态再使用体热容，或以常量密度和比热计算蓄热。
+     *
      * @see emberfield::problem::MaterialField
      * @see emberfield::problem::MaterialAssignment
      */
@@ -144,6 +150,9 @@ namespace emberfield::problem {
         std::optional<ScalarField> density_; //!< 可选常量密度，单位 kg/m³，与 specificHeat_ 成对。
         std::optional<MaterialField> specificHeat_; //!< 可选质量比热，单位 J/(kg·K)。
         std::optional<MaterialField> volumetricHeatCapacity_; //!< 可选体热容，单位 J/(m³·K)，与密度和比热表示互斥。
+        std::optional<std::array<double, 2>> conductivityRange_; //!< 导热率的闭合有效温区，单位 K。
+        std::optional<std::array<double, 2>> specificHeatRange_; //!< 质量比热的闭合有效温区，单位 K。
+        std::optional<std::array<double, 2>> volumetricHeatCapacityRange_; //!< 体积热容的闭合有效温区，单位 K。
     };
 
     /**
@@ -346,6 +355,31 @@ namespace emberfield::problem {
         std::size_t maxIterations_{1000}; //!< 正迭代上限。
         InitialGuess initialGuess_{InitialGuess::Zero}; //!< 与物理初温分离。
     };
+
+    /**
+     * @struct emberfield::problem::NonlinearOptions
+     * @brief 保存稳态候选或单个瞬态步的 Picard 求解控制。
+     *
+     * @details
+     * 外层接受阈值取绝对功率容差与初始自由行残差范数乘相对容差中的较大者。相对容差有限且位于 [0,
+     * 1)，绝对容差有限且严格为正。迭代上限计数各步尝试的冻结线性子问题，须为正整数。每轮可按 (0, 1]
+     * 内的固定松弛系数更新自由温度，规定温度保持精确投影。
+     *
+     * initialTemperature_ 是可选的稳态统一初猜，须为有限非负 K
+     * 值。缺省时由会话根据规定温度或正对流环境温度计算。瞬态始终使用已接受的历史温度作为 Picard
+     * 初猜，首步历史来自初态配置。
+     *
+     * 本结构与 LinearOptions 分别控制外层 Picard 和每次线性子问题。设置这些字段后，是否启用 Picard
+     * 仍由本次分析实际使用的材料字段决定。
+     */
+    struct NonlinearOptions {
+        double relativeTolerance_{1e-6}; //!< 相对于初始自由行残差的容差。
+        double absoluteTolerance_{1e-8}; //!< 绝对功率容差，单位 W。
+        std::size_t maxIterations_{50}; //!< Picard 子问题次数上限。
+        double relaxation_{1}; //!< 自由节点的固定松弛系数。
+        std::optional<double> initialTemperature_; //!< 稳态统一初猜，单位 K。
+    };
+
     /**
      * @enum OutputField
      * @brief 可选物理场。
@@ -516,6 +550,7 @@ namespace emberfield::problem {
         std::optional<TimeOptions> time_; //!< 瞬态必填的时间区间及步长，采用后向 Euler。
         Discretization discretization_; //!< 连续Lagrange、自动积分。
         LinearOptions linearSolver_; //!< 线性求解器与预条件配置，默认 BiCGStab 和恒等预条件。
+        NonlinearOptions nonlinearSolver_; //!< 变物性步内求解设置。
         OutputOptions output_; //!< 物理场、监测、热平衡及输出预算。
     };
 

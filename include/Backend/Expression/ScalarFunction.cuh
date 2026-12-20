@@ -83,6 +83,17 @@ namespace emberfield {
                        std::span<const expression::SegmentDefinition> segments = {});
 
         /*!
+         * @brief 从已准备的表达式复制主机执行程序。
+         *
+         * @details
+         * 复用准备阶段生成的指令、分段索引和常量折叠结果。构造完成后函数拥有独立的主机程序，可直接求值，也可交给设备计划上传。输入对象只在构造期间借用。
+         *
+         * @param[in] prepared 已校验并完成常量折叠的表达式。
+         * @throws std::bad_alloc 复制程序所需的主机内存分配失败。
+         */
+        explicit ScalarFunction(const expression::PreparedFunction& prepared);
+
+        /*!
          * @brief 在主机执行一次标量求值。
          *
          * @details 检查形参值是否有限，然后选取公式。常量直接返回，指令段从头解释执行，

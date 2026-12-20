@@ -13,7 +13,7 @@
 | `sources`、`boundaries` | 可选数组，默认空 | 体源及边界条件。 |
 | `boundaryPolicy` | 可选对象 | 未覆盖边界及叠加规则。 |
 | `initialState`、`time` | 瞬态必填，稳态禁止 | 初始温度及物理时间区间。 |
-| `discretization`、`linearSolver`、`output` | 可选对象 | 离散、求解及输出选项。 |
+| `discretization`、`linearSolver`、`nonlinearSolver`、`output` | 可选对象 | 离散、求解及输出选项。 |
 
 ## 网格与分析
 
@@ -88,7 +88,11 @@
 }
 ~~~
 
-示例在 400 K 取 17，在右端点 500 K 使用默认公式取 15。加载时会解析并校验全部材料公式。无分段且默认公式可折叠为常量时，求解直接使用该数值。若活动材料在本次分析用到的参数包含分段或引用温度，算例仍可加载和写回，准备求解时会报告 `TEMPERATURE_DEPENDENT_MATERIAL_UNSUPPORTED`。稳态只按导热率分派，瞬态还检查实际使用的热容量。
+示例在 400 K 取 17，在右端点 500 K 使用默认公式取 15。加载时会解析并校验全部材料公式。无分段、无显式有效温区且默认公式可折叠为常量时，求解直接使用该数值。活动材料中本次分析所用的字段只要存在显式分段、引用温度或声明有效温区，算例会话就使用变物性求解。稳态只检查导热率，瞬态另检查实际选用的热容量。
+
+`conductivity`、`volumetricHeatCapacity` 与 `specificHeat` 可以在各自的表达式对象中添加 `"validTemperatureRange": [250, 900]`。两个端点是有限的 K 值，满足下界非负且小于上界，温区含两端。此温区限制实际取样温度，`intervals` 仍按左闭右开选择公式。省略有效温区时允许全部有限非负温度。瞬态只使用体积热容，或质量比热与常量密度的组合。
+
+变物性路径的场输出请设置为 `["temperature"]`，可同时配置温度监测。当前 `temperatureGradient` 仍经过依赖导热率的场后处理，变物性算例请求该字段会在写帧时失败。请求热流字段或区域储能监测会在准备时报告 `VARIABLE_MATERIAL_OUTPUT_UNAVAILABLE`。启用能量诊断时，变物性结果中的热平衡报告为 `unavailable`。
 
 ### 瞬态工况取样
 
@@ -128,6 +132,21 @@
 | `linearSolver.maxIterations` | 默认 `1000`，为正整数，须在有符号 int 范围内。 |
 | `linearSolver.initialGuess` | 默认 `zero`。瞬态可选 `previousStep`，沿用上一已接受温度作为求解初猜。 |
 | `linearSolver.preconditioner` | 对象，提供 `kind` 及该类型允许的可选字段。默认 `{"kind": "identity"}`。 |
+### 变物性求解选项
+
+`nonlinearSolver` 是可选对象。各字段独立使用默认值，只有活动材料需要变物性求解时才参与计算。`linearSolver` 仍用于步内求解所需的线性系统。瞬态的 Picard 初猜来自上一步已接受温度，首步使用 `initialState`。
+
+| 字段 | 要求与含义 |
+| --- | --- |
+| `nonlinearSolver.relativeTolerance` | 默认 `1e-6`，有限且在 `[0, 1)` 内，相对于该步初始自由行残差。 |
+| `nonlinearSolver.absoluteTolerance` | 默认 `1e-8` W，正且有限。 |
+| `nonlinearSolver.maxIterations` | 默认 `50`，正整数，限制每步尝试的冻结线性子问题数。 |
+| `nonlinearSolver.relaxation` | 默认 `1`，有限且在 `(0, 1]` 内。 |
+| `nonlinearSolver.initialTemperature` | 可选，仅限稳态，非负有限 K 值。省略时使用规定温度范围的中点。只有正对流锚定时使用参与锚定的环境温度范围中点。 |
+
+变物性稳态的每个连通分量须有规定温度或正对流锚定。若积分点温度超过有效温区、物性计算失败，或该步求解未达到验收条件，运行失败并保留此前已接受的结果。
+
+### 预条件子选项
 
 | 预条件子 `kind` | 可选字段及默认值 | 使用条件 |
 | --- | --- | --- |
@@ -170,6 +189,8 @@
 | `region` | `region`、`statistics` | 两者必填。统计量数组非空且不重复，支持 `temperatureMin`、`temperatureMax`、`temperatureMean` 及仅瞬态可用的 `storedEnergy`。平均温度按体积加权。 |
 
 ## 完整算例
+
+### 常物性瞬态算例
 
 以下瞬态配置可与仓库的 `example/cases/plate.msh` 放在同一目录。网格中的二维组 11 是板体，线组 24 是左侧。示例将左侧温度从 300 K 提升到 304 K，并记录板体平均温度和储热量。
 
@@ -215,6 +236,65 @@
         "kind": "region",
         "region": {"kind": "physicalGroup", "dimension": 2, "tag": 11},
         "statistics": ["temperatureMean", "storedEnergy"]
+      }
+    ]
+  }
+}
+~~~
+
+### 变物性瞬态算例
+
+将以下配置保存到 `plate.msh` 所在目录。板体从均匀的 300 K 起步，默认边界按绝热处理。导热率和体热容随积分点温度变化，均匀体热源在每个候选步的末时刻取值。结果保存节点温度和板体平均温度。该配置也可将体热容字段替换为正的常量 `density` 和 `specificHeat` 表达式，例如 `"density": {"kind": "constant", "value": 2}` 与 `"specificHeat": {"argument": "T", "default": "T", "validTemperatureRange": [250, 500]}`，得到相同的体热容。
+
+~~~json
+{
+  "schemaVersion": 1,
+  "name": "plate-variable-heating",
+  "mesh": {"path": "plate.msh", "coordinateScale": 0.001},
+  "analysis": {
+    "type": "transient",
+    "space": "planar2d",
+    "thickness": 0.01,
+    "domain": {"kind": "physicalGroup", "dimension": 2, "tag": 11}
+  },
+  "materials": [
+    {
+      "id": "solid",
+      "conductivity": {"argument": "T", "default": "T/100", "validTemperatureRange": [250, 500]},
+      "volumetricHeatCapacity": {"argument": "T", "default": "2*T", "validTemperatureRange": [250, 500]}
+    }
+  ],
+  "materialAssignments": [
+    {"id": "body", "region": {"kind": "physicalGroup", "dimension": 2, "tag": 11}, "material": "solid"}
+  ],
+  "sources": [
+    {
+      "id": "heater",
+      "kind": "volumetric",
+      "region": {"kind": "physicalGroup", "dimension": 2, "tag": 11},
+      "value": {"argument": "t", "default": "10000 + 1000*t"}
+    }
+  ],
+  "initialState": {"defaultTemperature": {"kind": "constant", "value": 300}},
+  "time": {"start": 0, "end": 1, "step": 0.25, "maxSteps": 4},
+  "linearSolver": {"method": "cg", "relativeTolerance": 1e-12, "absoluteTolerance": 1e-12},
+  "nonlinearSolver": {
+    "relativeTolerance": 1e-6,
+    "absoluteTolerance": 1e-8,
+    "maxIterations": 50,
+    "relaxation": 1
+  },
+  "output": {
+    "directory": "results-variable-heating",
+    "encoding": "ascii",
+    "fields": ["temperature"],
+    "energy": {"enabled": false},
+    "monitors": [
+      {
+        "id": "body",
+        "kind": "region",
+        "region": {"kind": "physicalGroup", "dimension": 2, "tag": 11},
+        "statistics": ["temperatureMean"]
       }
     ]
   }

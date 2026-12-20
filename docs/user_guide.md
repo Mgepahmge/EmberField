@@ -21,7 +21,7 @@ Backend 接收内存中的网格、算例或矩阵。示例程序如需读取 JS
 | 准备完整算例 | `problem::prepareCase(definition, mesh, limits)` 返回准备对象和按阶段排列的诊断。 | `Backend/Case/Session.cuh` |
 | 分阶段检查输入 | `problem::bindCase` 将物理组绑定到网格。随后可调用 `problem::buildTemperatureSpace` 检查自由度，再调用 `problem::prepareThermalCase` 取得准备对象。 | `Backend/Case/Binding.cuh`、`TemperatureSpace.cuh`、`Preparation.cuh` |
 | 在内存中运行热算例 | `problem::CaseSession` 按步求解并返回温度场、监测值和热量诊断。稳态处理一个候选，瞬态逐步提交。 | `Backend/Case/Session.cuh` |
-| 单独取得热模型或线性系统 | `problem::buildThermalAssemblyPlan`、`problem::assembleThermalModel`。稳态使用 `problem::buildThermalSteadySystem`。瞬态使用 `problem::ThermalTimeCursor` 取得候选步，通过 `problem::ThermalEvolutionContext::assemble` 组装末态，再将末态、前一步温度和快照传给 `problem::buildThermalStepSystem`。 | `Backend/Case/Assembly.cuh`、`System.cuh`、`Temporal.cuh` |
+| 单独取得常物性热模型或线性系统 | `problem::buildThermalAssemblyPlan`、`problem::assembleThermalModel`。稳态使用 `problem::buildThermalSteadySystem`。瞬态使用 `problem::ThermalTimeCursor` 取得候选步，通过 `problem::ThermalEvolutionContext::assemble` 组装末态，再将末态、前一步温度和快照传给 `problem::buildThermalStepSystem`。 | `Backend/Case/Assembly.cuh`、`System.cuh`、`Temporal.cuh` |
 | 检查网格外侧 | `mesh::buildFacetTopology` 提供单元侧与相邻单元的关系。 | `Backend/Mesh/FacetTopology.cuh` |
 | 求解已有矩阵 | `Pcg<T, I>`、`BiCgStab<T, I>` 或 `Richardson<T, I>`。先用 `setup(matrix)` 配置，再用 `apply(rhs, x)` 求解。检查返回状态后读取 `x`。 | `Backend/Solver/Iterative/Pcg.cuh`、`BiCgStab.cuh`、`Richardson.cuh` |
 | 查询版本 | `version()` 返回库版本。 | `Backend/version.cuh` |
@@ -30,7 +30,7 @@ Backend 接收内存中的网格、算例或矩阵。示例程序如需读取 JS
 
 ### 在内存中求解并取得结果
 
-下面的函数可放入消费程序。调用方提供算例定义和与其匹配的共享只读网格，回调接收当前步号及结果。稳态步号为 0。回调结束后才提交候选，回调异常会传给调用方，当前候选仍待提交。
+下面的函数可放入消费程序。查询 `session.needsPicard()` 后选择 `solveNonlinear()` 或 `solve()`，其余会话调用顺序相同。调用方提供算例定义和与其匹配的共享只读网格，回调接收当前步号及结果。稳态步号为 0。回调结束后才提交候选，回调异常会传给调用方，当前候选仍待提交。
 
 ~~~cpp
 #include <Backend/Case/Session.cuh>
@@ -60,9 +60,16 @@ int solveCaseInMemory(
     while (session.beginStep()) {
         session.buildSystem();
         session.setupSolve();
-        const auto report = session.solve();
-        if (report.status_ != emberfield::SolveStatus::Converged) {
-            return 3;
+        if (session.needsPicard()) {
+            const auto report = session.solveNonlinear();
+            if (report.status_ != emberfield::thermal::PicardStatus::converged) {
+                return 3;
+            }
+        } else {
+            const auto report = session.solve();
+            if (report.status_ != emberfield::SolveStatus::Converged) {
+                return 3;
+            }
         }
 
         const auto [residual, tolerance] = session.check();
@@ -79,7 +86,7 @@ int solveCaseInMemory(
 }
 ~~~
 
-`fields(true)` 包含场快照 `snapshot_`。通过 `monitors_` 读取监测值，通过 `energy_` 读取热量诊断。只需监测或热量诊断时传入 `false`。若要取得瞬态初态，在 `assemble()` 成功后、首次 `beginStep()` 前调用 `fields(true, true)`。消费者可在回调内保存所需数据，再进入下一步。
+`fields(true)` 包含场快照 `snapshot_`。通过 `monitors_` 读取监测值，通过 `energy_` 读取热量诊断。只需监测或热量诊断时传入 `false`。若要取得瞬态初态，在 `assemble()` 成功后、首次 `beginStep()` 前调用 `fields(true, true)`。消费者可在回调内保存所需数据，再进入下一步。变物性配置及可用输出字段见 [算例说明](case.md)。
 
 ### 分别配置求解器、预条件子和平滑器
 
