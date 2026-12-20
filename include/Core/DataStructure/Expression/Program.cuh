@@ -6,9 +6,12 @@
  * @details Program 持有准备后的指令、分段和有限端点。ProgramView 以指针、数量和按值保存的
  * 默认公式描述真正参与求值的数据。两种执行端使用同一指令格式和 Result，调用方负责为
  * 相应地址空间准备存储，并在整个求值期间维持其有效性。
+ * FunctionDefinition 保存可回写的源文本，PreparedFunction 将它与编译所得的主机程序一起持有。
  */
 #pragma once
 #include <cstddef>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <vector>
@@ -175,6 +178,111 @@ namespace emberfield::expression {
         std::vector<Segment> segments; //!< 有序、非重叠的分段。
         std::vector<double> events; //!< 唯一的递增有限端点。
         CodeRange fallback; //!< 默认表达式的可执行表示。
+    };
+
+    /**
+     * @struct OwnedSegmentDefinition
+     * @brief 保存一段可序列化的左闭右开公式定义。
+     *
+     * @details 在 FunctionDefinition 中按输入次序保存。构造此结构体后由编译入口检查
+     * left < right 及相邻区间关系。仅首段左端和末段右端可分别为负无穷和正无穷。
+     * expression 自行持有文本，可独立于文件解析器及其临时缓冲使用。
+     */
+    struct OwnedSegmentDefinition {
+        double left; //!< 包含的左端点。
+        double right; //!< 排除的右端点。
+        std::string expression; //!< 源公式。
+    };
+
+    /**
+     * @struct FunctionDefinition
+     * @brief 持有一元分段函数的源定义。
+     *
+     * @details 形参名和公式均以字符串值保存，便于文件解码后移交给编译入口。
+     * segments 中每条记录同时保存区间和相应公式，按左端点递增且互不重叠，
+     * 允许相邻或留空隙。fallback 须提供，输入未落入任何显式区间时使用。
+     * segments 为空时，全部有限输入均使用 fallback。
+     *
+     * 此类型允许逐字段填充。调用 compileFunction 成功后才得到对应的可执行程序。
+     * 形参及返回值的物理单位由使用它的字段决定。
+     *
+     * @see emberfield::expression::compileFunction
+     */
+    struct FunctionDefinition {
+        std::string argument; //!< 非保留 ASCII 字母形参名。
+        std::string fallback; //!< 未命中分段时使用的公式。
+        std::vector<OwnedSegmentDefinition> segments; //!< 有序、互不重叠的区间及其公式。
+    };
+
+    /**
+     * @class PreparedFunction
+     * @brief 将源定义与由它编译的主机程序成对保存。
+     *
+     * @details compileFunction 同时校验源定义和生成程序。源定义保留原形参名、区间及公式文本，
+     * 可用于回写和定位问题。主机程序保存后缀指令、分段、默认公式及有限端点，供重复求值、
+     * 常量查询或构造 ProgramView 使用。两份数据在同一个值对象中持有，公开查询均只读。
+     *
+     * @par 创建与复用
+     * 先准备 FunctionDefinition，再通过 compileFunction 得到对象。成功后可独立于输入文件和
+     * 解码器使用。若要更换公式或区间，应使用新定义重新编译。编译失败通过异常报告，
+     * 调用方可以保留此前已准备的对象。复制得到独立的源定义和主机程序；移动可转移其存储。
+     * 借用引用和由程序构造的视图须在所有者存活期间使用。替换或移动所有者前应结束这些借用。
+     *
+     * @par 常量判据
+     * 只有无显式分段且默认式已折叠为有限字面量时，constantValue 才返回覆盖全部有限输入的常量。
+     * 保留分段或仍引用形参的公式由调用方按函数处理，哪怕多个分段的公式碰巧相同。
+     *
+     * @par 使用示例
+     * 以下示例编译常量公式，再访问原文本和折叠结果。
+     * @code{.cpp}
+     * emberfield::expression::FunctionDefinition source{"T", "3 * (2 + 3)", {}};
+     * const auto function = emberfield::expression::compileFunction(source);
+     * const auto& saved = function.definition();
+     * if (const auto value = function.constantValue()) {
+     *     // 在 function 有效期间，可将 saved.fallback 与折叠值 *value 一同记录。
+     * }
+     * @endcode
+     *
+     * @see emberfield::expression::compileFunction
+     * @see emberfield::expression::ProgramView
+     */
+    class PreparedFunction {
+    public:
+        /*!
+         * @brief 借用产生本程序的源定义。
+         * @return 对当前对象内部定义的只读引用。对象被替换、移动或销毁前应结束借用。
+         */
+        [[nodiscard]] const FunctionDefinition& definition() const noexcept { return definition_; }
+
+        /*!
+         * @brief 借用程序及分段元数据。
+         * @return 对当前对象内部程序的只读引用。由其数组生成的视图同样受所有者和存储寿命约束。
+         */
+        [[nodiscard]] const Program& program() const noexcept { return program_; }
+
+        /*!
+         * @brief 查询无显式分段的全域折叠常量。
+         *
+         * @details 直接检查分段数量和默认公式的指令数，耗时与原公式长度无关。
+         * @return 无分段且默认公式已折叠时返回常量，其余情况返回空。
+         */
+        [[nodiscard]] std::optional<double> constantValue() const noexcept {
+            if (program_.segments.empty() && program_.fallback.count == 0) {
+                return program_.fallback.constant;
+            }
+            return std::nullopt;
+        }
+
+    private:
+        friend PreparedFunction compileFunction(FunctionDefinition definition);
+        /*!
+         * @brief 为编译入口创建待填充的内部值对象。
+         *
+         * @details compileFunction 完成程序和源定义的填充后才发布对象。
+         */
+        PreparedFunction() = default;
+        FunctionDefinition definition_; //!< 供序列化及诊断使用的源定义。
+        Program program_; //!< 与源定义对应的紧凑指令和分段。
     };
     inline constexpr std::size_t stackCapacity = 32; //!< 求值栈的操作数容量。
     inline constexpr std::size_t maxExpressionBytes = 1024; //!< 每条表达式的文本字节上限。

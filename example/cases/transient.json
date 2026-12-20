@@ -19,18 +19,12 @@
   "materials": [
     {
       "id": "solid",
-      "conductivity": {
-        "kind": "constant",
-        "value": 15
-      },
+      "conductivity": {"argument": "T", "default": "15"},
       "density": {
         "kind": "constant",
         "value": 7800
       },
-      "specificHeat": {
-        "kind": "constant",
-        "value": 500
-      }
+      "specificHeat": {"argument": "T", "default": "500"}
     }
   ],
   "materialAssignments": [

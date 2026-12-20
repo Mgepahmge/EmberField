@@ -19,10 +19,7 @@
   "materials": [
     {
       "id": "solid",
-      "conductivity": {
-        "kind": "constant",
-        "value": 15
-      }
+      "conductivity": {"argument": "T", "default": "15"}
     }
   ],
   "materialAssignments": [

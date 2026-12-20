@@ -6,6 +6,7 @@
  * @details 本文件提供算法层的主机准备入口。compile 将默认公式和显式分段转换为
  * 后缀指令或预计算数值，校验分段的不变量，并提取可供上层调度使用的有限端点。
  * 返回的 Program 自行持有全部数据，可供主机求值或由调用方上传到设备。
+ * compileFunction 适用于需要同时保留原文本和程序的场景，例如算例读写往返。
  *
  * @see emberfield::expression::Program
  */
@@ -51,4 +52,26 @@ namespace emberfield::expression {
      * @see emberfield::expression::evaluate
      */
     Program compile(std::string_view argument, std::string_view fallback, std::span<const SegmentDefinition> segments);
+
+    /*!
+     * @brief 编译分段函数并保留用于回写的源定义。
+     *
+     * @details 先按源定义的顺序生成借用各段文本的临时 SegmentDefinition 数组，再调用
+     * compile。该入口统一检查形参、区间、公式语法和容量，并生成折叠后的指令、
+     * 默认公式及有限断点。程序准备成功后，将输入定义移入结果，保留原形参、区间和公式。
+     *
+     * @par 所有权与失败
+     * 输入按值传递。调用方可传入现有定义的副本，也可移交即将用完的定义。临时字符串视图
+     * 仅在编译期间使用。返回对象独立拥有输入文本和生成的程序，供重复求值或按原公式回写。
+     * 若编译抛出异常，本次调用的局部数据随异常展开释放，无部分结果返回。
+     *
+     * @param[in] definition 拥有形参名、必填默认公式及可选有序分段的定义，遵循 compile 的语法和区间约束。
+     * @return 一一对应的源定义及主机程序。
+     * @throws std::invalid_argument 形参、公式、区间或容量违反 compile 的约束。
+     * @throws std::domain_error 无显式分段且默认公式不依赖形参，但常量求值失败。
+     *
+     * @see emberfield::expression::compile
+     * @see emberfield::expression::PreparedFunction
+     */
+    PreparedFunction compileFunction(FunctionDefinition definition);
 } // namespace emberfield::expression

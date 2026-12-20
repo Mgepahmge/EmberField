@@ -28,11 +28,18 @@ namespace emberfield::problem {
      *
      * @par 标量场和诊断定位
      *
-     * 导热系数、密度、比热和体热容是严格正的常量。初温是非负的常量。体源和外向热流允许带符号的有限值，规定温度、传热系数和环境温度要求非负。仅瞬态的源项与边界参数允许时间表。时间表采用
-     * Error 策略时须覆盖起点到终点的闭区间，采用 Hold 时可沿用最近端点的值。时间表每个节点的值都有独立的诊断路径。
+     * 密度使用有限且严格为正的常量。导热系数、比热和体积热容可提供已准备的温度函数。
+     * 检查每个已经折叠为常量的显式分段。只有显式区间无法覆盖全域时，才对已折叠的
+     * 默认公式执行正值检查。密度和比热都能取到全域常量时，另外检查乘积是否有限且为正。
+     * 依赖实际取样的数值约束属于求解路径。静态校验成功后，算例仍可能在热准备阶段因
+     * 活动材料需要变物性求解而退出。
+     *
+     * 初温是有限非负常量。体源和外向热流允许带符号的有限值，规定温度、传热系数和环境温度
+     * 要求非负。瞬态的源项与边界参数可使用时间表。Error 策略须覆盖起点到终点的闭区间，
+     * Hold 策略可沿用最近端点值。各时间表节点与各材料分段公式均有可定位的字段路径。
      *
      * maxStringBytes_ 按字符串的字节数计量。maxSelectorDepth_ 从每棵树的根节点计为
-     * 1。时间表节点和选择器节点与预检的顶层记录共用
+     * 1。时间表节点、材料函数分段和选择器节点与预检的顶层记录共用
      * maxValues_。字段校验可以累计多条错误，超长分支会提前停止遍历。调用方以 hasErrors() 判断能否继续，entries()
      * 提供可保存的具体路径和原因。
      *
@@ -42,6 +49,27 @@ namespace emberfield::problem {
      * @throws std::invalid_argument 任一配置上限为零。
      */
     [[nodiscard]] Diagnostics validateCase(const CaseDefinition& definition, CaseLimits limits = {});
+
+    /*!
+     * @brief 判断一种材料在指定分析中是否需要走变物性路径。
+     *
+     * @details 先查询导热系数是否存在全域常量。直接设置的常量以及无分段且已折叠的默认公式
+     * 均可用于常物性求解。存在显式分段或默认公式仍需解释执行时，该材料需要变物性路径。
+     *
+     * 若导热系数为常量，稳态的判定即结束。瞬态继续检查体积热容；采用密度与比热形式时检查
+     * 比热，密度已由定义校验保证为常量。本函数只读取参数表示，不求值或验证物理范围。
+     * 调用方应根据网格绑定结果选出实际参与分析的材料，再汇总各材料的判定。
+     *
+     * @param[in] material 已通过定义校验的材料。
+     * @param[in] analysis 稳态或瞬态分析类型。
+     * @pre 材料已经通过与本次分析类型对应的定义校验。
+     * @retval true 分析使用的材料参数包含分段或仍需解释执行的公式。
+     * @retval false 该分析只使用常物性。
+     *
+     * @see emberfield::problem::materialConstant
+     * @see emberfield::problem::prepareThermalCase
+     */
+    [[nodiscard]] bool usesTemperatureDependentMaterial(const Material& material, AnalysisType analysis) noexcept;
     /*!
      * @brief 检查字节、值记录、字符串字节、嵌套深度、选择树深度和诊断数六项限额。
      *

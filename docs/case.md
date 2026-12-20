@@ -51,9 +51,9 @@
 
 ## 标量值
 
-常量写作 `{"kind": "constant", "value": 300}`，两个字段均必填。温度使用绝对温度 K，数值非负。体源和外向通量允许负值。
+密度、体热源、边界参数和初始温度的常量写作 `{"kind": "constant", "value": 300}`，两个字段均必填。温度使用绝对温度 K，数值非负。体源和外向通量允许负值。
 
-瞬态体源、规定温度、外向通量、换热系数和环境温度也接受时间表。材料物性和初始温度使用常量。
+瞬态体源、规定温度、外向通量、换热系数和环境温度也接受时间表。密度和初始温度只接受常量。
 
 | 时间表字段 | 要求与含义 |
 | --- | --- |
@@ -87,6 +87,32 @@
 | `materialAssignments[]` | `id`、`region`、`material` | 均必填。区域内的单元使用 `material` 指向的材料 ID，每个活动单元须恰好分配一次。 |
 | `sources[]` | `id`、`region`、`kind`、`value` | 均必填。`kind` 为 `volumetric`。体源值为单位体积热功率 W/m³，重叠体源相加。 |
 | `boundaries[]` | `id`、`region`、`kind` | 均必填。同一列表内 ID 唯一，专有字段按类型填写。 |
+
+### 材料函数
+
+`conductivity`、`specificHeat` 和 `volumetricHeatCapacity` 使用表达式对象。形参代表局部绝对温度，单位 K，返回数值采用该材料字段的单位。常物性也使用这一格式，例如 `{"argument": "T", "default": "12 + 2 * 3"}` 表示常量 18。
+
+| 字段 | 类型 | 要求 |
+| --- | --- | --- |
+| `argument` | 字符串 | 必填，仅由 ASCII 字母组成，区分大小写。内置函数和常数的名称保留。 |
+| `intervals` | 二元组数组 | 可省略，等价于空数组。区间左闭右开，左端点须小于右端点。按左端点递增且互不重叠，可相邻或留空隙。端点通常为有限数字。仅首段左端和末段右端可分别写字符串 `"-inf"` 和 `"+inf"`。 |
+| `expressions` | 字符串数组 | 可省略，等价于空数组。数量须与区间一致，按下标对应。 |
+| `default` | 字符串 | 必填。未命中任何区间时使用，可以引用形参。 |
+
+表达式支持十进制数和科学计数法、括号、一元正负号、`+`、`-`、`*`、`/`、`^`，以及常数 `pi` 和 `e`。函数包括 `sin`、`cos`、`tan`、`log`、`exp`、`sqrt`、`abs`、`min`、`max`。三角函数使用弧度，`log` 为自然对数，`min` 和 `max` 各接收两个实参。乘方右结合，优先于左侧的一元正负号。每条公式最多 1024 字节，语法嵌套和求值栈也受容量限制。
+
+~~~json
+{
+  "argument": "T",
+  "intervals": [[300, 500]],
+  "expressions": ["15 + 0.02 * (T - 300)"],
+  "default": "15"
+}
+~~~
+
+示例在 400 K 取 17，在右端点 500 K 使用默认公式取 15。加载时会解析并校验全部材料公式。无分段且默认公式可折叠为常量时，求解直接使用该数值。若活动材料在本次分析用到的参数包含分段或引用温度，算例仍可加载和写回，准备求解时会报告 `TEMPERATURE_DEPENDENT_MATERIAL_UNSUPPORTED`。稳态只按导热率分派，瞬态还检查实际使用的热容量。
+
+### 边界条件
 
 | 边界 `kind` | 必填专有字段 | 值与单位 |
 | --- | --- | --- |
@@ -169,8 +195,8 @@
   "materials": [
     {
       "id": "solid",
-      "conductivity": {"kind": "constant", "value": 15},
-      "volumetricHeatCapacity": {"kind": "constant", "value": 3900000}
+      "conductivity": {"argument": "T", "default": "15"},
+      "volumetricHeatCapacity": {"argument": "T", "default": "3900000"}
     }
   ],
   "materialAssignments": [

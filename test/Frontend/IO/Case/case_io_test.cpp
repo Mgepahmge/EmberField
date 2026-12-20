@@ -1,3 +1,5 @@
+#include <Backend/Case/Session.cuh>
+#include <Backend/Case/Validation.cuh>
 #include <Frontend/IO/Case/Case.cuh>
 #include <Frontend/IO/Case/ResourceLimits.cuh>
 #include <Frontend/IO/Case/Write.cuh>
@@ -16,7 +18,7 @@ namespace {
           "mesh":{"path":"meshes/plate.msh","format":"msh","coordinateScale":0.001},
           "analysis":{"type":"steady","space":"planar2d","thickness":0.01,"geometryTolerance":1e-12,
             "domain":{"kind":"physicalGroup","dimension":2,"tag":9007199254740993}},
-          "materials":[{"id":"solid","displayName":"钢","conductivity":{"kind":"constant","value":15}}],
+          "materials":[{"id":"solid","displayName":"钢","conductivity":{"argument": "T", "default": "15"}}],
           "materialAssignments":[{"id":"all","region":{"kind":"physicalGroup","dimension":2,"name":"body"},"material":"solid"}],
           "sources":[{"id":"heating","region":{"kind":"physicalGroup","dimension":2,"tag":11},"kind":"volumetric","value":{"kind":"constant","value":100000}}],
           "boundaries":[
@@ -71,11 +73,75 @@ namespace {
         EXPECT_EQ(second.definition_->mesh_.path_, first.definition_->mesh_.path_);
         EXPECT_EQ(second.definition_->publication_.directory_, first.definition_->publication_.directory_);
     }
+    TEST(CaseIO, CompilesConstantMaterialAndRoundTripsVariableMaterial) {
+        auto text = steady();
+        replace(text, "\"15\"", "\"3 * (2 + 3)\"");
+        const auto constant = parse(text);
+        ASSERT_TRUE(constant.definition_);
+        const auto& material = constant.definition_->materials_.front();
+        EXPECT_EQ(problem::materialConstant(material.conductivity_), 15);
+        EXPECT_FALSE(problem::usesTemperatureDependentMaterial(material, problem::AnalysisType::Steady));
+        const auto prepared =
+            problem::prepareCase(*constant.definition_, std::make_shared<const mesh::Mesh>(meshData()));
+        EXPECT_TRUE(prepared.prepared_);
+
+        text = steady();
+        replace(
+            text, R"("argument": "T", "default": "15")",
+            R"json("argument":"Temp","intervals":[["-inf",250],[300,"+inf"]],"expressions":["12","15 + 0.02*(Temp-300)"],"default":"14")json");
+        const auto variable = parse(text);
+        ASSERT_TRUE(variable.definition_);
+        const auto& field = variable.definition_->materials_.front().conductivity_;
+        EXPECT_FALSE(problem::materialConstant(field));
+        const auto restored = parse(io::serializeCase(*variable.definition_));
+        ASSERT_TRUE(restored.definition_);
+        const auto& source =
+            std::get<expression::PreparedFunction>(restored.definition_->materials_.front().conductivity_).definition();
+        EXPECT_EQ(source.argument, "Temp");
+        EXPECT_EQ(source.fallback, "14");
+        ASSERT_EQ(source.segments.size(), 2);
+        EXPECT_EQ(source.segments[1].expression, "15 + 0.02*(Temp-300)");
+        const auto unsupported =
+            problem::prepareCase(*restored.definition_, std::make_shared<const mesh::Mesh>(meshData()));
+        EXPECT_FALSE(unsupported.prepared_);
+        ASSERT_FALSE(unsupported.diagnostics_.empty());
+        EXPECT_TRUE(
+            hasCode(unsupported.diagnostics_.back().diagnostics_, "TEMPERATURE_DEPENDENT_MATERIAL_UNSUPPORTED"));
+    }
+    TEST(CaseIO, ChecksMaterialFunctionConstraintsAndAnalysisSpecificHeatCapacity) {
+        for (const auto& replacement :
+             {R"("argument":"T2","default":"1")", R"("argument":"sin","default":"1")",
+              R"("argument":"T","default":"1/0")", R"("argument":"T","default":"-1")",
+              R"("argument":"T","default":"U + 2")", R"("argument":"T","default":"15","intervals":[[0,1]])",
+              R"("argument":"T","default":"15","intervals":[[0,1,2]],"expressions":["5"])",
+              R"("argument":"T","default":"15","intervals":[[0,2],[1,3]],"expressions":["5","6"])",
+              R"("argument":"T","default":"15","intervals":[[0,2],["-inf",3]],"expressions":["5","6"])",
+              R"("argument":"T","default":"15","intervals":[[0,2]],"expressions":["0"])"}) {
+            auto text = steady();
+            replace(text, R"("argument": "T", "default": "15")", replacement);
+            const auto invalid = parse(text);
+            EXPECT_FALSE(invalid.definition_) << replacement;
+            ASSERT_TRUE(invalid.diagnostics_.hasErrors());
+            EXPECT_TRUE(invalid.diagnostics_.entries().front().path_.starts_with("/materials/0/conductivity"));
+        }
+
+        auto text = steady();
+        replace(text, "\"conductivity\"",
+                R"("volumetricHeatCapacity":{"argument":"T","default":"3900000 + T"},"conductivity")");
+        const auto steadyWithCapacity = parse(text);
+        ASSERT_TRUE(steadyWithCapacity.definition_);
+        const auto& material = steadyWithCapacity.definition_->materials_.front();
+        EXPECT_FALSE(problem::usesTemperatureDependentMaterial(material, problem::AnalysisType::Steady));
+        EXPECT_TRUE(problem::usesTemperatureDependentMaterial(material, problem::AnalysisType::Transient));
+        EXPECT_TRUE(
+            problem::prepareCase(*steadyWithCapacity.definition_, std::make_shared<const mesh::Mesh>(meshData()))
+                .prepared_);
+    }
     TEST(CaseIO, ParsesFullTransientDefaultsAndOverrides) {
         auto text = steady();
         replace(text, "\"type\":\"steady\"", "\"type\":\"transient\"");
         replace(text, "\"displayName\":\"钢\"",
-                "\"displayName\":\"钢\",\"volumetricHeatCapacity\":{\"kind\":\"constant\",\"value\":3900000}");
+                "\"displayName\":\"钢\",\"volumetricHeatCapacity\":{\"argument\":\"T\",\"default\":\"3900000\"}");
         replace(
             text, "\"schemaVersion\":1",
             R"("schemaVersion":1,"time":{"start":0,"end":1,"step":0.3,"maxSteps":4,"method":"backwardEuler"},"initialState":{"defaultTemperature":{"kind":"constant","value":300},"overrides":[{"id":"start","region":{"kind":"physicalGroup","dimension":2,"tag":11},"temperature":{"kind":"constant","value":300}}]})");
@@ -100,7 +166,7 @@ namespace {
         EXPECT_FALSE(r.definition_);
         EXPECT_TRUE(hasCode(r.diagnostics_, "DUPLICATE_KEY"));
         text = steady();
-        replace(text, "\"value\":15", "\"value\":15,\"v\\u0061lue\":16");
+        replace(text, "\"default\": \"15\"", "\"default\": \"15\",\"d\\u0065fault\":\"16\"");
         EXPECT_TRUE(hasCode(parse(text).diagnostics_, "DUPLICATE_KEY"));
     }
     TEST(CaseIO, RejectsUnknownKeysAndCrossVariantParametersWithSourceLocations) {
@@ -123,7 +189,7 @@ namespace {
         for (const auto& number :
              {"01", "1.", "-01", "1e", "1e+", "1e999", "9223372036854775808", "-9223372036854775809"}) {
             auto text = steady();
-            replace(text, "\"value\":15", std::string("\"value\":") + number);
+            replace(text, "\"coordinateScale\":0.001", std::string("\"coordinateScale\":") + number);
             auto r = parse(text);
             EXPECT_FALSE(r.definition_) << number;
             EXPECT_TRUE(r.diagnostics_.hasErrors()) << number;
@@ -142,7 +208,7 @@ namespace {
         replace(text, "\"overwrite\":false", "\"overwrite\":0");
         EXPECT_FALSE(parse(text).definition_);
         text = steady();
-        replace(text, "\"value\":15", "\"value\":\"15\"");
+        replace(text, R"("default": "15")", R"("default": 15)");
         EXPECT_FALSE(parse(text).definition_);
     }
     TEST(CaseIO, EnforcesVersionAndExplicitUnsupportedCapabilities) {

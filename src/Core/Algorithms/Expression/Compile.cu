@@ -9,6 +9,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include "Grammar.cuh"
 
 namespace emberfield::expression {
@@ -144,5 +145,17 @@ namespace emberfield::expression {
             previous = segment.right;
         }
         return program;
+    }
+
+    PreparedFunction compileFunction(FunctionDefinition definition) {
+        std::vector<SegmentDefinition> segments;
+        segments.reserve(definition.segments.size());
+        for (const auto& segment : definition.segments) {
+            segments.push_back({segment.left, segment.right, segment.expression});
+        }
+        PreparedFunction result;
+        result.program_ = compile(definition.argument, definition.fallback, segments);
+        result.definition_ = std::move(definition);
+        return result;
     }
 } // namespace emberfield::expression

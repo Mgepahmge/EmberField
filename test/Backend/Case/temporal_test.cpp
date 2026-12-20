@@ -111,7 +111,9 @@ namespace {
         invalid.analysis_.type_ = AnalysisType::Steady;
         EXPECT_TRUE(validateCase(invalid).hasErrors());
         invalid = c;
-        invalid.materials_[0].conductivity_ = TimeTableScalar{{{0, 1}, {2, 2}}};
+        invalid.materials_[0].volumetricHeatCapacity_.reset();
+        invalid.materials_[0].density_ = TimeTableScalar{{{0, 1}, {2, 2}}};
+        invalid.materials_[0].specificHeat_ = ConstantScalar{1};
         EXPECT_TRUE(validateCase(invalid).hasErrors());
         invalid = c;
         std::get<TimeTableScalar>(invalid.sources_[0].value_).points_.back()[0] = 1;

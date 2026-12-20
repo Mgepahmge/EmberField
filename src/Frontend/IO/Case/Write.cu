@@ -9,6 +9,8 @@
 #include <Backend/Case/Validation.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <Frontend/IO/Case/Write.cuh>
+#include <charconv>
+#include <cmath>
 #include <picojson.h>
 #include "Utf8Path.cuh"
 namespace emberfield::io {
@@ -55,6 +57,32 @@ namespace emberfield::io {
                        {"interpolation", J(t.interpolation_ == TimeInterpolation::Linear ? "linear" : "previous")},
                        {"outside", J(t.outside_ == TimeOutside::Error ? "error" : "hold")},
                        {"points", J(points)}});
+        }
+
+        J materialFunction(const MaterialField& field) {
+            if (const auto* constant = std::get_if<ConstantScalar>(&field)) {
+                char digits[64];
+                const auto [end, error] = std::to_chars(digits, digits + sizeof(digits), constant->value_);
+                if (error != std::errc{}) {
+                    throw std::logic_error("无法将材料常量序列化为表达式");
+                }
+                return J(O{{"argument", J("T")}, {"default", J(std::string(digits, end))}});
+            }
+            const auto& definition = std::get<expression::PreparedFunction>(field).definition();
+            O object{{"argument", J(definition.argument)}, {"default", J(definition.fallback)}};
+            if (!definition.segments.empty()) {
+                A intervals, formulas;
+                const auto endpoint = [](double value) {
+                    return std::isinf(value) ? J(value < 0 ? "-inf" : "+inf") : J(value);
+                };
+                for (const auto& segment : definition.segments) {
+                    intervals.emplace_back(A{endpoint(segment.left), endpoint(segment.right)});
+                    formulas.emplace_back(segment.expression);
+                }
+                object["intervals"] = J(std::move(intervals));
+                object["expressions"] = J(std::move(formulas));
+            }
+            return J(std::move(object));
         }
         /*!
          * @brief 选择器递归回显。
@@ -112,15 +140,17 @@ namespace emberfield::io {
         root["analysis"] = J(analysis);
         A materials, assignments, sources, boundaries;
         for (const auto& m : c.materials_) {
-            O o{{"id", J(m.id_)}, {"displayName", J(m.displayName_)}, {"conductivity", scalar(m.conductivity_)}};
+            O o{{"id", J(m.id_)},
+                {"displayName", J(m.displayName_)},
+                {"conductivity", materialFunction(m.conductivity_)}};
             if (m.density_) {
                 o["density"] = scalar(*m.density_);
             }
             if (m.specificHeat_) {
-                o["specificHeat"] = scalar(*m.specificHeat_);
+                o["specificHeat"] = materialFunction(*m.specificHeat_);
             }
             if (m.volumetricHeatCapacity_) {
-                o["volumetricHeatCapacity"] = scalar(*m.volumetricHeatCapacity_);
+                o["volumetricHeatCapacity"] = materialFunction(*m.volumetricHeatCapacity_);
             }
             materials.emplace_back(o);
         }

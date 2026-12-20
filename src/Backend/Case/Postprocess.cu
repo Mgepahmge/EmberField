@@ -18,6 +18,7 @@
 #include <cmath>
 #include <map>
 #include <numeric>
+#include "ThermalSampling.cuh"
 namespace emberfield::problem {
     namespace {
         using Point = std::array<double, 3>;
@@ -193,11 +194,9 @@ namespace emberfield::problem {
             }
             const auto material = p.conditions()->materialIndices()[row];
             const auto& mat = def.materials_[material];
-            sample.conductivity_ = problem::evaluate(mat.conductivity_);
+            sample.conductivity_ = detail::requireMaterialConstant(mat.conductivity_);
             if (def.time_) {
-                sample.capacity_ = mat.volumetricHeatCapacity_
-                    ? problem::evaluate(*mat.volumetricHeatCapacity_)
-                    : problem::evaluate(*mat.density_) * problem::evaluate(*mat.specificHeat_);
+                sample.capacity_ = detail::thermalCapacity(mat, ref);
             }
             const auto& sourceOffsets = p.conditions()->sourceOffsets();
             const auto sourceRows = std::span<const std::size_t>(p.conditions()->sourceIndices())

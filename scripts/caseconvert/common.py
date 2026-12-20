@@ -177,7 +177,8 @@ def writeBundle(model, output, sourceFormat, sourceName):
     for i, (name, members) in enumerate(model.assignments.items(), 1):
         materialId = f"material-{i}"
         materials.append({"id": materialId, "displayName": name,
-                          **{k: constant(v) for k, v in model.materials[name].items()}})
+                          **{k: constant(v) if k == "density" else {"argument": "T", "default": format(v, ".17g")}
+                             for k, v in model.materials[name].items()}})
         assignments.append({"id": f"assignment-{i}", "material": materialId,
                             "region": group(model.dimension, members, f"material-{i}")})
     for i, (members, value) in enumerate(model.sources, 1):

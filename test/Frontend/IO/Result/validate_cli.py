@@ -158,7 +158,7 @@ def main():
         source["initialState"] = {"defaultTemperature": {"kind": "constant", "value": 300}}
         source["time"] = {"start": 0, "end": .25, "step": .1}
         for material in source["materials"]:
-            material["volumetricHeatCapacity"] = {"kind": "constant", "value": 3900000}
+            material["volumetricHeatCapacity"] = {"argument": "T", "default": "3900000"}
         source["output"].update({"encoding": "appendedRaw", "includeInitial": False, "includeFinal": True,
                                   "schedule": {"kind": "everySteps", "interval": 2}})
         case.write_text(json.dumps(source), encoding="utf-8")

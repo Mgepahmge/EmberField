@@ -138,6 +138,47 @@ namespace emberfield::problem {
                     check(evaluate(field), path);
                 }
             }
+            void material(const MaterialField& field, const std::string& path) {
+                const auto check = [&](double value, const std::string& p) {
+                    if (!std::isfinite(value) || value <= 0) {
+                        error("INVALID_VALUE", p, "材料物性必须有限且严格为正");
+                    }
+                };
+                if (const auto* value = std::get_if<ConstantScalar>(&field)) {
+                    check(value->value_, path);
+                    return;
+                }
+                const auto* function = std::get_if<expression::PreparedFunction>(&field);
+                if (!function || function->definition().argument.empty()) {
+                    error("INVALID_MATERIAL_FUNCTION", path, "材料函数缺少已准备的定义");
+                    return;
+                }
+                const auto& source = function->definition();
+                const auto& program = function->program();
+                if (!record(path + "/intervals", source.segments.size())) {
+                    return;
+                }
+                text(source.argument, path + "/argument", true);
+                text(source.fallback, path + "/default", true);
+                double previousRight = -std::numeric_limits<double>::infinity();
+                bool fallbackReachable = false;
+                for (std::size_t i = 0; i < source.segments.size(); ++i) {
+                    const auto p = path + "/expressions/" + std::to_string(i);
+                    text(source.segments[i].expression, p, true);
+                    const auto& segment = program.segments[i];
+                    fallbackReachable |= segment.left > previousRight;
+                    previousRight = segment.right;
+                    const auto& code = segment.code;
+                    if (code.count == 0) {
+                        check(code.constant, p);
+                    }
+                }
+                if (program.fallback.count == 0 &&
+                    (fallbackReachable || previousRight < std::numeric_limits<double>::infinity())) {
+                    check(program.fallback.constant, path + "/default");
+                }
+            }
+
             /*!
              * @brief 检查选择器结构、维数与递归预算。
              * @param[in] r 选择器。
@@ -205,6 +246,18 @@ namespace emberfield::problem {
             }
         };
     } // namespace
+    bool usesTemperatureDependentMaterial(const Material& material, AnalysisType analysis) noexcept {
+        if (!materialConstant(material.conductivity_)) {
+            return true;
+        }
+        if (analysis == AnalysisType::Steady) {
+            return false;
+        }
+        const auto& capacity =
+            material.volumetricHeatCapacity_ ? material.volumetricHeatCapacity_ : material.specificHeat_;
+        return capacity && !materialConstant(*capacity);
+    }
+
     Diagnostics validateCase(const CaseDefinition& c, CaseLimits limits) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::problem::validateCase", emberfield::NvtxColor::Yellow);
         validateLimits(limits);
@@ -255,7 +308,7 @@ namespace emberfield::problem {
             const auto p = "/materials/" + std::to_string(i);
             v.id(m.id_, p + "/id", materials);
             v.text(m.displayName_, p + "/displayName");
-            v.scalar(m.conductivity_, p + "/conductivity", 1);
+            v.material(m.conductivity_, p + "/conductivity");
             if (m.density_.has_value() != m.specificHeat_.has_value() || (m.density_ && m.volumetricHeatCapacity_)) {
                 v.error("INVALID_VALUE", p, "热容量两种表示互斥，密度与比热必须成对");
             }
@@ -263,18 +316,20 @@ namespace emberfield::problem {
                 v.scalar(*m.density_, p + "/density", 1);
             }
             if (m.specificHeat_) {
-                v.scalar(*m.specificHeat_, p + "/specificHeat", 1);
+                v.material(*m.specificHeat_, p + "/specificHeat");
             }
             if (m.volumetricHeatCapacity_) {
-                v.scalar(*m.volumetricHeatCapacity_, p + "/volumetricHeatCapacity", 1);
+                v.material(*m.volumetricHeatCapacity_, p + "/volumetricHeatCapacity");
             }
-            if (m.density_ && m.specificHeat_ && std::holds_alternative<ConstantScalar>(*m.density_) &&
-                std::holds_alternative<ConstantScalar>(*m.specificHeat_) &&
-                (!std::isfinite(std::get<ConstantScalar>(*m.density_).value_ *
-                                std::get<ConstantScalar>(*m.specificHeat_).value_) ||
-                 std::get<ConstantScalar>(*m.density_).value_ * std::get<ConstantScalar>(*m.specificHeat_).value_ <=
-                     0)) {
-                v.error("INVALID_VALUE", p, "体热容量乘积溢出、下溢为零或非正");
+            if (m.density_ && m.specificHeat_) {
+                const auto* density = std::get_if<ConstantScalar>(&*m.density_);
+                const auto specificHeat = materialConstant(*m.specificHeat_);
+                if (density && specificHeat) {
+                    const double capacity = density->value_ * *specificHeat;
+                    if (!std::isfinite(capacity) || capacity <= 0) {
+                        v.error("INVALID_VALUE", p, "体热容量乘积溢出、下溢为零或非正");
+                    }
+                }
             }
             if (c.analysis_.type_ == AnalysisType::Transient && !m.volumetricHeatCapacity_ &&
                 !(m.density_ && m.specificHeat_)) {

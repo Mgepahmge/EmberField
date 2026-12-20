@@ -59,7 +59,7 @@ namespace emberfield::problem {
         for (std::size_t e = 0; e < count; ++e) {
             const auto row = rows[e];
             const auto& material = def.materials_.at(c.materialIndices().at(row));
-            std::fill_n(k.begin() + e * q, q, evaluate(material.conductivity_));
+            std::fill_n(k.begin() + e * q, q, detail::requireMaterialConstant(material.conductivity_));
             if (def.analysis_.type_ == AnalysisType::Transient) {
                 std::fill_n(capacitySamples.begin() + e * q, q,
                             detail::thermalCapacity(material, p.space()->cells()[row]));

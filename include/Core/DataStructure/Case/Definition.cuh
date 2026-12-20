@@ -9,6 +9,7 @@
 #pragma once
 #include <Core/DataStructure/Case/Diagnostics.cuh>
 #include <Core/DataStructure/Case/ScalarField.cuh>
+#include <Core/DataStructure/Expression/Program.cuh>
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -85,21 +86,72 @@ namespace emberfield::problem {
         double geometryTolerance_{1e-12}; //!< XY平面检查容差，米。
     };
     /**
-     * @struct emberfield::problem::Material
-     * @brief 保存可被多个活动区域引用的常系数热材料。
+     * @brief 表示直接给定的常量或已准备的材料温度函数。
      *
-     * @details 导热率必须是有限正常量，默认零值用于默认初始化，校验前须填写有效导热率。
-     * 热容量可直接提供体热容，或同时提供密度与比热，由二者乘积得到体热容。
-     * 两种表示互斥，已提供的系数均为有限正常量，乘积须保持有限且严格为正。
-     * 瞬态材料必须提供其中一种表示，稳态允许省略。材料与空间位置由 MaterialAssignment 关联。
+     * @details ConstantScalar 用于直接构造内存算例，PreparedFunction 同时保存公式和程序。
+     * 函数形参表示局部绝对温度，单位 K。返回值采用所在材料字段的单位。
+     * 两种形式都可通过 materialConstant 查询全域常量。
+     */
+    using MaterialField = std::variant<ConstantScalar, expression::PreparedFunction>;
+
+    /*!
+     * @brief 提取热材料的全域常量。
+     *
+     * @details 直接读取 ConstantScalar 的值，或查询已编译程序中零指令的默认公式。
+     * 查询不执行公式和区间查找。材料数值的有限性与正值范围由定义校验保证。
+     *
+     * @param[in] field 内存常量或已编译的温度函数。
+     * @return 按值返回给定常量或无分段的折叠常量。存在分段、默认式仍需执行，
+     * 或变体当前没有有效成员时返回空。
+     */
+    [[nodiscard]] inline std::optional<double> materialConstant(const MaterialField& field) noexcept {
+        if (const auto* constant = std::get_if<ConstantScalar>(&field)) {
+            return constant->value_;
+        }
+        if (const auto* function = std::get_if<expression::PreparedFunction>(&field)) {
+            return function->constantValue();
+        }
+        return std::nullopt;
+    }
+
+    /**
+     * @struct emberfield::problem::Material
+     * @brief 保存可被多个活动区域引用的热材料及其绝对温度关系。
+     *
+     * @details 每种材料持有自己的标识、导热系数以及可选的蓄热参数。材料与活动区域的关系由
+     * MaterialAssignment 建立，同一材料可被多处引用。导热系数、质量比热和体积热容可以直接
+     * 提供常量，也可以保存已编译的温度函数。温度函数的形参表示积分点的绝对温度，单位 K。
+     *
+     * @par 热容量与物理约束
+     * 可直接给定体积热容，也可成对给定常量密度与质量比热，由二者乘积得到体积热容。
+     * 两种表示互斥。瞬态须选择其中一种，稳态允许省略。所有实际使用的物性及热容乘积须
+     * 有限且严格为正。默认零导热系数只用于构造草稿，提交定义前须填写有效值。
+     *
+     * @par 所有权与分析用途
+     * 复制材料会复制其参数及已准备函数数据。JSON 解码后原输入缓冲可以释放。
+     * 稳态分派只读取导热系数的常量状态，瞬态同时检查所提供的热容。常物性路径复用已折叠
+     * 数值，按单元取得积分所需系数。材料参数若有变更，调用方应重新校验并绑定算例定义。
+     *
+     * @par 使用示例
+     * 从内存构造一份可供瞬态使用的常物性材料，直接提供体积热容。
+     * @code{.cpp}
+     * emberfield::problem::Material material;
+     * material.id_ = "solid";
+     * material.conductivity_ = emberfield::problem::ConstantScalar{15.0};
+     * material.volumetricHeatCapacity_ = emberfield::problem::ConstantScalar{3.9e6};
+     * // 将 material 加入算例的材料库，并在材料分配中引用 solid。
+     * @endcode
+     *
+     * @see emberfield::problem::MaterialField
+     * @see emberfield::problem::MaterialAssignment
      */
     struct Material {
         std::string id_; //!< 算例材料库中的唯一标识。
         std::string displayName_; //!< 可选显示名。
-        ScalarField conductivity_{ConstantScalar{0}}; //!< 导热率，单位 W/(m·K)，有效定义须严格为正。
-        std::optional<ScalarField> density_; //!< 可选密度，单位 kg/m³，与 specificHeat_ 成对。
-        std::optional<ScalarField> specificHeat_; //!< 可选质量比热，单位 J/(kg·K)。
-        std::optional<ScalarField> volumetricHeatCapacity_; //!< 可选体热容，单位 J/(m³·K)，与密度和比热表示互斥。
+        MaterialField conductivity_{ConstantScalar{0}}; //!< 导热率，单位 W/(m·K)，有效取值须严格为正。
+        std::optional<ScalarField> density_; //!< 可选常量密度，单位 kg/m³，与 specificHeat_ 成对。
+        std::optional<MaterialField> specificHeat_; //!< 可选质量比热，单位 J/(kg·K)。
+        std::optional<MaterialField> volumetricHeatCapacity_; //!< 可选体热容，单位 J/(m³·K)，与密度和比热表示互斥。
     };
     /**
      * @struct emberfield::problem::MaterialAssignment
@@ -391,6 +443,7 @@ namespace emberfield::problem {
      * @brief 持有热传导算例的完整内存定义。
      *
      * @details 本类型是可复制的主机值对象。材料、区域树、时间场、条件和配置由标准容器或值成员持有。
+     * 材料若使用表达式，定义会保留已编译程序和源文本。绑定快照可独立于调用方的原定义使用。
      * Backend 用定义进行语义校验和网格绑定，Frontend 负责从文件建立定义及发布结果。
      *
      * @par 物理定义的组合约束

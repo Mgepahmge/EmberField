@@ -46,6 +46,8 @@ namespace emberfield::problem {
      * 依次保存 binding、space 和 preparation
      * 下的报告。若出现数据错误，最后一项通常是阻止进入下一阶段的报告。调用方可将每条诊断连同阶段交给日志、界面或其他内存消费者。prepared_
      * 为非空时可把结果交给 CaseSession、符号计划或独立取样入口。
+     * 材料表达式可通过绑定检查。若活动材料在本次分析中需要变物性求解，preparation 报告
+     * TEMPERATURE_DEPENDENT_MATERIAL_UNSUPPORTED，prepared_ 为空。
      *
      * @param[in] definition 内存定义，成功绑定会保存快照。
      * @param[in] mesh 共享的不可变网格。

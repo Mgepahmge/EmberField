@@ -8,8 +8,8 @@
     "domain": {"kind": "physicalGroup", "dimension": 2, "tag": 11}
   },
   "materials": [{
-    "id": "solid", "conductivity": {"kind": "constant", "value": 15},
-    "volumetricHeatCapacity": {"kind": "constant", "value": 3900000}
+    "id": "solid", "conductivity": {"argument": "T", "default": "15"},
+    "volumetricHeatCapacity": {"argument": "T", "default": "3900000"}
   }],
   "materialAssignments": [{"id": "body", "region": {"kind": "physicalGroup", "dimension": 2, "tag": 11}, "material": "solid"}],
   "sources": [{

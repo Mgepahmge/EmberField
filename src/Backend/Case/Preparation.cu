@@ -7,8 +7,10 @@
  */
 #include <Backend/Case/Preparation.cuh>
 #include <Backend/Case/Temporal.cuh>
+#include <Backend/Case/Validation.cuh>
 #include <Core/Algorithms/Thermal/ElementIntegration.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
+#include <algorithm>
 #include <cmath>
 #include "../FEM/Element/GeometryAccess.cuh"
 #include "../Thermal/LocalResultAccess.cuh"
@@ -33,6 +35,20 @@ namespace emberfield::problem {
             return result;
         }
         const auto& def = b->data().definition_;
+        const auto& indices = b->data().materialIndices_;
+        const auto variable = std::find_if(indices.begin(), indices.end(), [&](std::size_t index) {
+            return usesTemperatureDependentMaterial(def.materials_[index], def.analysis_.type_);
+        });
+        if (variable != indices.end()) {
+            const auto& material = def.materials_[*variable];
+            result.diagnostics_.add({Severity::Error,
+                                     "TEMPERATURE_DEPENDENT_MATERIAL_UNSUPPORTED",
+                                     "/materials/" + std::to_string(*variable),
+                                     material.id_,
+                                     {},
+                                     "当前求解流程尚未实现温度相关材料的非线性求解"});
+            return result;
+        }
         fem::GeometryOptions geometryOptions;
         geometryOptions.frame_ =
             def.analysis_.space_ == SpaceModel::Planar2d ? fem::GeometryFrame::PlanarXY : fem::GeometryFrame::SolidXYZ;
@@ -88,7 +104,7 @@ namespace emberfield::problem {
         const auto& material = def.materials_.at(c.materialIndices().at(row));
         const auto q = t.pointCount();
         const double scale = detail::thermalSectionScale(p);
-        std::vector<double> samples(q, evaluate(material.conductivity_));
+        std::vector<double> samples(q, detail::requireMaterialConstant(material.conductivity_));
         auto k = thermal::integrateConductivity(t, samples, scale);
         std::optional<thermal::LocalMatrix> m;
         if (def.analysis_.type_ == AnalysisType::Transient) {

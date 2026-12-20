@@ -5,6 +5,7 @@
  *
  * @details 在文件协议和内存数据表示之间转换。
  */
+#include <Core/Algorithms/Expression/Compile.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <Frontend/IO/Case/Case.cuh>
 #include <Frontend/IO/Case/ResourceLimits.cuh>
@@ -711,6 +712,53 @@ namespace emberfield::io {
                     fail("UNSUPPORTED_CAPABILITY", p, "不支持的类型或选项，预期" + std::string(expected));
                 }
             }
+            expression::PreparedFunction materialFunction(const Json& value, const std::string& path) {
+                object(value, path, {"argument", "intervals", "expressions", "default"});
+                expression::FunctionDefinition definition;
+                definition.argument = text(required(value, "argument", path), path + "/argument");
+                definition.fallback = text(required(value, "default", path), path + "/default");
+                const picojson::array empty;
+                const auto& intervals =
+                    has(value, "intervals") ? array(value.get("intervals"), path + "/intervals") : empty;
+                const auto& formulas =
+                    has(value, "expressions") ? array(value.get("expressions"), path + "/expressions") : empty;
+                if (intervals.size() != formulas.size()) {
+                    fail("INVALID_MATERIAL_FUNCTION", path + "/expressions", "公式数量必须与区间数量一致");
+                }
+                const auto endpoint = [&](const Json& item, const std::string& p, bool left, bool outer) {
+                    if (!item.is<std::string>()) {
+                        return number(item, p);
+                    }
+                    const auto& marker = item.get<std::string>();
+                    if (outer && marker == (left ? "-inf" : "+inf")) {
+                        const double infinity = std::numeric_limits<double>::infinity();
+                        return left ? -infinity : infinity;
+                    }
+                    fail("INVALID_MATERIAL_FUNCTION", p, "仅首段左端和末段右端可分别使用 -inf 和 +inf");
+                };
+                definition.segments.reserve(intervals.size());
+                for (std::size_t i = 0; i < intervals.size(); ++i) {
+                    const auto index = std::to_string(i);
+                    const auto p = path + "/intervals/" + index;
+                    const auto& interval = array(intervals[i], p);
+                    if (interval.size() != 2) {
+                        fail("INVALID_MATERIAL_FUNCTION", p, "区间必须有且只有两个端点");
+                    }
+                    definition.segments.push_back({endpoint(interval[0], p + "/0", true, i == 0),
+                                                   endpoint(interval[1], p + "/1", false, i + 1 == intervals.size()),
+                                                   text(formulas[i], path + "/expressions/" + index)});
+                }
+                try {
+                    return expression::compileFunction(std::move(definition));
+                }
+                catch (const std::invalid_argument& error) {
+                    fail("INVALID_MATERIAL_FUNCTION", path, error.what());
+                }
+                catch (const std::domain_error& error) {
+                    fail("INVALID_MATERIAL_FUNCTION", path + "/default", error.what());
+                }
+            }
+
             /*!
              * @brief 解码常量场。
              * @param[in] v 节点。
@@ -883,16 +931,16 @@ namespace emberfield::io {
                 if (has(m, "displayName")) {
                     value.displayName_ = text(m.get("displayName"), p + "/displayName");
                 }
-                value.conductivity_ = field(required(m, "conductivity", p), p + "/conductivity");
+                value.conductivity_ = materialFunction(required(m, "conductivity", p), p + "/conductivity");
                 if (has(m, "density")) {
                     value.density_ = field(m.get("density"), p + "/density");
                 }
                 if (has(m, "specificHeat")) {
-                    value.specificHeat_ = field(m.get("specificHeat"), p + "/specificHeat");
+                    value.specificHeat_ = materialFunction(m.get("specificHeat"), p + "/specificHeat");
                 }
                 if (has(m, "volumetricHeatCapacity")) {
                     value.volumetricHeatCapacity_ =
-                        field(m.get("volumetricHeatCapacity"), p + "/volumetricHeatCapacity");
+                        materialFunction(m.get("volumetricHeatCapacity"), p + "/volumetricHeatCapacity");
                 }
                 c.materials_.push_back(std::move(value));
             }
