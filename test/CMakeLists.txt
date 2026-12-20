@@ -54,6 +54,7 @@ gtest_discover_tests(emberfield_amg_tests NO_PRETTY_VALUES)
 
 target_sources(emberfield_tests PRIVATE Backend/Solver/LinearAlgebra/optimization_test.cpp)
 target_sources(emberfield_tests PRIVATE Core/Algorithms/Thermal/enthalpy_test.cpp)
+target_sources(emberfield_tests PRIVATE Core/Algorithms/Thermal/material_sampling_test.cpp)
 
 target_sources(emberfield_tests PRIVATE Backend/Solver/Preconditioner/local_preconditioner_test.cpp)
 

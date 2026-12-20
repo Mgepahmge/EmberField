@@ -300,8 +300,8 @@ namespace emberfield::thermal {
      * @param[in] count 积分点数。
      * @pre 三个数组在执行设备上至少覆盖 count 个元素。输出与输入及输入所借用的程序存储独立。
      */
-    __global__ void integrateEnthalpyKernel(const HeatCapacityLaw* laws, const EnthalpyInput* inputs,
-                                            EnthalpyResult* results, std::size_t count) {
+    static __global__ void integrateEnthalpyKernel(const HeatCapacityLaw* laws, const EnthalpyInput* inputs,
+                                                   EnthalpyResult* results, std::size_t count) {
         const auto first = std::size_t(blockIdx.x) * blockDim.x + threadIdx.x;
         const auto stride = std::size_t(gridDim.x) * blockDim.x;
         for (auto i = first; i < count; i += stride) {
