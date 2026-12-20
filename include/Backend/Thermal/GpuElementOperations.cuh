@@ -8,6 +8,7 @@
 #pragma once
 #include <Backend/Thermal/ElementOperations.cuh>
 #include <Core/DataStructure/Storage/CudaBuffer.cuh>
+
 namespace emberfield::thermal {
     namespace detail {
         class GpuBatchAccess;
@@ -21,6 +22,7 @@ namespace emberfield::thermal {
         Cell, //!< 体单元批次。
         Facet //!< 边界面批次。
     };
+
     /**
      * @struct emberfield::thermal::GpuBatchLimits
      * @brief GPU批处理形状和输入大小预算，调用方控制，不取自JSON。
@@ -70,6 +72,7 @@ namespace emberfield::thermal {
      */
     [[nodiscard]] GpuElementBatch uploadFacetBatch(std::span<const fem::FacetIntegrationData> tables,
                                                    GpuBatchLimits limits = {});
+
     /**
      * @class emberfield::thermal::GpuElementBatch
      * @brief 持有可反复积分的同形状设备求积表。
@@ -110,31 +113,37 @@ namespace emberfield::thermal {
          * @return 只读值或借用引用。
          */
         [[nodiscard]] std::size_t size() const noexcept { return count_; }
+
         /*!
          * @brief 每实体DOF数；无参数无额外前提。
          * @return 只读值或借用引用。
          */
         [[nodiscard]] std::size_t dofCount() const noexcept { return dofs_; }
+
         /*!
          * @brief 每实体积分点数；无参数无额外前提。
          * @return 只读值或借用引用。
          */
         [[nodiscard]] std::size_t pointCount() const noexcept { return points_; }
+
         /*!
          * @brief 母元维数；无参数无额外前提。
          * @return 只读值或借用引用。
          */
         [[nodiscard]] unsigned dimension() const noexcept { return dimension_; }
+
         /*!
          * @brief 实际精度；无参数无额外前提。
          * @return 只读值或借用引用。
          */
         [[nodiscard]] unsigned exactDegree() const noexcept { return exactDegree_; }
+
         /*!
          * @brief 体或侧；无参数无额外前提。
          * @return 只读值或借用引用。
          */
         [[nodiscard]] GpuBatchKind kind() const noexcept { return kind_; }
+
         /*!
          * @brief 分配所属设备；无参数无额外前提。
          * @return 只读值或借用引用。
@@ -155,6 +164,7 @@ namespace emberfield::thermal {
         CudaBuffer<double> values_; //!< 设备基值或迹值。
         CudaBuffer<double> gradients_; //!< 体实际梯度，侧为空。
     };
+
     /**
      * @class emberfield::thermal::GpuLocalMatrixBatch
      * @brief 独立持有一批按实体排列的设备局部矩阵。
@@ -170,16 +180,19 @@ namespace emberfield::thermal {
          * @return 只读值或借用引用。
          */
         [[nodiscard]] std::size_t size() const noexcept { return count_; }
+
         /*!
          * @brief 查询每个局部方阵的阶数。
          * @return 只读值或借用引用。
          */
         [[nodiscard]] std::size_t dofCount() const noexcept { return dofs_; }
+
         /*!
          * @brief 借用按实体排列的设备方阵。
          * @return 只读值或借用引用。
          */
         [[nodiscard]] const CudaBuffer<double>& values() const noexcept { return values_; }
+
         /*!
          * @brief 同步回读各实体的行主序方阵。
          * @pre 无外部异步写。
@@ -195,6 +208,7 @@ namespace emberfield::thermal {
         std::size_t dofs_{}; //!< 局部维数。
         CudaBuffer<double> values_; //!< 设备局部贡献。
     };
+
     /**
      * @class emberfield::thermal::GpuLocalVectorBatch
      * @brief 独立持有一批按实体排列的设备局部载荷。
@@ -210,16 +224,19 @@ namespace emberfield::thermal {
          * @return 只读值或借用引用。
          */
         [[nodiscard]] std::size_t size() const noexcept { return count_; }
+
         /*!
          * @brief 查询每个局部载荷的条目数。
          * @return 只读值或借用引用。
          */
         [[nodiscard]] std::size_t dofCount() const noexcept { return dofs_; }
+
         /*!
          * @brief 实体优先的设备结果；无参数无额外前提。
          * @return 只读值或借用引用。
          */
         [[nodiscard]] const CudaBuffer<double>& values() const noexcept { return values_; }
+
         /*!
          * @brief 显式同步回读整个批次；无参数。
          * @pre 无外部异步写。
@@ -235,6 +252,7 @@ namespace emberfield::thermal {
         std::size_t dofs_{}; //!< 局部维数。
         CudaBuffer<double> values_; //!< 设备局部贡献。
     };
+
     /**
      * @class emberfield::thermal::GpuConvectionBatch
      * @brief 一并持有同批同序的设备对流矩阵和环境载荷。
@@ -263,6 +281,7 @@ namespace emberfield::thermal {
          * @return 只读值或借用引用。
          */
         [[nodiscard]] const GpuLocalMatrixBatch& matrix() const noexcept { return matrix_; }
+
         /*!
          * @brief 设备环境载荷；无参数无额外前提。
          * @return 只读值或借用引用。
@@ -271,6 +290,7 @@ namespace emberfield::thermal {
 
     private:
         friend class detail::GpuBatchAccess;
+
         /*!
          * @brief 将同一批边界积分的对流矩阵和载荷组合为一个拥有设备数据的结果。
          * @param[in] m 待移入的局部矩阵批。
@@ -279,9 +299,11 @@ namespace emberfield::thermal {
          * @note 无返回值。
          */
         GpuConvectionBatch(GpuLocalMatrixBatch m, GpuLocalVectorBatch f) : matrix_(std::move(m)), load_(std::move(f)) {}
+
         GpuLocalMatrixBatch matrix_; //!< 设备H。
         GpuLocalVectorBatch load_; //!< 设备f∞。
     };
+
     /*!
      * @brief 计算 GPU 批量导热刚度。
      *

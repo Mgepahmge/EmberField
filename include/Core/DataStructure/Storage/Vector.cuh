@@ -47,11 +47,13 @@ namespace emberfield {
     class Vector {
     public:
         using ValueType = T; //!< 向量元素类型。
+
         /*!
          * @brief 创建空向量。
          * @param[in] strategy 空向量记录的内存策略，默认 Global。
          */
         explicit Vector(MemoryStrategy strategy = GlobalMemory{}) noexcept : values_(strategy) {}
+
         /*!
          * @brief 为指定长度分配未初始化向量。
          *
@@ -64,6 +66,7 @@ namespace emberfield {
          * @throws std::runtime_error 选择 Mapped 且当前设备不支持映射。
          */
         explicit Vector(std::size_t count, MemoryStrategy strategy = GlobalMemory{}) : values_(count, strategy) {}
+
         /*!
          * @brief 复制主机范围并创建拥有初值的向量。
          *
@@ -78,6 +81,7 @@ namespace emberfield {
          */
         explicit Vector(std::span<const T> values, MemoryStrategy strategy = GlobalMemory{}) :
             values_(values, strategy) {}
+
         /*!
          * @brief 在来源设备上深复制存储与策略。
          * @param[in] other 来源对象。
@@ -116,6 +120,7 @@ namespace emberfield {
          * @pre 使用向量地址的外部异步操作已结束。
          */
         ~Vector() = default;
+
         /*!
          * @brief 将来源向量完整复制到现有工作区。
          *
@@ -127,6 +132,7 @@ namespace emberfield {
          * @throws CudaError 设备切换或 CUDA 复制失败。
          */
         void copyDataFrom(const Vector& other) { values_.copyDataFrom(other.values_); }
+
         /*!
          * @brief 将类型化缓冲区完整复制到当前向量。
          *
@@ -138,6 +144,7 @@ namespace emberfield {
          * @throws CudaError 设备切换或 CUDA 复制失败。
          */
         void copyDataFrom(const CudaBuffer<T>& other) { values_.copyDataFrom(other); }
+
         /*!
          * @brief 迁移向量至指定内存策略。
          *
@@ -151,6 +158,7 @@ namespace emberfield {
          * @throws std::runtime_error 需要建立 Mapped 分配且目标设备不支持映射。
          */
         void changeMemoryType(MemoryStrategy strategy) { values_.changeMemoryType(strategy); }
+
         /*!
          * @brief 导入向量的全部元素。
          *
@@ -164,6 +172,7 @@ namespace emberfield {
          * @throws std::length_error 主机范围换算为字节时溢出。
          */
         void copyFromHost(std::span<const T> values) { values_.copyFromHost(values); }
+
         /*!
          * @brief 导出向量的全部元素。
          *
@@ -177,57 +186,68 @@ namespace emberfield {
          * @throws std::length_error 主机范围换算为字节时溢出。
          */
         void copyToHost(std::span<T> values) const { values_.copyToHost(values); }
+
         /*!
          * @brief 交换完整存储状态和所有权。
          * @param[in,out] other 参与交换的对象。
          * @note 已借出的地址随原分配转移到另一个所有者。
          */
         void swap(Vector& other) noexcept { values_.swap(other.values_); }
+
         /*!
          * @brief 查询逻辑元素数。
          * @return 当前元素数，单位为个。
          */
         [[nodiscard]] std::size_t size() const noexcept { return values_.size(); }
+
         /*!
          * @brief 判断是否没有元素。
          * @return 元素数为零时返回 true。
          */
         [[nodiscard]] bool empty() const noexcept { return values_.empty(); }
+
         /*!
          * @brief 查询元素存储的字节数。
          * @return 当前载荷大小，单位为字节。
          */
         [[nodiscard]] std::size_t sizeBytes() const noexcept { return values_.sizeBytes(); }
+
         /*!
          * @brief 查询分配所属的 CUDA 设备。
          * @return CUDA 设备编号，空存储为 -1。
          */
         [[nodiscard]] int deviceId() const noexcept { return values_.deviceId(); }
+
         /*!
          * @brief 查询分配策略的类别。
          * @return 当前 MemoryType，空存储也保留类别。
          */
         [[nodiscard]] MemoryType memoryType() const noexcept { return values_.memoryType(); }
+
         /*!
          * @brief 借用当前内存策略。
          * @return 对象内部的策略常量引用。
          */
         [[nodiscard]] const MemoryStrategy& memoryStrategy() const noexcept { return values_.memoryStrategy(); }
+
         /*!
          * @brief 借用向量的存储接口。
          * @return 内部缓冲区的常量引用。
          */
         [[nodiscard]] const CudaBuffer<T>& values() const noexcept { return values_; }
+
         /*!
          * @brief 借用分配返回的原始地址。
          * @return 可写原始地址，空存储返回 nullptr。按当前策略解释地址。
          */
         [[nodiscard]] T* data() noexcept { return values_.data(); }
+
         /*!
          * @brief 借用分配返回的原始地址。
          * @return 只读原始地址，空存储返回 nullptr。按当前策略解释地址。
          */
         [[nodiscard]] const T* data() const noexcept { return values_.data(); }
+
         /*!
          * @brief 借用主机可访问的地址。
          * @return 可写主机地址，空存储返回 nullptr。
@@ -235,6 +255,7 @@ namespace emberfield {
          * @throws std::logic_error 非空 Global 存储。
          */
         [[nodiscard]] T* hostData() { return values_.hostData(); }
+
         /*!
          * @brief 借用主机可访问的地址。
          * @return 只读主机地址，空存储返回 nullptr。
@@ -242,6 +263,7 @@ namespace emberfield {
          * @throws std::logic_error 非空 Global 存储。
          */
         [[nodiscard]] const T* hostData() const { return values_.hostData(); }
+
         /*!
          * @brief 借用分配所属设备可访问的地址。
          * @return 可写设备地址，空存储返回 nullptr。
@@ -249,6 +271,7 @@ namespace emberfield {
          * @throws CudaError Mapped 地址查询或设备切换失败。
          */
         [[nodiscard]] T* deviceData() { return values_.deviceData(); }
+
         /*!
          * @brief 借用分配所属设备可访问的地址。
          * @return 只读设备地址，空存储返回 nullptr。

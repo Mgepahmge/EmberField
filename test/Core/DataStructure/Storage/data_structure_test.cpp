@@ -10,7 +10,6 @@
 #include <type_traits>
 #include <utility>
 
-
 namespace {
     using namespace emberfield;
 
@@ -26,7 +25,6 @@ namespace {
     static_assert(std::is_nothrow_move_assignable_v<DenseMatrix<double>>);
     static_assert(std::is_nothrow_move_assignable_v<CsrMatrix<double>>);
 
-
     MemoryStrategy strategyFor(MemoryType type) {
         switch (type) {
         case MemoryType::Global:
@@ -40,7 +38,6 @@ namespace {
         }
         throw std::invalid_argument("Unknown memory type");
     }
-
 
     bool cudaAvailable(std::string& reason) {
         int count{};
@@ -57,7 +54,6 @@ namespace {
         return true;
     }
 
-
     bool supports(MemoryType type) {
         int result{};
         if (type == MemoryType::Mapped) {
@@ -68,7 +64,6 @@ namespace {
         }
         return true;
     }
-
 
     TEST(BufferTest, emptyOwnership) {
         CudaBuffer<int> source(PinnedMemory{});
@@ -92,13 +87,11 @@ namespace {
         EXPECT_TRUE(source.empty());
     }
 
-
     TEST(BufferTest, rejectsSizeOverflow) {
         const auto count = std::numeric_limits<std::size_t>::max() / sizeof(double) + 1;
         EXPECT_THROW((CudaBuffer<double>(count)), std::length_error);
         EXPECT_THROW((DenseMatrix<double>(std::numeric_limits<std::size_t>::max(), 2)), std::length_error);
     }
-
 
     TEST(BufferTest, rejectsHostSizeMismatch) {
         CudaBuffer<int> buffer;
@@ -106,7 +99,6 @@ namespace {
         EXPECT_THROW(buffer.copyFromHost(values), std::invalid_argument);
         EXPECT_THROW(buffer.copyToHost(values), std::invalid_argument);
     }
-
 
     TEST(DenseMatrixTest, emptyShapeAndMove) {
         DenseMatrix<double> source(3, 0, PinnedMemory{});
@@ -124,7 +116,6 @@ namespace {
         EXPECT_EQ(target.rowCount(), 3);
     }
 
-
     TEST(CsrMatrixTest, rejectsInvalidSizesAndEndpoints) {
         const std::array<int, 3> offsets{0, 1, 2};
         const std::array<int, 2> columns{0, 1};
@@ -137,7 +128,6 @@ namespace {
         const std::array<int, 3> badEnd{0, 0, 1};
         EXPECT_THROW((CsrMatrix<double>(2, 2, badEnd, columns, values)), std::invalid_argument);
     }
-
 
     TEST(CsrMatrixTest, rejectsInvalidIndices) {
         const std::array<int, 4> decreasing{0, 2, 1, 2};
@@ -155,7 +145,6 @@ namespace {
         EXPECT_THROW((CsrMatrix<double>(2, 2, offsets, oversizedColumns, values)), std::invalid_argument);
     }
 
-
     TEST(CsrMatrixTest, indexOverflowAndEmptyMove) {
         EXPECT_THROW((CsrMatrix<double>(std::numeric_limits<std::size_t>::max(), 2, {}, {}, {})), std::length_error);
         CsrMatrix<double> source;
@@ -171,7 +160,6 @@ namespace {
         target = std::move(targetAlias);
     }
 
-
     class CudaTransferTest : public ::testing::TestWithParam<std::tuple<MemoryType, MemoryType>> {
     protected:
         void SetUp() override {
@@ -184,7 +172,6 @@ namespace {
             }
         }
     };
-
 
     TEST_P(CudaTransferTest, copyDataAndAssignment) {
         const auto [sourceType, targetType] = GetParam();
@@ -212,7 +199,6 @@ namespace {
         target.copyToHost(actual);
         EXPECT_EQ(actual, expected);
     }
-
 
     TEST_P(CudaTransferTest, conversionAndMove) {
         const auto [sourceType, targetType] = GetParam();
@@ -255,7 +241,6 @@ namespace {
                                                                   MemoryType::Mapped, MemoryType::Managed),
                                                 ::testing::Values(MemoryType::Global, MemoryType::Pinned,
                                                                   MemoryType::Mapped, MemoryType::Managed)));
-
 
     TEST(VectorTest, composedStoragePreservesOwnershipAndPolicy) {
         std::string reason;
@@ -309,7 +294,6 @@ namespace {
         }
     }
 
-
     TEST(DenseMatrixTest, storageAndValueSemantics) {
         std::string reason;
         if (!cudaAvailable(reason)) {
@@ -337,7 +321,6 @@ namespace {
         EXPECT_EQ(target.values().size(), 0);
         EXPECT_EQ(moved.at(1, 2), 6);
     }
-
 
     TEST(CsrMatrixTest, storageAndValueSemantics) {
         std::string reason;
@@ -375,7 +358,6 @@ namespace {
         EXPECT_EQ(emptyRows.rowCount(), 2);
         EXPECT_EQ(emptyRows.nonZeroCount(), 0);
     }
-
 
     TEST(BufferTest, deviceOwnership) {
         std::string reason;

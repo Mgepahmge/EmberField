@@ -18,6 +18,7 @@ namespace emberfield::algorithms::thermal {
     using emberfield::thermal::P1CellValue;
     using emberfield::thermal::RegionStatistics;
     using emberfield::thermal::TemperatureSample;
+
     namespace postprocess_detail {
         /*!
          * @brief 检查最近的 CUDA 启动状态并同步当前设备。
@@ -39,6 +40,7 @@ namespace emberfield::algorithms::thermal {
          */
         void device(const Vector<double>& x);
     } // namespace postprocess_detail
+
     /*!
      * @brief 由节点温度重建一批线性单纯形单元场。
      *

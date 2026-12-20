@@ -71,31 +71,37 @@ namespace emberfield::field {
          */
         FieldSnapshot(std::shared_ptr<const VisualizationGrid> grid, std::uint64_t step, std::optional<double> time,
                       SampleKind kind, std::vector<NumericArray> points, std::vector<NumericArray> cells);
+
         /*!
          * @brief 访问网格共享指针。
          * @return 快照持有的共享指针的常量引用。
          */
         const std::shared_ptr<const VisualizationGrid>& grid() const noexcept { return grid_; }
+
         /*!
          * @brief 查询发布步号。
          * @return 构造时提供的物理步号。
          */
         std::uint64_t step() const noexcept { return step_; }
+
         /*!
          * @brief 查询采样时刻。
          * @return 秒制物理时刻，未提供时返回 std::nullopt。
          */
         std::optional<double> time() const noexcept { return time_; }
+
         /*!
          * @brief 查询采样类别。
          * @return 构造时提供的采样类别。
          */
         SampleKind kind() const noexcept { return kind_; }
+
         /*!
          * @brief 借用点场。
          * @return 与网格点编号对应的场数组视图。
          */
         std::span<const NumericArray> pointFields() const noexcept { return pointFields_; }
+
         /*!
          * @brief 借用单元场。
          * @return 与网格单元编号对应的场数组视图。

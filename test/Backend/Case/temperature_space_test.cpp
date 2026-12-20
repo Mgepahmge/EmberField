@@ -5,6 +5,7 @@
 
 namespace {
     using namespace emberfield;
+
     TEST(TemperatureSpace, SteadyAndTransientHaveSameUnconstrainedNumbering) {
         auto definition = casefixture::definition();
         auto steady = casefixture::bind(definition);
@@ -32,6 +33,7 @@ namespace {
         transient.bound_.reset();
         EXPECT_EQ(first.space_->mesh().data().nodes_[0].tag_, 5000000001ULL);
     }
+
     TEST(TemperatureSpace, MaterialInterfacesShareNodesWithoutAffectingNumbering) {
         auto d = casefixture::meshData();
         auto c = casefixture::definition();
@@ -59,6 +61,7 @@ namespace {
         EXPECT_EQ(r.space_->cellDofs(0)[0], r.space_->cellDofs(1)[0]);
         EXPECT_EQ(r.space_->cellDofs(0)[2], r.space_->cellDofs(1)[1]);
     }
+
     TEST(TemperatureSpace, ThreeDimensionalCaseUsesTetrahedronP1) {
         mesh::MeshData d;
         d.nodes_ = {{1, {0, 0, 0}, {}, {}}, {2, {1, 0, 0}, {}, {}}, {3, {0, 1, 0}, {}, {}}, {4, {0, 0, 1}, {}, {}}};
@@ -82,6 +85,7 @@ namespace {
         EXPECT_EQ(r.space_->dimension(), 3);
         EXPECT_EQ(r.space_->dofCount(), 4);
     }
+
     TEST(TemperatureSpace, RejectsUnsupportedOrderAndBudgetWithoutChangingBinding) {
         auto c = casefixture::definition();
         c.discretization_.order_ = 2;
@@ -97,6 +101,7 @@ namespace {
         EXPECT_TRUE(casefixture::hasCode(r.diagnostics_, "SPACE_RESOURCE_LIMIT"));
         EXPECT_THROW(problem::buildTemperatureSpace(*binding.bound_, {0, 1, 1, 1}), std::invalid_argument);
     }
+
     TEST(TemperatureSpace, RejectsPeriodicPolicyAndRetainsTruncatedErrors) {
         auto d = casefixture::meshData();
         d.periodic_.push_back({{0, 10}, {0, 20}, {}, {{0, 1}}});

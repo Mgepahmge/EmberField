@@ -17,6 +17,7 @@
 #include <concepts>
 #include <cusparse.h>
 #include <utility>
+
 namespace emberfield::operators::sparse {
     /*!
      * @brief 查询指定 SpMV 配置的设备暂存容量。
@@ -34,6 +35,7 @@ namespace emberfield::operators::sparse {
     cusparseStatus_t spmvSize(Args&&... args) {
         return ::cusparseSpMV_bufferSize(std::forward<Args>(args)...);
     }
+
     /*!
      * @brief 提交预配置的稀疏矩阵向量乘法。
      *
@@ -50,6 +52,7 @@ namespace emberfield::operators::sparse {
     cusparseStatus_t spmv(Args&&... args) {
         return ::cusparseSpMV(std::forward<Args>(args)...);
     }
+
     /*!
      * @brief 查询稀疏矩阵与稠密矩阵相乘的工作区容量。
      *
@@ -65,6 +68,7 @@ namespace emberfield::operators::sparse {
     cusparseStatus_t spmmSize(Args&&... args) {
         return ::cusparseSpMM_bufferSize(std::forward<Args>(args)...);
     }
+
     /*!
      * @brief 提交稀疏矩阵与稠密矩阵的乘法。
      *
@@ -80,6 +84,7 @@ namespace emberfield::operators::sparse {
     cusparseStatus_t spmm(Args&&... args) {
         return ::cusparseSpMM(std::forward<Args>(args)...);
     }
+
     /*!
      * @brief 查询单精度 GEAM2 稀疏加法工作区。
      *
@@ -95,6 +100,7 @@ namespace emberfield::operators::sparse {
     cusparseStatus_t addSizeFloat(Args&&... args) {
         return ::cusparseScsrgeam2_bufferSizeExt(std::forward<Args>(args)...);
     }
+
     /*!
      * @brief 查询双精度 GEAM2 稀疏加法工作区。
      *
@@ -110,6 +116,7 @@ namespace emberfield::operators::sparse {
     cusparseStatus_t addSizeDouble(Args&&... args) {
         return ::cusparseDcsrgeam2_bufferSizeExt(std::forward<Args>(args)...);
     }
+
     /*!
      * @brief 执行单精度 GEAM2 稀疏加法的数值阶段。
      *
@@ -125,6 +132,7 @@ namespace emberfield::operators::sparse {
     cusparseStatus_t addFloat(Args&&... args) {
         return ::cusparseScsrgeam2(std::forward<Args>(args)...);
     }
+
     /*!
      * @brief 执行双精度 GEAM2 稀疏加法的数值阶段。
      *
@@ -140,6 +148,7 @@ namespace emberfield::operators::sparse {
     cusparseStatus_t addDouble(Args&&... args) {
         return ::cusparseDcsrgeam2(std::forward<Args>(args)...);
     }
+
     /*!
      * @brief 计算 GEAM2 结果行偏移及存储条目数。
      *
@@ -161,6 +170,7 @@ namespace emberfield::operators::sparse {
     cusparseStatus_t addNonzeros(Args&&... args) {
         return ::cusparseXcsrgeam2Nnz(std::forward<Args>(args)...);
     }
+
     /*!
      * @brief 查询或执行 SpGEMM 的工作估算。
      *
@@ -182,6 +192,7 @@ namespace emberfield::operators::sparse {
     cusparseStatus_t productEstimate(Args&&... args) {
         return ::cusparseSpGEMM_workEstimation(std::forward<Args>(args)...);
     }
+
     /*!
      * @brief 查询或执行 SpGEMM 的计算阶段。
      *
@@ -204,6 +215,7 @@ namespace emberfield::operators::sparse {
     cusparseStatus_t productCompute(Args&&... args) {
         return ::cusparseSpGEMM_compute(std::forward<Args>(args)...);
     }
+
     /*!
      * @brief 将 SpGEMM 的内部结果写入已绑定的输出 CSR。
      *
@@ -224,6 +236,7 @@ namespace emberfield::operators::sparse {
     cusparseStatus_t productCopy(Args&&... args) {
         return ::cusparseSpGEMM_copy(std::forward<Args>(args)...);
     }
+
     /*!
      * @brief 查询 CSR 到 CSC 转换所需的暂存容量。
      *
@@ -240,6 +253,7 @@ namespace emberfield::operators::sparse {
     cusparseStatus_t transposeSize(Args&&... args) {
         return ::cusparseCsr2cscEx2_bufferSize(std::forward<Args>(args)...);
     }
+
     /*!
      * @brief 提交 CSR 到 CSC 转换。
      *

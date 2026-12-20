@@ -27,6 +27,7 @@ namespace emberfield::algorithms::fem {
 
     namespace {
         using Point = std::array<double, 3>;
+
         /*!
          * @brief 三维平方距离。
          * @param[in] a 点。
@@ -44,6 +45,7 @@ namespace emberfield::algorithms::fem {
             }
             return s;
         }
+
         /*!
          * @brief 单纯形闭包最近点：枚举非空面，在面仿射空间投影并检查重心系数。
          * @param[in] vertices 有序顶点。
@@ -134,6 +136,7 @@ namespace emberfield::algorithms::fem {
             return best;
         }
     } // namespace
+
     /*!
      * @brief 建立平衡AABB树。
      * @param[in] first 起始叶。
@@ -190,6 +193,7 @@ namespace emberfield::algorithms::fem {
             boxes[index].right_ = right;
         }
     }
+
     /*!
      * @brief 查询容差内单元，按最小行选择，防止材料界面歧义。
      * @param[in] index 子树。

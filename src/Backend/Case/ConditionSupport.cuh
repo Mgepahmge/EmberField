@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+
 namespace emberfield::problem::detail {
     /*!
      * @brief 添加准备错误。
@@ -30,6 +31,7 @@ namespace emberfield::problem::detail {
                       std::optional<std::uint64_t> tag = {}) {
         d.add({Severity::Error, std::move(code), "/preparation", std::move(id), tag, std::move(message)});
     }
+
     /*!
      * @brief 校验bound与space的精确关联。
      * @param[in] b 绑定。
@@ -74,6 +76,7 @@ namespace emberfield::problem::detail {
         }
         return true;
     }
+
     /*!
      * @brief 消费受限计数。
      * @param[in] used 已消费。
@@ -96,6 +99,7 @@ namespace emberfield::problem::detail {
         used += count;
         return true;
     }
+
     /*!
      * @brief 获得DOF原始tag。
      * @param[in] s 空间。
@@ -110,6 +114,7 @@ namespace emberfield::problem::detail {
         const auto node = s.dofInfo(dof).node_;
         return node ? std::optional<std::uint64_t>{s.mesh().data().nodes_.at(*node).tag_} : std::nullopt;
     }
+
     /*!
      * @brief 读取有限非负温度并规范化零。
      * @param[in] field 场。

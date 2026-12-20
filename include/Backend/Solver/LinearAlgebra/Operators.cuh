@@ -39,6 +39,7 @@ namespace emberfield {
     Object operator+(const Object& left, const Object& right) {
         return linalg::add(left, right);
     }
+
     /*!
      * @brief 计算同类型对象之差。
      * @tparam Object 数据结构类型。
@@ -54,6 +55,7 @@ namespace emberfield {
     Object operator-(const Object& left, const Object& right) {
         return linalg::subtract(left, right);
     }
+
     /*!
      * @brief 复制一元正号对象。
      * @tparam Object 数据结构类型。
@@ -68,6 +70,7 @@ namespace emberfield {
     Object operator+(const Object& value) {
         return value;
     }
+
     /*!
      * @brief 逐项取负。
      * @tparam Object 数据结构类型。
@@ -82,6 +85,7 @@ namespace emberfield {
     Object operator-(const Object& value) {
         return linalg::scale(value, typename Object::ValueType{-1});
     }
+
     /*!
      * @brief 右乘标量。
      * @tparam Object 数据结构类型。
@@ -97,6 +101,7 @@ namespace emberfield {
     Object operator*(const Object& value, typename Object::ValueType factor) {
         return linalg::scale(value, factor);
     }
+
     /*!
      * @brief 左乘标量。
      * @tparam Object 数据结构类型。
@@ -112,6 +117,7 @@ namespace emberfield {
     Object operator*(typename Object::ValueType factor, const Object& value) {
         return linalg::scale(value, factor);
     }
+
     /*!
      * @brief 除以标量。
      * @tparam Object 数据结构类型。
@@ -130,6 +136,7 @@ namespace emberfield {
         }
         return linalg::scale(value, typename Object::ValueType{1} / divisor);
     }
+
     /*!
      * @brief 计算支持的代数乘积，向量乘向量为内积，矩阵乘法非逐项乘法。
      * @tparam Left 左类型。
@@ -147,6 +154,7 @@ namespace emberfield {
     auto operator*(const Left& left, const Right& right) {
         return linalg::multiply(left, right);
     }
+
     /*!
      * @brief 用两对象之和替换左对象。
      *
@@ -165,6 +173,7 @@ namespace emberfield {
         left = left + right;
         return left;
     }
+
     /*!
      * @brief 用两对象之差替换左对象。
      *
@@ -183,6 +192,7 @@ namespace emberfield {
         left = left - right;
         return left;
     }
+
     /*!
      * @brief 用缩放结果替换对象。
      *
@@ -200,6 +210,7 @@ namespace emberfield {
         value = value * factor;
         return value;
     }
+
     /*!
      * @brief 用标量除法结果替换对象。
      *
@@ -218,6 +229,7 @@ namespace emberfield {
         value = value / divisor;
         return value;
     }
+
     /*!
      * @brief 用代数乘积替换左矩阵。
      *

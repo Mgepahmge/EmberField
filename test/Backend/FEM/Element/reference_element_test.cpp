@@ -10,6 +10,7 @@
 
 namespace {
     using namespace emberfield;
+
     TEST(ReferenceElement, NodalInterpolationAndEmptyBatch) {
         for (auto family : {mesh::CellFamily::Triangle, mesh::CellFamily::Tetrahedron}) {
             const fem::ElementKey key{family};
@@ -29,6 +30,7 @@ namespace {
             EXPECT_TRUE(empty.gradients_.empty());
         }
     }
+
     TEST(ReferenceElement, ReproducesAffineValuesGradientsAndPartitionOfUnity) {
         std::mt19937 engine(1729);
         std::uniform_real_distribution<double> random(-1, 2);
@@ -78,6 +80,7 @@ namespace {
             }
         }
     }
+
     TEST(ReferenceElement, FacetTraceMatchesMotherBasis) {
         for (auto family : {mesh::CellFamily::Triangle, mesh::CellFamily::Tetrahedron}) {
             const fem::ElementKey key{family};
@@ -102,6 +105,7 @@ namespace {
             EXPECT_THROW((void)e.facetLocalDofs(e.facetCount()), std::out_of_range);
         }
     }
+
     TEST(ReferenceElement, CenterAndOrderedSideLayout) {
         const fem::ElementKey triangle{mesh::CellFamily::Triangle};
         const fem::ElementKey tetrahedron{mesh::CellFamily::Tetrahedron};
@@ -118,6 +122,7 @@ namespace {
         side = fem::referenceElement(tetrahedron).facetLocalDofs(0);
         EXPECT_EQ((std::vector<std::size_t>(side.begin(), side.end())), (std::vector<std::size_t>{0, 2, 1}));
     }
+
     TEST(ReferenceElement, RejectsInvalidKeysCoordinatesAndOverflow) {
         EXPECT_THROW((void)fem::referenceElement({mesh::CellFamily::Quadrilateral}), std::invalid_argument);
         EXPECT_THROW((void)fem::referenceElement({mesh::CellFamily::Triangle, fem::BasisFamily::ContinuousLagrange, 2}),

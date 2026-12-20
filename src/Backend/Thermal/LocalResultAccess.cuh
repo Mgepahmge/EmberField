@@ -9,6 +9,7 @@
 #include <Backend/Thermal/ElementOperations.cuh>
 #include <algorithm>
 #include <cmath>
+
 namespace emberfield::thermal::detail {
     /**
      * @class emberfield::thermal::detail::LocalResultAccess
@@ -36,6 +37,7 @@ namespace emberfield::thermal::detail {
             }
             return LocalMatrix(n, std::move(v));
         }
+
         /*!
          * @brief 创建局部载荷。
          * @param[in] n 维数。
@@ -52,6 +54,7 @@ namespace emberfield::thermal::detail {
             }
             return LocalVector(n, std::move(v));
         }
+
         /*!
          * @brief 组合对流结果。
          * @param[in] m 矩阵。

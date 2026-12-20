@@ -69,6 +69,7 @@ namespace emberfield::algorithms::mesh {
         }
         return result;
     }
+
     namespace {
         /**
          * @brief 有限递归选择状态，每次请求独立计数。
@@ -81,9 +82,11 @@ namespace emberfield::algorithms::mesh {
             const CaseLimits& limits_; //!< 工作限额。
             Diagnostics& report_; //!< 聚合诊断。
             std::size_t visited_{}; //!< 节点访问预算。
+
             void error(const std::string& code, const std::string& path, const std::string& message) {
                 report_.add({Severity::Error, code, path, {}, {}, message, "检查分组身份、维数和集合表达式"});
             }
+
             std::pair<int, std::vector<CellRef>> walk(const RegionSelector& s, const std::string& path,
                                                       std::size_t depth) {
                 if (depth > limits_.maxSelectorDepth_ || visited_++ >= limits_.maxValues_) {

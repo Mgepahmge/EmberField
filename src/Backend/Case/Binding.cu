@@ -25,6 +25,7 @@ namespace emberfield::problem {
         }
         return p;
     }
+
     namespace {
         /*!
          * @brief 生成独立绑定诊断。
@@ -45,6 +46,7 @@ namespace emberfield::problem {
             report.add({Severity::Error, std::move(code), std::move(path), std::move(id), tag, std::move(message),
                         "检查网格分组及算例定义"});
         }
+
         /*!
          * @brief 判断首个计算后端计划支持的域布局；不表示已存在组装器。
          * @param[in] t 参考类型。
@@ -60,6 +62,7 @@ namespace emberfield::problem {
                 ((dimension == 2 && t.family_ == mesh::CellFamily::Triangle && t.nodeCount_ == 3) ||
                  (dimension == 3 && t.family_ == mesh::CellFamily::Tetrahedron && t.nodeCount_ == 4));
         }
+
         /*!
          * @brief 判断可靠的显式低维线性布局。
          * @param[in] t 参考类型。
@@ -76,6 +79,7 @@ namespace emberfield::problem {
                  (t.dimension_ == 2 && t.family_ == mesh::CellFamily::Quadrilateral && t.nodeCount_ == 4));
         }
     } // namespace
+
     BindResult bindCase(const CaseDefinition& definition, std::shared_ptr<const mesh::Mesh> mesh, CaseLimits limits) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::problem::bindCase", emberfield::NvtxColor::Yellow);
         auto diagnostics = validateCase(definition, limits);

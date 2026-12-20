@@ -2,6 +2,7 @@
 #include <cmath>
 #include <gtest/gtest.h>
 #include "support/CaseFixture.cuh"
+
 namespace {
     using namespace emberfield;
     using namespace thermal;
@@ -16,7 +17,6 @@ namespace {
         }
     };
 
-
     void compare(const std::vector<double>& values, std::size_t e, const LocalMatrix& ref) {
         const auto width = ref.size() * ref.size();
         for (std::size_t i = 0; i < width; ++i) {
@@ -24,12 +24,12 @@ namespace {
         }
     }
 
-
     void compare(const std::vector<double>& values, std::size_t e, const LocalVector& ref) {
         for (std::size_t i = 0; i < ref.size(); ++i) {
             EXPECT_NEAR(values[e * ref.size() + i], ref[i], 1e-11 * std::max(1.0, std::abs(ref[i])));
         }
     }
+
     TEST_F(GpuPreparation, PreparedCaseBatchesPreserveRequestedRowsAndSourceOrder) {
         auto c = casefixture::definition();
         casefixture::makeTransient(c);
@@ -53,6 +53,7 @@ namespace {
         }
         EXPECT_THROW((void)problem::evaluateCellBatch(*r.prepared(), rows, {1, 10000}), std::length_error);
     }
+
     TEST_F(GpuPreparation, PreparedBoundaryBatchDoesNotMergeHAndAmbientAndRejectsMixedTypes) {
         auto c = casefixture::definition();
         c.naturalOverlap_ = problem::NaturalOverlap::Add;

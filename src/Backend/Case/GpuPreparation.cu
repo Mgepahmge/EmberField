@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include "ThermalSampling.cuh"
+
 namespace emberfield::problem {
     namespace {
         /*!
@@ -34,6 +35,7 @@ namespace emberfield::problem {
             }
         }
     } // namespace
+
     GpuThermalCellTerms evaluateCellBatch(const PreparedThermalCase& p, std::span<const std::size_t> rows,
                                           thermal::GpuBatchLimits limits, const EvaluatedThermalState* state) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::problem::evaluateCellBatch", emberfield::NvtxColor::Yellow);
@@ -83,6 +85,7 @@ namespace emberfield::problem {
         return GpuThermalCellTerms({rows.begin(), rows.end()}, std::move(conductivity), std::move(mass),
                                    std::move(load));
     }
+
     GpuThermalBoundaryTerms evaluateBoundaryBatch(const PreparedThermalCase& p, std::span<const std::size_t> rows,
                                                   thermal::GpuBatchLimits limits, const EvaluatedThermalState* state) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::problem::evaluateBoundaryBatch", emberfield::NvtxColor::Yellow);

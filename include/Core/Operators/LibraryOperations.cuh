@@ -38,7 +38,6 @@ namespace emberfield::linalg {
         using execution::SparseHandle;
         using execution::VectorDescriptor;
 
-
         /*!
          * @brief 检查设备 CSR 的行内列号是否严格递增。
          *
@@ -68,6 +67,7 @@ namespace emberfield::linalg {
             device::check(cudaMemcpy(&result, bad.deviceData(), sizeof(int), cudaMemcpyDeviceToHost));
             return result == 0;
         }
+
         /*!
          * @brief 检查设备实数数组是否全部有限。
          *
@@ -94,7 +94,6 @@ namespace emberfield::linalg {
             device::check(cudaMemcpy(&result, bad.deviceData(), sizeof(int), cudaMemcpyDeviceToHost));
             return result == 0;
         }
-
 
         /**
          * @struct emberfield::linalg::detail::SparseHostData
@@ -133,6 +132,7 @@ namespace emberfield::linalg {
             BlasHandle handle;
             operators::dense::blasScale(handle.get(), count, alpha, values, nullptr);
         }
+
         /*!
          * @brief 以临时 cuBLAS 句柄执行设备向量累加。
          *
@@ -154,6 +154,7 @@ namespace emberfield::linalg {
             BlasHandle handle;
             operators::dense::blasAxpy(handle.get(), count, alpha, x, y, nullptr);
         }
+
         /*!
          * @brief 以临时 cuBLAS 句柄归约设备向量内积。
          *
@@ -175,6 +176,7 @@ namespace emberfield::linalg {
             BlasHandle handle;
             return operators::dense::blasDot(handle.get(), count, x, y, nullptr);
         }
+
         /*!
          * @brief 以临时 cuBLAS 句柄计算设备向量范数。
          *
@@ -196,6 +198,7 @@ namespace emberfield::linalg {
             BlasHandle handle;
             return operators::dense::blasNorm(handle.get(), count, x, oneNorm, nullptr);
         }
+
         /*!
          * @brief 以临时 cuBLAS 句柄转置行主序矩阵。
          *
@@ -217,6 +220,7 @@ namespace emberfield::linalg {
             BlasHandle handle;
             operators::dense::blasTranspose(handle.get(), rows, columns, input, output, nullptr);
         }
+
         /*!
          * @brief 以临时 cuBLAS 句柄计算行主序矩阵向量乘积。
          *
@@ -239,6 +243,7 @@ namespace emberfield::linalg {
             BlasHandle handle;
             operators::dense::blasGemv(handle.get(), rows, columns, matrix, x, y, nullptr);
         }
+
         /*!
          * @brief 以临时 cuBLAS 句柄计算行主序矩阵乘积。
          *
@@ -262,6 +267,7 @@ namespace emberfield::linalg {
             BlasHandle handle(true);
             operators::dense::blasGemm(handle.get(), rows, columns, inner, a, b, c, nullptr);
         }
+
         /*!
          * @brief 用一次性 cuSPARSE 资源计算 CSR 矩阵向量乘积。
          *
@@ -304,6 +310,7 @@ namespace emberfield::linalg {
                   "cusparseSpMV");
             check(cudaStreamSynchronize(nullptr), "cuSPARSE synchronize");
         }
+
         /*!
          * @brief 用一次性 cuSPARSE 资源计算 CSR 与行主序稠密矩阵的乘积。
          *
@@ -350,6 +357,7 @@ namespace emberfield::linalg {
                   "cusparseSpMM");
             check(cudaStreamSynchronize(nullptr), "cuSPARSE synchronize");
         }
+
         /*!
          * @brief 计算两个规范 CSR 矩阵的稀疏和 A+beta*B。
          *
@@ -432,6 +440,7 @@ namespace emberfield::linalg {
             check(cudaStreamSynchronize(nullptr), "cuSPARSE synchronize");
             return {hostCopy(offsets), hostCopy(indices), hostCopy(values)};
         }
+
         /*!
          * @brief 对规范的 32 位 CSR 执行带数值的转置。
          *
@@ -472,6 +481,7 @@ namespace emberfield::linalg {
             check(cudaStreamSynchronize(nullptr), "cuSPARSE synchronize");
             return {hostCopy(offsets), hostCopy(indices), hostCopy(values)};
         }
+
         /*!
          * @brief 分阶段计算规范 32 位 CSR 矩阵的乘积 A*B。
          *

@@ -10,6 +10,7 @@
 #include <Core/DataStructure/Mesh/FacetTopology.cuh>
 #include <array>
 #include <limits>
+
 namespace emberfield::fem {
     /**
      * @enum GeometryFrame
@@ -19,6 +20,7 @@ namespace emberfield::fem {
         PlanarXY, //!< 使用 XY 平面坐标。
         SolidXYZ //!< 使用 XYZ 实体坐标。
     };
+
     /**
      * @struct emberfield::fem::GeometryOptions
      * @brief 设置仿射几何准备使用的坐标解释和数值门槛。
@@ -36,6 +38,7 @@ namespace emberfield::fem {
         double normalTolerance_{1e-10}; //!< 单位法向、切向正交及相邻法向反向检查的无量纲容差。
     };
 } // namespace emberfield::fem
+
 namespace emberfield::algorithms::fem {
     /**
      * @struct emberfield::algorithms::fem::AffineGeometryData
@@ -66,6 +69,7 @@ namespace emberfield::algorithms::fem {
             conditionEstimate_{}; //!< Jacobian 的 Frobenius 条件数估计。
         int orientation_{}; //!< 物理映射的定向符号，成功后为 +1 或 -1。
     };
+
     /**
      * @struct emberfield::algorithms::fem::FacetGeometryData
      * @brief 保存母单元一侧的米制顶点、外法向和积分尺度。

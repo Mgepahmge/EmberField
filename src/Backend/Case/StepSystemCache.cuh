@@ -9,6 +9,7 @@
 #pragma once
 #include <Backend/Case/Temporal.cuh>
 #include <Backend/Thermal/LinearSystem/StepPlan.cuh>
+
 /**
  * @brief 热运行内部时间系统缓存。 */
 namespace emberfield::problem::detail {

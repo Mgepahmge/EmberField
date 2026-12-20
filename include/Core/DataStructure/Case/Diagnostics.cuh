@@ -25,6 +25,7 @@ namespace emberfield::problem {
         Error, //!< 导致当前阶段失败的诊断。
         Warning //!< 提醒调用方关注的诊断。
     };
+
     /**
      * @struct emberfield::problem::Diagnostic
      * @brief 保存单条可读且可机器识别的算例诊断。
@@ -44,6 +45,7 @@ namespace emberfield::problem {
         std::optional<std::size_t> line_{}; //!< 一基行号，仅有依据时填写。
         std::optional<std::size_t> column_{}; //!< 一基列号。
     };
+
     /**
      * @struct emberfield::problem::CaseLimits
      * @brief 配置读取与语义校验使用的输入预算。
@@ -60,6 +62,7 @@ namespace emberfield::problem {
         std::size_t maxSelectorDepth_{64}; //!< 选择器递归上限。
         std::size_t maxDiagnostics_{100}; //!< 保存诊断条数上限，至少为1。
     };
+
     /**
      * @class emberfield::problem::Diagnostics
      * @brief 按限额收集诊断并独立记录错误结论。
@@ -111,16 +114,19 @@ namespace emberfield::problem {
          * @throws std::bad_alloc 复制或保存诊断时分配失败，非自合并路径可能留下部分追加结果。
          */
         void append(const Diagnostics& other);
+
         /*!
          * @brief 判断是否记录过错误。
          * @return 包含已保存及超出限额的错误。
          */
         [[nodiscard]] bool hasErrors() const noexcept { return hasErrors_; }
+
         /*!
          * @brief 借用当前保留的诊断数组。
          * @return 按添加顺序排列的数组引用，元素引用可能在随后添加时失效。
          */
         [[nodiscard]] const std::vector<Diagnostic>& entries() const noexcept { return entries_; }
+
         /*!
          * @brief 查询因限额而省略的诊断数。
          * @return 本集合直接省略和从来源合并的条数之和。

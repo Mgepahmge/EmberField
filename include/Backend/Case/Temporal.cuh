@@ -44,6 +44,7 @@ namespace emberfield::problem {
          * @return 热组装计划的共享指针引用。
          */
         const std::shared_ptr<const ThermalAssemblyPlan>& assemblyPlan() const noexcept { return assemblyPlan_; }
+
         /*!
          * @brief 查询可用于切分时间步的事件。
          * @return 分析闭区间内升序去重的秒值数组引用。
@@ -57,6 +58,7 @@ namespace emberfield::problem {
         std::shared_ptr<const ThermalAssemblyPlan> assemblyPlan_; //!< 全部固定离散关联。
         std::vector<double> events_; //!< 闭区间内时间表节点。
     };
+
     /*!
      * @brief 为瞬态算例建立符号映射和时间步切分事件。
      *
@@ -71,6 +73,7 @@ namespace emberfield::problem {
      */
     std::shared_ptr<const ThermalEvolutionPlan>
     buildThermalEvolutionPlan(std::shared_ptr<const PreparedThermalCase> prepared, ThermalAssemblyOptions options = {});
+
     /**
      * @class emberfield::problem::EvaluatedThermalState
      * @brief 拥有时刻参数和计划来源。
@@ -86,26 +89,31 @@ namespace emberfield::problem {
          * @return 所持有的演化计划共享指针引用。
          */
         const std::shared_ptr<const ThermalEvolutionPlan>& plan() const noexcept { return plan_; }
+
         /*!
          * @brief 查询快照时刻。
          * @return 以秒为单位的分析时刻。
          */
         double time() const noexcept { return time_; }
+
         /*!
          * @brief 查询体源取样。
          * @return 按源定义下标排列的取值数组引用。
          */
         const std::vector<double>& sources() const noexcept { return sources_; }
+
         /*!
          * @brief 查询自然边界的主参数样本。
          * @return 按边界定义下标排列的热流或传热系数样本数组引用。
          */
         const std::vector<double>& primary() const noexcept { return primary_; }
+
         /*!
          * @brief 查询对流环境温度样本。
          * @return 按边界定义下标排列的环境温度数组引用。
          */
         const std::vector<double>& ambient() const noexcept { return ambient_; }
+
         /*!
          * @brief 查询约束在快照时刻的规定值。
          * @return 按受约束自由度顺序排列的开尔文温度数组引用。
@@ -123,6 +131,7 @@ namespace emberfield::problem {
             ambient_, //!< 对流环境温度。
             constraints_; //!< 当前规定温度。
     };
+
     /*!
      * @brief 求值指定时刻的热源和边界，并归并约束。
      *
@@ -143,6 +152,7 @@ namespace emberfield::problem {
      * @throws std::overflow_error 插值或相关参数乘积不可表示。
      */
     EvaluatedThermalState evaluateThermalState(std::shared_ptr<const ThermalEvolutionPlan> plan, double time);
+
     /**
      * @class emberfield::problem::ThermalNumericState
      * @brief 持有瞬态组装模型、确切参数快照和矩阵修订。
@@ -163,6 +173,7 @@ namespace emberfield::problem {
             }
             return *model_;
         }
+
         /*!
          * @brief 查询组装使用的确切快照。
          * @return 与 model() 共用的参数快照引用。
@@ -174,6 +185,7 @@ namespace emberfield::problem {
             }
             return *parameters_;
         }
+
         /*!
          * @brief 查询空间矩阵在当前上下文中的修订。
          * @return 本次组装对应的修订号。
@@ -187,6 +199,7 @@ namespace emberfield::problem {
         std::shared_ptr<const EvaluatedThermalState> parameters_; //!< 精确对应参数。
         std::size_t matrixRevision_{}; //!< S版本，不包含dt。
     };
+
     /**
      * @class emberfield::problem::ThermalEvolutionContext
      * @brief 独占瞬态组装缓存并发布可独立保留的设备模型。
@@ -268,6 +281,7 @@ namespace emberfield::problem {
         struct Impl; //!< 内部资源与分类依赖。
         std::unique_ptr<Impl> impl_; //!< 独占缓存。
     };
+
     /**
      * @class emberfield::problem::ThermalTimeCursor
      * @brief 沿名义网格和时变事件提出瞬态候选区间。
@@ -329,6 +343,7 @@ namespace emberfield::problem {
          * @throws std::overflow_error 调度状态不可表示。
          */
         void accept(const TimeStep& step);
+
         /*!
          * @brief 查询事件切分后的计划步数。
          * @return 从起点至终点的计划步数。
@@ -340,6 +355,7 @@ namespace emberfield::problem {
         ThermalScheduleState state_; //!< 借用算法推进的独立状态。
         std::size_t planned_{}; //!< 预检实际步数。
     };
+
     /*!
      * @brief 用前态与候选末态构造时变后向 Euler 系统。
      *

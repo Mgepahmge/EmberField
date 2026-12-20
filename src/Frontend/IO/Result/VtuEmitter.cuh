@@ -34,6 +34,7 @@ namespace emberfield::io::detail {
          * @endcode
          */
         Emitter(std::ostream& stream, bool binary) : stream_(stream), binary_(binary) {}
+
         /*!
          * @brief 编码一个数。
          * @tparam T 算术类型。
@@ -61,6 +62,7 @@ namespace emberfield::io::detail {
             std::copy(bytes.begin(), bytes.end(), buffer_.begin() + static_cast<std::ptrdiff_t>(used_));
             used_ += bytes.size();
         }
+
         /**
          * @brief 写出尾缓冲，无参数无前提。
          * @note 无返回值，IO错误抛异常。

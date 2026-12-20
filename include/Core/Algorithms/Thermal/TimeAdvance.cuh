@@ -10,6 +10,7 @@
 #include <Core/DataStructure/Case/Definition.cuh>
 #include <Core/DataStructure/Thermal/Time.cuh>
 #include <span>
+
 namespace emberfield::algorithms::thermal {
     /*!
      * @brief 从时变源和边界表生成闭区间内的有序事件表。

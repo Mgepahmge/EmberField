@@ -9,6 +9,7 @@
 #pragma once
 #include <Core/Algorithms/Solver/KrylovContracts.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
+
 namespace emberfield::algorithms {
     /**
      * @brief 约束加权 Jacobi 所需的矩阵乘法和逐点更新接口。
@@ -26,6 +27,7 @@ namespace emberfield::algorithms {
         { op.multiply(in, out) } -> std::same_as<void>;
         { op.jacobi(weight, in, in, in, out) } -> std::same_as<void>;
     };
+
     /*!
      * @brief 对已有近似解执行固定次数的加权 Jacobi 平滑。
      *

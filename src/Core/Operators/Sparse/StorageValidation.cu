@@ -8,6 +8,7 @@
 #include <Core/Kernel/Sparse/StorageValidation.cuh>
 #include <Core/Operators/Sparse/StorageValidation.cuh>
 #include <algorithm>
+
 namespace emberfield::operators::storage {
     void validate(std::size_t rows, std::size_t columns, std::size_t count, const void* offsets, const void* indices,
                   bool wide, int* bad) {

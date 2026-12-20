@@ -20,6 +20,7 @@ namespace emberfield::fem {
     enum class BasisFamily {
         ContinuousLagrange //!< 连续 Lagrange 形函数族。
     };
+
     /**
      * @struct emberfield::fem::ElementKey
      * @brief 标识参考拓扑、基函数族及场插值阶次的组合。
@@ -33,6 +34,7 @@ namespace emberfield::fem {
         unsigned order_{1}; //!< 场的插值阶次。
         bool operator==(const ElementKey&) const = default; //!< 完整键值比较。
     };
+
     /**
      * @class emberfield::fem::ReferenceElement
      * @brief 保存参考有限元的插值节点和侧自由度布局。
@@ -63,16 +65,19 @@ namespace emberfield::fem {
          * @return 拓扑、基族与阶次的组合。
          */
         [[nodiscard]] ElementKey key() const noexcept { return key_; }
+
         /*!
          * @brief 读取参考域维数。
          * @return 三角形为 2，四面体为 3。
          */
         [[nodiscard]] unsigned dimension() const noexcept { return dimension_; }
+
         /*!
          * @brief 读取局部自由度数量。
          * @return 三角形为 3，四面体为 4。
          */
         [[nodiscard]] std::size_t dofCount() const noexcept { return interpolationPoints_.size(); }
+
         /*!
          * @brief 借用按局部自由度编号排列的插值点。
          * @return 参考坐标的只读视图，有效期受本对象约束。
@@ -80,11 +85,13 @@ namespace emberfield::fem {
         [[nodiscard]] std::span<const std::array<double, 3>> interpolationPoints() const noexcept {
             return interpolationPoints_;
         }
+
         /*!
          * @brief 读取局部侧数量。
          * @return 三角形为 3，四面体为 4。
          */
         [[nodiscard]] std::size_t facetCount() const noexcept { return facetOffsets_.size() - 1; }
+
         /*!
          * @brief 借用指定侧的有序母单元局部自由度表。
          *
@@ -116,6 +123,7 @@ namespace emberfield::fem {
         std::vector<std::size_t> facetOffsets_; //!< 侧布局的行边界。
         std::vector<std::size_t> facetDofs_; //!< 各侧有序母单元DOF。
     };
+
     /**
      * @struct emberfield::fem::BasisTable
      * @brief 持有同一参考单元在多个点评估的基函数值与参考梯度。
@@ -131,6 +139,7 @@ namespace emberfield::fem {
         std::vector<double> values_; //!< values[q*dofCount+a]。
         std::vector<double> gradients_; //!< gradients[(q*dofCount+a)*dimension+k]，参考梯度。
     };
+
     /*!
      * @brief 按完整键获取可复用的参考有限元目录项。
      * @param[in] key 支持连续 Lagrange 的 P1 三角形和四面体。

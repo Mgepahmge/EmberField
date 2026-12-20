@@ -19,6 +19,7 @@
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <algorithm>
 #include <cmath>
+
 namespace emberfield::systems {
     namespace detail {
         /**
@@ -43,6 +44,7 @@ namespace emberfield::systems {
             static LinearSystem make(Matrix a, Vector<double> b) { return LinearSystem(std::move(a), std::move(b)); }
         };
     } // namespace detail
+
     using algorithms::thermal::validateSystemInput;
 
     void validateSystemValues(const Matrix& spatial, const Vector<double>& load) {
@@ -50,6 +52,7 @@ namespace emberfield::systems {
         validateSystemInput(spatial);
         validateSystemInput(load, spatial.rowCount(), spatial.rowOffsets().deviceId());
     }
+
     void validateTemperatureState(const Vector<double>& x, std::span<const std::uint64_t> dofs,
                                   std::span<const double> values) {
         algorithms::thermal::validateTemperatureState(x, dofs, values);
@@ -66,6 +69,7 @@ namespace emberfield::systems {
         validateSystemInput(load, spatial.rowCount(), spatial.rowOffsets().deviceId());
         return detail::SystemAccess::make(spatial, load);
     }
+
     LinearSystem buildBackwardEulerSystem(const Matrix& spatial, const Matrix& capacity, const Vector<double>& load,
                                           const Vector<double>& previous, double dt) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::systems::buildBackwardEulerSystem", emberfield::NvtxColor::Cyan);
@@ -93,6 +97,7 @@ namespace emberfield::systems {
         algorithms::thermal::assembleBackwardEulerRhs(operations, load, previous, rhs, status.data(), verify);
         return detail::SystemAccess::make(std::move(a), std::move(rhs));
     }
+
     LinearSystem applyDirichlet(const LinearSystem& system, std::span<const std::uint64_t> dofs,
                                 std::span<const double> values) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::systems::applyDirichlet", emberfield::NvtxColor::Cyan);
@@ -134,6 +139,7 @@ namespace emberfield::systems {
             std::vector<std::uint64_t> dofs_; //!< 固定有序约束集合。
             CudaBuffer<unsigned char> mask_; //!< 固定约束掩码。
             CudaBuffer<double> prescribed_; //!< 当前稠密g暂存。
+
             /*!
              * @brief 创建固定矩阵和资源。
              * @param[in] spatial S。
@@ -178,10 +184,13 @@ namespace emberfield::systems {
                 prescribed_ = CudaBuffer<double>(n);
             }
         };
+
         BackwardEulerPlan::BackwardEulerPlan(const Matrix& spatial, const Matrix& capacity, double dt,
                                              std::span<const std::uint64_t> dofs) :
             impl_(std::make_unique<Impl>(spatial, capacity, dt, dofs)) {}
+
         BackwardEulerPlan::~BackwardEulerPlan() noexcept = default;
+
         LinearSystem BackwardEulerPlan::build(const Vector<double>& load, const Vector<double>& previous,
                                               std::span<const double> prescribed) {
             EMBERFIELD_NVTX_SCOPE("emberfield::systems::detail::BackwardEulerPlan::build");

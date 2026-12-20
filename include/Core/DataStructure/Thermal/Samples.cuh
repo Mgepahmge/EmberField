@@ -7,6 +7,7 @@
  */
 #pragma once
 #include <cstdint>
+
 namespace emberfield::thermal {
     /**
      * @struct emberfield::thermal::P1CellSample
@@ -30,6 +31,7 @@ namespace emberfield::thermal {
         double capacity_; //!< 体热容，单位 J/(m³·K)，稳态取零。
         double source_; //!< 本单元累计体热源密度，单位 W/m³。
     };
+
     /**
      * @struct emberfield::thermal::P1CellValue
      * @brief 保存一个 P1 单元的温度梯度、热流密度和体积分。
@@ -47,6 +49,7 @@ namespace emberfield::thermal {
         double integral_; //!< 温度的体积分，单位 K·m³。
         double energy_; //!< 温度体积分乘体热容，单位 J。
     };
+
     /**
      * @struct emberfield::thermal::BoundaryPowerSample
      * @brief 按常数项与节点温度权重表示单个自然边界侧的外向功率。
@@ -66,6 +69,7 @@ namespace emberfield::thermal {
         unsigned count_; //!< 有效迹项数，线性边为 2，线性三角形侧为 3。
         double constant_; //!< 与节点温度无关的功率项，单位 W。
     };
+
     /**
      * @struct emberfield::thermal::RegionStatistics
      * @brief 保存选定单元集合上的温度极值和可相加的体积积分。
@@ -81,6 +85,7 @@ namespace emberfield::thermal {
             energy_, //!< 区域储热量之和，单位 J。
             volume_; //!< 区域各单元物理体积之和，单位 m³。
     };
+
     /**
      * @struct emberfield::thermal::TemperatureSample
      * @brief 保存用节点温度计算单个探针值的稀疏插值权重。

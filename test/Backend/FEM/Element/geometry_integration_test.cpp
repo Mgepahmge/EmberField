@@ -10,7 +10,6 @@ namespace {
     using namespace fem;
     using namespace integrationfixture;
 
-
     EvaluationCode error(mesh::MeshData m, GeometryOptions o = {}) {
         try {
             auto unused = geometry(std::move(m), o);
@@ -21,6 +20,7 @@ namespace {
         }
         return EvaluationCode::CoordinateRange;
     }
+
     TEST(Geometry, UnitTriangleAndTetrahedron) {
         for (unsigned d : {2U, 3U}) {
             GeometryOptions o;
@@ -40,6 +40,7 @@ namespace {
             }
         }
     }
+
     TEST(Geometry, NonsymmetricShearUsesInverseTranspose) {
         auto m = data();
         m.nodes_[0].position_ = {5, -3, 0};
@@ -63,6 +64,7 @@ namespace {
             }
         }
     }
+
     TEST(Geometry, ZeroLeadingPivotIsInvertible) {
         auto m = data();
         std::swap(m.nodes_[1].position_, m.nodes_[2].position_);
@@ -70,6 +72,7 @@ namespace {
         EXPECT_EQ(p->cells()[0].orientation(), -1);
         EXPECT_DOUBLE_EQ(p->cells()[0].measure(), 0.5);
     }
+
     TEST(Geometry, ScaleAppliedOnceAndPlanarityInMeters) {
         auto m = data();
         for (auto& n : m.nodes_) {
@@ -88,6 +91,7 @@ namespace {
         m.nodes_[0].position_[2] = 1e-5;
         EXPECT_EQ(error(m, o), EvaluationCode::NonplanarCell);
     }
+
     TEST(Geometry, SmallWellShapedCellsRemainValid) {
         auto m = data();
         for (auto& n : m.nodes_) {
@@ -98,6 +102,7 @@ namespace {
         auto p = geometry(m);
         EXPECT_NEAR(p->cells()[0].measure() / 1e-200, 0.5, 1e-14);
     }
+
     TEST(Geometry, DegenerateAndUnrepresentableMeasureFail) {
         auto m = data();
         m.nodes_[2].position_ = {2, 0, 0};
@@ -110,6 +115,7 @@ namespace {
         }
         EXPECT_EQ(error(m), EvaluationCode::NumericalUnderflow);
     }
+
     TEST(Geometry, ConditionThresholdAndOptionsAreEnforced) {
         auto m = data();
         m.nodes_[2].position_[1] = 1e-5;
@@ -122,6 +128,7 @@ namespace {
         EXPECT_THROW(geometry(m, o), std::invalid_argument);
         EXPECT_THROW(buildPreparedGeometry({}, {}), std::invalid_argument);
     }
+
     TEST(Geometry, CoordinateScalingOverflowFails) {
         auto m = data();
         m.nodes_[1].position_[0] = std::numeric_limits<double>::max();
@@ -129,6 +136,7 @@ namespace {
         o.coordinateScale_ = 2;
         EXPECT_EQ(error(m, o), EvaluationCode::CoordinateRange);
     }
+
     TEST(Geometry, EveryFacetNormalPointsOutwardAndTraceOrderIsPreserved) {
         for (unsigned d : {2U, 3U}) {
             auto m = data(d);
@@ -177,6 +185,7 @@ namespace {
             }
         }
     }
+
     TEST(Geometry, AdjacentCellsHaveOppositeNormalsAndInternalSideIsRejected) {
         auto m = data();
         m.nodes_.push_back({80, {1, 1, 0}, {}, {}});
@@ -196,6 +205,7 @@ namespace {
         m.nodes_[3].position_ = {0.1, 0.1, 0};
         EXPECT_EQ(error(m), EvaluationCode::InconsistentNeighbors);
     }
+
     TEST(Geometry, NonmanifoldFacetFails) {
         auto m = data();
         m.nodes_.push_back({80, {1, 1, 0}, {}, {}});
@@ -206,6 +216,7 @@ namespace {
         b.nodes_ = {0, 1, 2, 1, 3, 2, 1, 4, 2};
         EXPECT_EQ(error(m), EvaluationCode::NonmanifoldTopology);
     }
+
     TEST(Geometry, CountBudgetsAndIndexFailures) {
         auto s = space();
         EXPECT_THROW(buildPreparedGeometry(s, {}, 1, 2), EvaluationError);
@@ -216,7 +227,6 @@ namespace {
         EXPECT_THROW(evaluateCellIntegration({}, 0), std::invalid_argument);
     }
 
-
     double factorial(unsigned n) {
         double f = 1;
         for (unsigned i = 2; i <= n; ++i) {
@@ -224,6 +234,7 @@ namespace {
         }
         return f;
     }
+
     TEST(Quadrature, AllMonomialsThroughDegreeTwoMatchAnalyticMoments) {
         for (unsigned d : {1U, 2U, 3U}) {
             auto family = d == 1 ? mesh::CellFamily::Segment
@@ -245,12 +256,14 @@ namespace {
             }
         }
     }
+
     TEST(Quadrature, RequestsReportActualDegreeAndRejectUnsupported) {
         EXPECT_EQ(quadratureRule(mesh::CellFamily::Triangle, 0).exactDegree(), 1);
         EXPECT_EQ(quadratureRule(mesh::CellFamily::Triangle, 1).points().size(), 1);
         EXPECT_THROW(quadratureRule(mesh::CellFamily::Triangle, 3), std::invalid_argument);
         EXPECT_THROW(quadratureRule(mesh::CellFamily::Hexahedron, 2), std::invalid_argument);
     }
+
     TEST(Integration, OwnsTablesAfterGeometryIsReleasedAndAllowsConcurrentQueries) {
         auto p = geometry(data());
         auto t = evaluateCellIntegration(p, 0);

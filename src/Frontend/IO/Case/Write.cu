@@ -13,12 +13,14 @@
 #include <cmath>
 #include <picojson.h>
 #include "Utf8Path.cuh"
+
 namespace emberfield::io {
     namespace {
         using J = picojson::value;
         using O = picojson::object;
         using A = picojson::array;
         using namespace problem;
+
         /*!
          * @brief 整数直接序列化，避免double。
          * @param[in] n 无符号整数。
@@ -35,6 +37,7 @@ namespace emberfield::io {
             }
             return J(static_cast<std::int64_t>(n));
         }
+
         /*!
          * @brief 标量场回显。
          * @param[in] s 常量场。
@@ -84,6 +87,7 @@ namespace emberfield::io {
             }
             return J(std::move(object));
         }
+
         /*!
          * @brief 选择器递归回显。
          * @param[in] r 有限深度树。
@@ -121,6 +125,7 @@ namespace emberfield::io {
             return J(o);
         }
     } // namespace
+
     std::string serializeCase(const CaseDocument& c) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::serializeCase", emberfield::NvtxColor::Orange);
         if (validateCase(c).hasErrors()) {

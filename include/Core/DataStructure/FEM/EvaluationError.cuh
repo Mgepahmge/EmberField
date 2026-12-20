@@ -42,6 +42,7 @@ namespace emberfield::fem {
      * @return 静态字符串，未知枚举值对应 EVALUATION_UNKNOWN。
      */
     [[nodiscard]] const char* evaluationCodeName(EvaluationCode code) noexcept;
+
     /**
      * @class emberfield::fem::EvaluationError
      * @brief 保存有限元计算失败的类别、阶段和可选定位信息。
@@ -68,31 +69,37 @@ namespace emberfield::fem {
                         std::optional<std::size_t> quadraturePoint = {}, std::optional<std::size_t> localDof = {}) :
             std::runtime_error(std::move(message)), code_(code), stage_(stage), cell_(cell), localSide_(localSide),
             quadraturePoint_(quadraturePoint), localDof_(localDof) {}
+
         /*!
          * @brief 读取异常的错误分类。
          * @return 构造时保存的错误类别。
          */
         [[nodiscard]] EvaluationCode code() const noexcept { return code_; }
+
         /*!
          * @brief 读取失败的计算阶段。
          * @return 构造时保存的阶段。
          */
         [[nodiscard]] EvaluationStage stage() const noexcept { return stage_; }
+
         /*!
          * @brief 取得关联的母单元。
          * @return 可选的网格单元身份值。
          */
         [[nodiscard]] auto cell() const noexcept { return cell_; }
+
         /*!
          * @brief 取得关联的局部侧。
          * @return 有依据时返回零基局部侧号。
          */
         [[nodiscard]] auto localSide() const noexcept { return localSide_; }
+
         /*!
          * @brief 取得关联的求积点。
          * @return 有依据时返回零基求积点索引。
          */
         [[nodiscard]] auto quadraturePoint() const noexcept { return quadraturePoint_; }
+
         /*!
          * @brief 取得关联的局部自由度。
          * @return 有依据时返回零基局部自由度索引。

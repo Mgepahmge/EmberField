@@ -169,6 +169,7 @@ namespace emberfield {
                 residual_, //!< 原系统的真实残差。
                 correction_, //!< 预条件残差。
                 direction_; //!< 多项式递推的校正方向。
+
             /**
              * @brief 在矩阵设备建立迭代上下文与独立工作向量。
              * @param[in] matrix 输入 CSR 系数矩阵。

@@ -12,6 +12,7 @@
 #include <Core/DataStructure/Case/Definition.cuh>
 #include <Core/DataStructure/Solver/IterationObserver.cuh>
 #include <memory>
+
 namespace emberfield::problem {
     /**
      * @class emberfield::problem::SolveSession

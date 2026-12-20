@@ -17,6 +17,7 @@
 #include <concepts>
 #include <cstddef>
 #include <stdexcept>
+
 namespace emberfield::algorithms::multigrid {
     /**
      * @brief V 单次递归、W 两次递归、F 嵌套迭代后 V 修正。
@@ -43,6 +44,7 @@ namespace emberfield::algorithms::multigrid {
         operations.restrictResidual(level);
         operations.prolong(level);
     };
+
     /*!
      * @brief 在调用方已准备的层资源上执行一次 V、W 或 F 循环。
      *

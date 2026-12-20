@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+
 namespace emberfield::kernels::local {
     using preconditioner::detail::BlockAction;
     using sparse::indexAt;

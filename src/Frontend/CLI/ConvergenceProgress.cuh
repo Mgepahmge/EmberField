@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+
 /**
  * @brief EmberField终端观察与进度接口，不持有数值资源。 */
 namespace emberfield::cli {
@@ -30,6 +31,7 @@ namespace emberfield::cli {
          * @endcode
          */
         void reset() noexcept { *this = ConvergenceProgress{}; }
+
         /*!
          * @brief 更新残差展示。
          * @param[in] info 已有求解标量。
@@ -66,6 +68,7 @@ namespace emberfield::cli {
                                        0.0, 1.0);
             }
         }
+
         /*!
          * @brief 数值验收通过，无参数无前提无返回。
          * @code
@@ -73,12 +76,19 @@ namespace emberfield::cli {
          * @endcode
          */
         void accept() noexcept { accepted_ = true; }
+
         std::optional<double> fraction() const noexcept { return fraction_; } //!< 查询比例，无参数无前提。
+
         std::optional<double> residual() const noexcept { return residual_; } //!< 查询残差，无参数无前提。
+
         std::optional<double> tolerance() const noexcept { return tolerance_; } //!< 查询阈值，无参数无前提。
+
         int iteration() const noexcept { return iteration_; } //!< 查询轮号，无参数无前提。
+
         ResidualKind residualKind() const noexcept { return residualKind_; } //!< 查询来源，无参数无前提。
+
         std::optional<SolveStatus> status() const noexcept { return status_; } //!< 查询终止报告，无参数无前提。
+
         bool accepted() const noexcept { return accepted_; } //!< 查询验收，无参数无前提。
     private:
         std::optional<double> firstResidual_, //!< 首次有效残差。

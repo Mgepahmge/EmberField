@@ -31,29 +31,48 @@ namespace emberfield::expression::detail {
     using token = pad<one<C>, ascii::space>;
     struct expression;
     struct unary;
+
     struct identifier : plus<ascii::alpha> {};
+
     struct exponent : seq<one<'e', 'E'>, opt<one<'+', '-'>>, plus<ascii::digit>> {};
+
     struct number
         : seq<sor<seq<plus<ascii::digit>, opt<one<'.'>, star<ascii::digit>>>, seq<one<'.'>, plus<ascii::digit>>>,
               opt<exponent>> {};
+
     struct callName : identifier {};
+
     struct argumentSeparator : token<','> {};
+
     struct call : if_must<at<seq<pad<identifier, ascii::space>, token<'('>>>, pad<callName, ascii::space>, token<'('>,
                           expression, opt<if_must<argumentSeparator, expression>>, token<')'>> {};
+
     struct symbol : identifier {};
+
     struct primary
         : sor<if_must<token<'('>, expression, token<')'>>, call, pad<number, ascii::space>, pad<symbol, ascii::space>> {
     };
+
     struct raised : if_must<token<'^'>, unary> {};
+
     struct power : seq<primary, opt<raised>> {};
+
     struct negative : if_must<token<'-'>, unary> {};
+
     struct unary : sor<negative, if_must<token<'+'>, unary>, power> {};
+
     struct mul : if_must<token<'*'>, unary> {};
+
     struct div : if_must<token<'/'>, unary> {};
+
     struct product : seq<unary, star<sor<mul, div>>> {};
+
     struct add : if_must<token<'+'>, product> {};
+
     struct sub : if_must<token<'-'>, product> {};
+
     struct expression : seq<product, star<sor<add, sub>>> {};
+
     struct grammar : must<pad<expression, ascii::space>, eof> {};
 
     /**
@@ -65,9 +84,11 @@ namespace emberfield::expression::detail {
         Op op; //!< 完成调用匹配时追加的后缀运算码。
         int arity; //!< 要求的实参数量，取 1 或 2。
     };
+
     constexpr Function functions[]{{"sin", Op::sine, 1},      {"cos", Op::cosine, 1},      {"tan", Op::tangent, 1},
                                    {"log", Op::logarithm, 1}, {"exp", Op::exponential, 1}, {"sqrt", Op::root, 1},
                                    {"abs", Op::absolute, 1},  {"min", Op::minimum, 2},     {"max", Op::maximum, 2}};
+
     /**
      * @struct State
      * @brief 保存一次 PEGTL 匹配的形参及指令生成状态。
@@ -79,6 +100,7 @@ namespace emberfield::expression::detail {
     struct State {
         std::string_view argument; //!< 借用的形参名，用于识别唯一可变符号。
         std::vector<Instruction> code; //!< 正在生成的后缀指令，尚未进行常量折叠。
+
         /**
          * @struct Call
          * @brief 记录一个正在匹配的函数调用。
@@ -87,14 +109,19 @@ namespace emberfield::expression::detail {
             const Function* function; //!< 借用的内置函数表项。
             int arity; //!< 已计入的实参数量。识别逗号时递增。
         };
+
         std::vector<Call> calls; //!< 未闭合的调用，栈顶对应当前最内层调用。
     };
+
     template <class Rule>
     struct Action : nothing<Rule> {};
+
     template <>
     struct Action<expression> : limit_depth<maxNesting> {};
+
     template <>
     struct Action<unary> : limit_depth<maxNesting> {};
+
     /**
      * @struct Emit
      * @brief 在规则完整匹配后追加固定操作码。
@@ -108,18 +135,25 @@ namespace emberfield::expression::detail {
          */
         static void apply0(State& state) { state.code.push_back({Operation}); }
     };
+
     template <>
     struct Action<raised> : Emit<Op::power> {};
+
     template <>
     struct Action<negative> : Emit<Op::negate> {};
+
     template <>
     struct Action<mul> : Emit<Op::multiply> {};
+
     template <>
     struct Action<div> : Emit<Op::divide> {};
+
     template <>
     struct Action<add> : Emit<Op::add> {};
+
     template <>
     struct Action<sub> : Emit<Op::subtract> {};
+
     template <>
     struct Action<number> {
         /*!
@@ -138,6 +172,7 @@ namespace emberfield::expression::detail {
             state.code.push_back({Op::literal, value});
         }
     };
+
     template <>
     struct Action<symbol> {
         /*!
@@ -162,6 +197,7 @@ namespace emberfield::expression::detail {
             }
         }
     };
+
     template <>
     struct Action<callName> {
         /*!
@@ -180,6 +216,7 @@ namespace emberfield::expression::detail {
             throw parse_error("unknown function", in);
         }
     };
+
     template <>
     struct Action<argumentSeparator> {
         /*!
@@ -188,6 +225,7 @@ namespace emberfield::expression::detail {
          */
         static void apply0(State& state) { ++state.calls.back().arity; }
     };
+
     template <>
     struct Action<call> {
         /*!

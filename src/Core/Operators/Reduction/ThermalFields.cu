@@ -14,11 +14,14 @@
 #include <Core/Kernel/Reduction/ThermalFields.cuh>
 #include <Core/Operators/Reduction/ThermalFields.cuh>
 #include <algorithm>
+
 namespace emberfield::operators::fields {
     namespace {
         unsigned grid(std::size_t n) { return static_cast<unsigned>((n + 255) / 256); }
     } // namespace
+
     using namespace thermal;
+
     void interpolateKernel(const TemperatureSample* samples, std::size_t n, const double* temperature, double* out) {
         if (n == 0) {
             return;

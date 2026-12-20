@@ -55,6 +55,7 @@ namespace emberfield {
          * @brief 构造形状为 0 × 0 的空矩阵。
          */
         DenseMatrix() = default;
+
         /*!
          * @brief 按给定形状分配未初始化的行主序矩阵。
          *
@@ -70,6 +71,7 @@ namespace emberfield {
          */
         DenseMatrix(std::size_t rows, std::size_t columns, MemoryStrategy strategy = GlobalMemory{}) :
             rowCount_(rows), columnCount_(columns), values_(detail::checkedProduct(rows, columns), strategy) {}
+
         /*!
          * @brief 在来源设备上深复制存储与策略。
          * @param[in] other 来源对象。
@@ -78,11 +80,13 @@ namespace emberfield {
          * @throws std::runtime_error 复制 Mapped 分配时所属设备不支持映射。
          */
         DenseMatrix(const DenseMatrix& other) = default;
+
         /*!
          * @brief 接管来源存储的所有权。
          * @param[in,out] other 来源对象，转移后恢复为默认空矩阵。
          */
         DenseMatrix(DenseMatrix&& other) noexcept { swap(other); }
+
         /*!
          * @brief 以来源副本替换当前存储。
          *
@@ -102,6 +106,7 @@ namespace emberfield {
             }
             return *this;
         }
+
         /*!
          * @brief 接管来源并释放当前存储。
          * @param[in,out] other 所有权来源，自移动时保留当前内容。
@@ -115,6 +120,7 @@ namespace emberfield {
             }
             return *this;
         }
+
         /*!
          * @brief 交换完整存储状态和所有权。
          * @param[in,out] other 参与交换的对象。
@@ -125,6 +131,7 @@ namespace emberfield {
             std::swap(columnCount_, other.columnCount_);
             values_.swap(other.values_);
         }
+
         /*!
          * @brief 将同形状矩阵复制到当前分配。
          *
@@ -142,6 +149,7 @@ namespace emberfield {
             }
             values_.copyDataFrom(other.values_);
         }
+
         /*!
          * @brief 迁移矩阵存储至指定内存策略。
          *
@@ -155,6 +163,7 @@ namespace emberfield {
          * @throws std::runtime_error 需要建立 Mapped 分配且目标设备不支持映射。
          */
         void changeMemoryType(MemoryStrategy strategy) { values_.changeMemoryType(strategy); }
+
         /*!
          * @brief 导入矩阵的全部行主序元素。
          *
@@ -168,6 +177,7 @@ namespace emberfield {
          * @throws std::length_error 主机范围换算为字节时溢出。
          */
         void copyFromHost(std::span<const T> values) { values_.copyFromHost(values); }
+
         /*!
          * @brief 用连续缓冲区覆盖矩阵元素。
          *
@@ -179,6 +189,7 @@ namespace emberfield {
          * @throws CudaError 设备切换或 CUDA 复制失败。
          */
         void copyValuesFrom(const CudaBuffer<T>& values) { values_.copyDataFrom(values); }
+
         /*!
          * @brief 导出矩阵的全部行主序元素。
          *
@@ -192,26 +203,31 @@ namespace emberfield {
          * @throws std::length_error 主机范围换算为字节时溢出。
          */
         void copyToHost(std::span<T> values) const { values_.copyToHost(values); }
+
         /*!
          * @brief 查询矩阵行数。
          * @return 构造或赋值确定的逻辑行数。
          */
         [[nodiscard]] std::size_t rowCount() const noexcept { return rowCount_; }
+
         /*!
          * @brief 查询矩阵列数。
          * @return 构造或赋值确定的逻辑列数。
          */
         [[nodiscard]] std::size_t columnCount() const noexcept { return columnCount_; }
+
         /*!
          * @brief 借用底层元素缓冲区。
          * @return 行主序缓冲区的常量引用。
          */
         [[nodiscard]] const CudaBuffer<T>& values() const noexcept { return values_; }
+
         /*!
          * @brief 查询分配策略的类别。
          * @return 当前 MemoryType，空存储也保留类别。
          */
         [[nodiscard]] MemoryType memoryType() const noexcept { return values_.memoryType(); }
+
         /*!
          * @brief 借用分配所属设备可访问的地址。
          * @return 可写设备地址，空存储返回 nullptr。
@@ -219,6 +235,7 @@ namespace emberfield {
          * @throws CudaError Mapped 地址查询或设备切换失败。
          */
         [[nodiscard]] T* deviceData() { return values_.deviceData(); }
+
         /*!
          * @brief 借用分配所属设备可访问的地址。
          * @return 只读设备地址，空存储返回 nullptr。
@@ -226,6 +243,7 @@ namespace emberfield {
          * @throws CudaError Mapped 地址查询或设备切换失败。
          */
         [[nodiscard]] const T* deviceData() const { return values_.deviceData(); }
+
         /*!
          * @brief 取得指定位置的可写主机元素引用。
          *
@@ -237,6 +255,7 @@ namespace emberfield {
          * @throws std::logic_error 索引有效但存储为 Global。
          */
         T& at(std::size_t row, std::size_t column) { return const_cast<T&>(std::as_const(*this).at(row, column)); }
+
         /*!
          * @brief 取得指定位置的只读主机元素引用。
          *

@@ -22,6 +22,7 @@ namespace emberfield::thermal::detail {
         std::vector<mesh::CellRef> cells_; //!< 每行母元。
         std::vector<std::optional<std::size_t>> sides_; //!< 侧批局部侧，体批为空。
     };
+
     /*!
      * @brief 检查CUDA操作。
      * @param[in] status 返回码。
@@ -37,6 +38,7 @@ namespace emberfield::thermal::detail {
             throw CudaError(status, operation);
         }
     }
+
     /*!
      * @brief 数组大小受检乘法。
      * @param[in] a 大小。
@@ -60,6 +62,7 @@ namespace emberfield::thermal::detail {
     template <class Table>
     concept GpuIntegrationTable =
         std::same_as<Table, fem::CellIntegrationData> || std::same_as<Table, fem::FacetIntegrationData>;
+
     /**
      * @class emberfield::thermal::detail::GpuBatchAccess
      * @brief 内部接管与调度器，公共入口不暴露设备几何的可写指针。
@@ -138,6 +141,7 @@ namespace emberfield::thermal::detail {
             batch.identity_ = std::move(identity);
             return batch;
         }
+
         /*!
          * @brief 校验设备和运行样本。
          * @param[in] b 几何批。
@@ -174,6 +178,7 @@ namespace emberfield::thermal::detail {
                 }
             }
         }
+
         /*!
          * @brief 创建空输出设备方阵批。
          * @param[in] b 来源。
@@ -191,6 +196,7 @@ namespace emberfield::thermal::detail {
             r.values_ = CudaBuffer<double>(emberfield::detail::checkedProduct(b.count_, b.dofs_ * b.dofs_));
             return r;
         }
+
         /*!
          * @brief 创建空输出设备向量批。
          * @param[in] b 来源。
@@ -208,6 +214,7 @@ namespace emberfield::thermal::detail {
             r.values_ = CudaBuffer<double>(emberfield::detail::checkedProduct(b.count_, b.dofs_));
             return r;
         }
+
         /*!
          * @brief 同源性检查。
          * @param[in] b 来源。
@@ -229,6 +236,7 @@ namespace emberfield::thermal::detail {
                 throw std::invalid_argument("当前设备与GPU批不同");
             }
         }
+
         /*!
          * @brief 将设备积分状态转换为带网格定位的异常。
          *
@@ -258,6 +266,7 @@ namespace emberfield::thermal::detail {
                 }
             }
         }
+
         /*!
          * @brief 启动一个独立积分算子。
          * @param[in] b 来源。
@@ -276,6 +285,7 @@ namespace emberfield::thermal::detail {
         static void run(const GpuElementBatch& b, int op, std::span<const double> coefficient,
                         std::span<const double> ambient, std::span<const double> scales, GpuLocalMatrixBatch* matrix,
                         GpuLocalVectorBatch* vector);
+
         /*!
          * @brief 组合对流。
          * @param[in] m 矩阵。
@@ -289,6 +299,7 @@ namespace emberfield::thermal::detail {
         static GpuConvectionBatch convection(GpuLocalMatrixBatch m, GpuLocalVectorBatch f) {
             return GpuConvectionBatch(std::move(m), std::move(f));
         }
+
         /*!
          * @brief 设备端相加。
          * @param[in] b 来源。

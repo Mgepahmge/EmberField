@@ -9,6 +9,7 @@
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <Core/Operators/Sparse/CsrFactory.cuh>
 #include <Core/Operators/Sparse/StorageValidation.cuh>
+
 namespace emberfield::detail {
     void validateDeviceCsr(std::size_t rows, std::size_t columns, std::size_t count, const void* offsets,
                            const void* indices, bool wide, int device) {

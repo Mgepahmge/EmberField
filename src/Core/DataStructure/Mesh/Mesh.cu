@@ -36,6 +36,7 @@ namespace emberfield::mesh {
                 throw std::invalid_argument(message);
             }
         }
+
         /*!
          * @brief 检查实体键。
          * @param[in] key 实体身份。
@@ -48,6 +49,7 @@ namespace emberfield::mesh {
         void validateKey(EntityKey key) {
             require(key.dimension_ >= 0 && key.dimension_ <= 3 && key.tag_ >= 0, "Invalid mesh entity key");
         }
+
         /*!
          * @brief 检查浮点样本。
          * @param[in] values 数值视图。
@@ -63,6 +65,7 @@ namespace emberfield::mesh {
             }
         }
     } // namespace
+
     Mesh::Mesh(MeshData data) : data_(std::move(data)) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::mesh::Mesh::Mesh", emberfield::NvtxColor::SkyBlue);
         nodeIndices_.reserve(data_.nodes_.size());
@@ -212,7 +215,9 @@ namespace emberfield::mesh {
             }
         }
     }
+
     Mesh::Mesh(Mesh&& other) noexcept { swap(other); }
+
     Mesh& Mesh::operator=(const Mesh& other) {
         if (this != &other) {
             Mesh copy(other);
@@ -220,6 +225,7 @@ namespace emberfield::mesh {
         }
         return *this;
     }
+
     Mesh& Mesh::operator=(Mesh&& other) noexcept {
         if (this != &other) {
             Mesh moved(std::move(other));
@@ -227,12 +233,15 @@ namespace emberfield::mesh {
         }
         return *this;
     }
+
     void Mesh::swap(Mesh& other) noexcept {
         using std::swap;
         swap(data_, other.data_);
         nodeIndices_.swap(other.nodeIndices_);
     }
+
     Index Mesh::nodeIndex(Tag tag) const { return nodeIndices_.at(tag); }
+
     std::span<const Index> Mesh::connectivity(Index block, Index element) const {
         const auto& b = data_.elements_.at(block);
         if (element >= b.tags_.size()) {

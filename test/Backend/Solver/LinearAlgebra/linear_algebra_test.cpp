@@ -4,11 +4,9 @@
 #include <gtest/gtest.h>
 #include <vector>
 
-
 namespace {
     using namespace emberfield;
     namespace la = emberfield::linalg;
-
 
     template <la::Scalar T>
     class LinearAlgebraTest : public ::testing::Test {
@@ -22,9 +20,9 @@ namespace {
             ASSERT_EQ(cudaSetDevice(0), cudaSuccess);
         }
     };
+
     using Precisions = ::testing::Types<float, double>;
     TYPED_TEST_SUITE(LinearAlgebraTest, Precisions);
-
 
     std::vector<MemoryStrategy> supportedStrategies() {
         std::vector<MemoryStrategy> result{GlobalMemory{}, PinnedMemory{}};
@@ -38,7 +36,6 @@ namespace {
         return result;
     }
 
-
     template <la::Scalar T>
     void expectValues(const CudaBuffer<T>& buffer, std::initializer_list<T> expected) {
         std::vector<T> actual(buffer.size());
@@ -51,12 +48,10 @@ namespace {
         }
     }
 
-
     template <la::Scalar T>
     void expectValues(const Vector<T>& vector, std::initializer_list<T> expected) {
         expectValues(vector.values(), expected);
     }
-
 
     template <la::Scalar T, CsrIndex I>
     void expectSparse(const CsrMatrix<T, I>& matrix, std::initializer_list<T> expected) {
@@ -77,7 +72,6 @@ namespace {
             EXPECT_NEAR(actual[index++], value, tolerance);
         }
     }
-
 
     TYPED_TEST(LinearAlgebraTest, vectorArithmetic) {
         using T = TypeParam;
@@ -111,7 +105,6 @@ namespace {
             }
         }
     }
-
 
     TYPED_TEST(LinearAlgebraTest, denseArithmetic) {
         using T = TypeParam;
@@ -148,7 +141,6 @@ namespace {
             EXPECT_THROW(a / 0, std::domain_error);
         }
     }
-
 
     template <la::Scalar T, CsrIndex I>
     void checkSparse(MemoryStrategy strategy) {
@@ -187,14 +179,12 @@ namespace {
         EXPECT_THROW(a / 0, std::domain_error);
     }
 
-
     TYPED_TEST(LinearAlgebraTest, sparseArithmetic) {
         for (const auto& strategy : supportedStrategies()) {
             checkSparse<TypeParam, std::int32_t>(strategy);
             checkSparse<TypeParam, std::int64_t>(strategy);
         }
     }
-
 
     TYPED_TEST(LinearAlgebraTest, zeroDimensions) {
         using T = TypeParam;
@@ -227,7 +217,6 @@ namespace {
         expectSparse<T, int>(one * disjoint, {0, 0, 0, 0});
     }
 
-
     TEST(LinearAlgebraValidation, invalidShapes) {
         Vector<double> x, y;
         EXPECT_THROW(x / 0, std::domain_error);
@@ -241,7 +230,6 @@ namespace {
         CsrMatrix<double> sparse;
         EXPECT_THROW(sparse * b, std::invalid_argument);
     }
-
 
     TYPED_TEST(LinearAlgebraTest, deviceOwnership) {
         using T = TypeParam;

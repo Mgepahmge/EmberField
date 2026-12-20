@@ -27,6 +27,7 @@ namespace emberfield::execution {
             throw CudaError(status, operation);
         }
     }
+
     /*!
      * @brief 把 cuBLAS 失败状态转换为带调用位置的异常。
      *
@@ -39,6 +40,7 @@ namespace emberfield::execution {
             throw std::runtime_error(std::string(operation) + ": cuBLAS status " + std::to_string(status));
         }
     }
+
     /*!
      * @brief 把 cuSPARSE 失败状态转换为带库错误文本的异常。
      *
@@ -86,6 +88,7 @@ namespace emberfield::execution {
          * @throws CudaError 查询当前设备失败。
          */
         LibraryResource() { check(cudaGetDevice(&device_), "cudaGetDevice"); }
+
         LibraryResource(const LibraryResource&) = delete; //!< 禁止复制资源所有权。
         LibraryResource& operator=(const LibraryResource&) = delete; //!< 禁止复制赋值。
 
@@ -107,12 +110,14 @@ namespace emberfield::execution {
                 }
             }
         }
+
         /*!
          * @brief 借出供对应库创建函数写入的句柄槽。
          * @pre 句柄槽为空，当前设备与构造时一致。
          * @return 指向内部句柄槽的可写指针，所有者须覆盖创建调用。
          */
         T* address() noexcept { return &value_; }
+
         /*!
          * @brief 借用库句柄或描述符。
          * @return 当前存放的句柄，尚未创建时为空。
@@ -161,6 +166,7 @@ namespace emberfield::execution {
                 check(cublasSetMathMode(handle_.get(), CUBLAS_PEDANTIC_MATH), "cublasSetMathMode");
             }
         }
+
         /*!
          * @brief 取得供 Core BLAS 运算借用的底层句柄。
          * @return cuBLAS 句柄，在所有者释放之前有效。
@@ -216,6 +222,7 @@ namespace emberfield::execution {
          * @throws std::runtime_error cuSPARSE 创建失败。
          */
         SparseHandle() { check(cusparseCreate(handle_.address()), "cusparseCreate"); }
+
         /*!
          * @brief 取得供 Core 稀疏原语借用的底层句柄。
          * @return 与当前资源关联的非拥有句柄，由所有者的生命周期限制。

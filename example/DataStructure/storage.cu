@@ -5,7 +5,6 @@
 #include <array>
 #include <iostream>
 
-
 namespace {
 
 
@@ -16,14 +15,12 @@ namespace {
         }
     }
 
-
     void checkCuda(cudaError_t result, const char* operation) {
         if (result != cudaSuccess) {
             throw emberfield::CudaError(result, operation);
         }
     }
 } // namespace
-
 
 int main() {
     using namespace emberfield;

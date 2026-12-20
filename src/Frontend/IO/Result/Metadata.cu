@@ -11,6 +11,7 @@
 #include <Frontend/IO/Result/Metadata.cuh>
 #include <algorithm>
 #include <picojson.h>
+
 namespace emberfield::io {
     ArchiveMetadata makeArchiveMetadata(const CaseDocument& document, const problem::AssembledThermalModel& model,
                                         const problem::ThermalPostprocessPlan& postprocess) {
@@ -38,6 +39,7 @@ namespace emberfield::io {
         }
         return result;
     }
+
     std::string serializeMonitorLocations(std::span<const problem::MonitorLocation> locations) {
         using J = picojson::value;
         using O = picojson::object;

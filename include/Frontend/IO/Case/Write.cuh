@@ -9,6 +9,7 @@
 #pragma once
 #include <Core/DataStructure/Case/Definition.cuh>
 #include <Frontend/IO/Case/Document.cuh>
+
 namespace emberfield::io {
     /*!
      * @brief 将算例文档序列化为带缩进的 JSON 文本。

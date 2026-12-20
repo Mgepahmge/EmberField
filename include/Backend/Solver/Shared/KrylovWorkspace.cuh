@@ -59,6 +59,7 @@ namespace emberfield::iteration {
             z_, //!< 预条件残差。
             p_, //!< 搜索方向。
             product_; //!< 系数矩阵作用于搜索方向的结果。
+
         /*!
          * @brief 建立矩阵上下文并在当前设备分配 Cg 工作向量。
          *
@@ -82,6 +83,7 @@ namespace emberfield::iteration {
          */
         algorithms::CgWorkspace<T> workspace() { return {rhs_, x_, r_, z_, p_, product_}; }
     };
+
     /**
      * @struct emberfield::iteration::BiCgStabResources
      * @brief 持有 BiCgStab 递推所需的矩阵上下文与独立工作向量。
@@ -135,6 +137,7 @@ namespace emberfield::iteration {
             t_; //!< 预条件中间残差的矩阵乘积。
         Vector<T> preconditionedP_, //!< 经预条件的搜索方向。
             preconditionedS_; //!< 经预条件的中间残差。
+
         /*!
          * @brief 建立矩阵上下文并在当前设备分配 BiCgStab 工作向量。
          *

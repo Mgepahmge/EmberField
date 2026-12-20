@@ -33,6 +33,7 @@ namespace emberfield::linalg::detail {
         buffer.copyToHost(values);
         return values;
     }
+
     /*!
      * @brief 在当前设备上创建源缓冲区的 Global 深拷贝。
      *
@@ -53,6 +54,7 @@ namespace emberfield::linalg::detail {
         result.copyDataFrom(buffer);
         return result;
     }
+
     /*!
      * @brief 将向量的值存储复制为独立的主机数组。
      * @tparam T 满足 BufferElement 的元素类型。
@@ -66,6 +68,7 @@ namespace emberfield::linalg::detail {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::linalg::detail::hostCopy", emberfield::NvtxColor::Cyan);
         return hostCopy(vector.values());
     }
+
     /*!
      * @brief 复制向量的值存储到当前设备上的独立 Global 缓冲区。
      * @tparam T 满足 BufferElement 的元素类型。

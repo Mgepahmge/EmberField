@@ -32,6 +32,7 @@ namespace emberfield::io {
         std::vector<int> indices_; //!< 零基列索引。
         std::vector<double> values_; //!< 实数条目值。
     };
+
     /*!
      * @brief 读取 Matrix Market 的实数或整数坐标矩阵。
      *

@@ -64,6 +64,7 @@ namespace emberfield {
                 throw std::invalid_argument("Invalid Jacobi parameters");
             }
         }
+
         /**
          * @brief 用扫描次数和权重构造带权 Jacobi 平滑器。
          * @param[in] sweeps 单次调用内部的扫描次数，至少为 1。
@@ -71,6 +72,7 @@ namespace emberfield {
          * @throws std::invalid_argument 扫描次数或权重不满足要求。
          */
         explicit Jacobi(int sweeps, T weight = T(2) / T(3)) : Jacobi(JacobiSmrOptions<T>{sweeps, weight}) {}
+
         /*!
          * @brief 为给定 CSR 方阵建立平滑状态。
          *
@@ -92,6 +94,7 @@ namespace emberfield {
             next->inverse_ = linalg::inverseDiagonal(next->context_.matrix());
             state_ = std::move(next);
         }
+
         /*!
          * @brief 从给定近似解执行平滑并写回更新结果。
          *
@@ -131,6 +134,7 @@ namespace emberfield {
                 rhs_, //!< 内部右端项副本。
                 x_, //!< 当前近似解。
                 product_; //!< 当前近似解的矩阵乘积。
+
             /*!
              * @brief 在当前设备准备矩阵计划和扫描所需向量。
              * @param[in] matrix 本次准备的系数矩阵。
@@ -141,6 +145,7 @@ namespace emberfield {
                 context_(matrix), inverse_(matrix.rowCount()), rhs_(matrix.rowCount()), x_(matrix.rowCount()),
                 product_(matrix.rowCount()) {}
         };
+
         JacobiSmrOptions<T> options_; //!< 固定扫描和权重。
         std::unique_ptr<State> state_; //!< setup 成功后建立的独占状态。
     };

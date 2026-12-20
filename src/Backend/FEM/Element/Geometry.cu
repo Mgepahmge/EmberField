@@ -18,6 +18,7 @@
 namespace emberfield::fem {
     namespace {
         using Point = std::array<double, 3>;
+
         /*!
          * @brief 统一抛出几何失败。
          * @param[in] code 代码。
@@ -37,6 +38,7 @@ namespace emberfield::fem {
 
 
     } // namespace
+
     AffineCellGeometry buildCellGeometry(const FiniteElementSpace& s, std::size_t row, const GeometryOptions& o) {
         validateGeometryOptions(o, s.dimension());
         if (row >= s.cellCount()) {
@@ -63,6 +65,7 @@ namespace emberfield::fem {
         g.conditionEstimate_ = output.conditionEstimate_;
         return g;
     }
+
     FacetGeometry buildFacetGeometry(const FiniteElementSpace& s, const AffineCellGeometry& g, std::size_t side,
                                      const GeometryOptions& o) {
         validateGeometryOptions(o, s.dimension());
@@ -83,6 +86,7 @@ namespace emberfield::fem {
         f.measure_ = output.measure_;
         return f;
     }
+
     const FacetGeometry& PreparedGeometry::exteriorFacet(std::size_t i) const {
         const auto& f = exterior_.at(i);
         if (!f) {
@@ -90,11 +94,13 @@ namespace emberfield::fem {
         }
         return *f;
     }
+
     std::shared_ptr<const PreparedGeometry> buildPreparedGeometry(std::shared_ptr<const FiniteElementSpace> space,
                                                                   const GeometryOptions& o, std::size_t maxCells,
                                                                   std::size_t maxFacetUses) {
         return detail::GeometryAccess::build(std::move(space), o, maxCells, maxFacetUses, {});
     }
+
     std::shared_ptr<const PreparedGeometry>
     detail::GeometryAccess::build(std::shared_ptr<const FiniteElementSpace> space, const GeometryOptions& o,
                                   std::size_t maxCells, std::size_t maxFacetUses,

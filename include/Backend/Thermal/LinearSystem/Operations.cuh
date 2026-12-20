@@ -8,6 +8,7 @@
 
 #pragma once
 #include <Backend/FEM/Assembly/Operations.cuh>
+
 /**
  * @namespace emberfield::systems
  * @brief 提供热系统构造、温度状态校验和约束消元。
@@ -72,9 +73,11 @@ namespace emberfield::systems {
      */
     void validateSystemValues(const Matrix& spatial, const Vector<double>& load);
     class LinearSystem;
+
     namespace detail {
         class SystemAccess;
     }
+
     /**
      * @class emberfield::systems::LinearSystem
      * @brief 持有可交给线性求解器的系数矩阵及等阶右端。
@@ -106,6 +109,7 @@ namespace emberfield::systems {
          * @return 系统对象持有的只读 CSR 引用。
          */
         [[nodiscard]] const Matrix& matrix() const noexcept { return matrix_; }
+
         /*!
          * @brief 借用求解右端。
          * @return 系统对象持有的只读向量引用。
@@ -114,6 +118,7 @@ namespace emberfield::systems {
 
     private:
         friend class detail::SystemAccess;
+
         /*!
          * @brief 接管完整候选。
          * @param[in] matrix 矩阵。
@@ -122,9 +127,11 @@ namespace emberfield::systems {
          * @note 无返回。
          */
         LinearSystem(Matrix matrix, Vector<double> rhs) : matrix_(std::move(matrix)), rhs_(std::move(rhs)) {}
+
         Matrix matrix_; //!< 拥有矩阵及完整稀疏图。
         Vector<double> rhs_; //!< 拥有全维度右端项。
     };
+
     /*!
      * @brief 构造独立的稳态线性系统。
      *

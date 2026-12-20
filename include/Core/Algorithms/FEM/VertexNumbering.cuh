@@ -15,6 +15,7 @@
 #include <set>
 #include <utility>
 #include <vector>
+
 namespace emberfield::algorithms::fem {
     /*!
      * @brief 把局部顶点序列整理为升序的全局节点表。
@@ -44,6 +45,7 @@ namespace emberfield::algorithms::fem {
         std::sort(unique.begin(), unique.end());
         return static_cast<std::size_t>(std::unique(unique.begin(), unique.end()) - unique.begin());
     }
+
     /*!
      * @brief 将每个局部顶点映射为全局自由度号。
      *

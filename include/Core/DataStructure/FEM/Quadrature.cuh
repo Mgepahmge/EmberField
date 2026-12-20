@@ -24,6 +24,7 @@ namespace emberfield::fem {
      * @throws std::bad_alloc 初始化规则目录时分配失败。
      */
     [[nodiscard]] const QuadratureRule& quadratureRule(mesh::CellFamily family, unsigned degree);
+
     /**
      * @class emberfield::fem::QuadratureRule
      * @brief 保存参考单纯形上同序的求积点与正权重。
@@ -56,16 +57,19 @@ namespace emberfield::fem {
          * @return 目录记录的拓扑族。
          */
         [[nodiscard]] mesh::CellFamily family() const noexcept { return family_; }
+
         /*!
          * @brief 读取目录标记的多项式精度等级。
          * @return 规则的总次数精度等级，取 1 或 2。
          */
         [[nodiscard]] unsigned exactDegree() const noexcept { return exactDegree_; }
+
         /*!
          * @brief 借用有序参考求积点。
          * @return 与权重同序的只读点数组。
          */
         [[nodiscard]] const auto& points() const noexcept { return points_; }
+
         /*!
          * @brief 借用含参考域测度的正权重。
          * @return 与求积点同序的只读权重数组。
@@ -84,6 +88,7 @@ namespace emberfield::fem {
         QuadratureRule(mesh::CellFamily family, unsigned degree, std::vector<std::array<double, 3>> points,
                        std::vector<double> weights) :
             family_(family), exactDegree_(degree), points_(std::move(points)), weights_(std::move(weights)) {}
+
         friend const QuadratureRule& quadratureRule(mesh::CellFamily family, unsigned degree);
         mesh::CellFamily family_; //!< 参考域族。
         unsigned exactDegree_; //!< 实际多项式精确度。

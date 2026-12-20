@@ -10,6 +10,7 @@ TEST(MatrixMarketTest, groupsUnsortedCoordinatesAndPreservesDuplicates) {
     EXPECT_EQ(matrix.indices_, (std::vector<int>{1, 1, 0, 2}));
     EXPECT_EQ(matrix.values_, (std::vector<double>{4, -1, 2, 5}));
 }
+
 TEST(MatrixMarketTest, expandsSymmetricTriangleAndAcceptsEmpty) {
     std::istringstream input("%%MatrixMarket matrix coordinate integer symmetric\n2 2 3\n1 1 2\n2 1 -1\n2 2 3\n");
     const auto matrix = emberfield::io::readMatrixMarket(input);
@@ -19,6 +20,7 @@ TEST(MatrixMarketTest, expandsSymmetricTriangleAndAcceptsEmpty) {
     std::istringstream empty("%%MatrixMarket matrix coordinate real general\n0 0 0\n");
     EXPECT_EQ(emberfield::io::readMatrixMarket(empty).offsets_, (std::vector<int>{0}));
 }
+
 TEST(MatrixMarketTest, rejectsMalformedUnsupportedAndNonfiniteInputs) {
     const std::vector<std::string> inputs{"",
                                           "%%MatrixMarket matrix array real general\n2 2\n",

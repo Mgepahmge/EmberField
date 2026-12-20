@@ -34,6 +34,7 @@ namespace emberfield::io {
         using J = picojson::value;
         using O = picojson::object;
         using A = picojson::array;
+
         /**
          * @brief UTC时间。无参数无前提。
          * @return ISO8601。
@@ -53,6 +54,7 @@ namespace emberfield::io {
             s << std::put_time(&tm, "%Y-%m-%dT%H:%M:%SZ");
             return s.str();
         }
+
         /**
          * @brief 非凭据运行标识。无参数无前提。
          * @return ASCII字符串。
@@ -67,6 +69,7 @@ namespace emberfield::io {
               << random();
             return s.str();
         }
+
         /*!
          * @brief 有限数值字符串。
          * @param[in] x 可空数值。
@@ -85,6 +88,7 @@ namespace emberfield::io {
             s << std::setprecision(17) << *x;
             return s.str();
         }
+
         /*!
          * @brief JSON数值空值适配。
          * @param[in] x 可空值。
@@ -95,6 +99,7 @@ namespace emberfield::io {
          * @endcode
          */
         J numeric(std::optional<double> x) { return x && std::isfinite(*x) ? J(*x) : J(); }
+
         /*!
          * @brief RFC4180字段。
          * @param[in] s 原文。
@@ -117,6 +122,7 @@ namespace emberfield::io {
             }
             return out + '"';
         }
+
         /*!
          * @brief 一条完整CSV记录。
          * @param[in] fields 字段。
@@ -138,6 +144,7 @@ namespace emberfield::io {
             }
             return out + "\r\n";
         }
+
         /*!
          * @brief 路径前缀按分量比较。
          * @param[in] parent 绝对路径。
@@ -157,6 +164,7 @@ namespace emberfield::io {
             }
             return a == parent.end();
         }
+
         /*!
          * @brief 禁止路径任意现有分量经过符号链接。
          * @param[in] path 绝对路径。
@@ -186,6 +194,7 @@ namespace emberfield::io {
 #endif
             }
         }
+
         /*!
          * @brief 替换已完成文件。
          * @param[in] from 临时文件。
@@ -206,6 +215,7 @@ namespace emberfield::io {
             fs::rename(from, to);
 #endif
         }
+
         /**
          * @brief 限额写出缓冲，转发到文件而不缓存整个VTU。
          * @code
@@ -235,6 +245,7 @@ namespace emberfield::io {
                 remaining_ -= static_cast<std::uint64_t>(written);
                 return written;
             }
+
             int_type overflow(int_type c) override {
                 if (traits_type::eq_int_type(c, traits_type::eof())) {
                     return traits_type::not_eof(c);
@@ -242,12 +253,14 @@ namespace emberfield::io {
                 char value = traits_type::to_char_type(c);
                 return xsputn(&value, 1) == 1 ? c : traits_type::eof();
             }
+
             int sync() override { return target_->pubsync(); }
 
         private:
             std::streambuf* target_; //!< 借用文件。
             std::uint64_t remaining_; //!< 剩余字节。
         };
+
         /**
          * @brief 表格已提交前缀。
          * @code
@@ -259,6 +272,7 @@ namespace emberfield::io {
             std::uint64_t rows_{}, //!< 已经提交的数据行数。
                 bytes_{}; //!< 已经提交的文件字节数。
         }; // ///< 相对路径、记录数和字节。
+
         /*!
          * @brief 为JSON树和编码文本保守预估内存，不分配中间树。
          * @param[in] value 借用JSON。
@@ -303,6 +317,7 @@ namespace emberfield::io {
             }
             return used;
         }
+
         /*!
          * @brief 不复制根对象的摘要预算检查。
          * @param[in] object 根对象。
@@ -323,6 +338,7 @@ namespace emberfield::io {
                 used += jsonBudget(value, budget - used);
             }
         }
+
         constexpr auto stepHeader =
             "record,step,time_s,dt_s,kind,status,iterations,solver_residual_l2,solver_relative_residual,accepted_"
             "residual_l2,temperature_min_k,temperature_max_k,stored_energy_j,storage_power_w,source_power_w,prescribed_"
@@ -333,6 +349,7 @@ namespace emberfield::io {
         constexpr auto boundaryHeader =
             "record,step,time_s,boundary_id,boundary_kind,aggregation,power_out_w,status\r\n";
     } // namespace
+
     /**
      * @struct ResultArchive::Impl
      * @brief 持有输出目录锁、发布游标、归档配置与表格前缀。
@@ -360,6 +377,7 @@ namespace emberfield::io {
         std::vector<PvdEntry> frames_; //!< 已提交时间序列。
         std::optional<std::uint64_t> acceptedStep_, //!< 最近数值接受的步号。
             publishedStep_; //!< 最近成功发布的步号。
+
         /*!
          * @brief 清理本实例持有的空锁，无参数无前提。
          * @note 无返回值，不抛。
@@ -373,6 +391,7 @@ namespace emberfield::io {
                 fs::remove(lock_, ec);
             }
         }
+
         /*!
          * @brief 查询剩余逻辑字节，无参数。
          * @pre 当前计数可信。
@@ -392,6 +411,7 @@ namespace emberfield::io {
             }
             return limit_ - total;
         }
+
         /*!
          * @brief 有界完整文件写出，不修改正式文件。
          * @tparam F 可调用编码器。
@@ -421,6 +441,7 @@ namespace emberfield::io {
             }
             sizes_[path] = fs::file_size(directory_ / path);
         }
+
         /*!
          * @brief 安全替换文本文件。
          * @param[in] path 相对正式路径。
@@ -438,6 +459,7 @@ namespace emberfield::io {
             sizes_[path] = sizes_[temp];
             sizes_.erase(temp);
         }
+
         /*!
          * @brief 同步表格清单后最后提交摘要，无参数。
          * @pre 前面文件已完成。
@@ -459,6 +481,7 @@ namespace emberfield::io {
             summaryBudget(summary_, hostLimit_ / 4);
             text("run-summary.json", J(summary_).serialize(true) + "\n");
         }
+
         /*!
          * @brief 完整记录追加并flush。
          * @param[in] table 表。
@@ -484,6 +507,7 @@ namespace emberfield::io {
             table.bytes_ += rows.size();
             sizes_[table.path_] = table.bytes_;
         }
+
         /*!
          * @brief 日志追加。
          * @param[in] level 级别。
@@ -524,6 +548,7 @@ namespace emberfield::io {
             sizes_["run.log"] += line.size();
         }
     };
+
     ResultArchive::ResultArchive(const std::filesystem::path& directory, const std::filesystem::path& input,
                                  const ArchiveMetadata& metadata) : impl_(std::make_unique<Impl>()) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::ResultArchive::ResultArchive", emberfield::NvtxColor::Orange);
@@ -710,7 +735,9 @@ namespace emberfield::io {
         s.log("INFO", "RUN_STARTED", "求解与结果输出开始", {});
         s.commit();
     }
+
     ResultArchive::~ResultArchive() noexcept = default;
+
     void ResultArchive::accepted(std::uint64_t step, std::optional<double> time) {
         auto& s = *impl_;
         if (s.finished_ || s.broken_) {
@@ -727,6 +754,7 @@ namespace emberfield::io {
         s.summary_["lastAcceptedTimeS"] = numeric(time);
         s.summary_["completedSteps"] = J(std::to_string(step));
     }
+
     void ResultArchive::timing(const std::string& stage, double seconds) {
         auto& times = impl_->summary_["timingS"].get<O>();
         if (!times.contains(stage) || !std::isfinite(seconds) || seconds < 0) {
@@ -734,6 +762,7 @@ namespace emberfield::io {
         }
         times[stage] = J(seconds);
     }
+
     void ResultArchive::timeEvaluation(std::size_t eventCount, std::size_t plannedStepCount) {
         auto& s = *impl_;
         if (!s.transient_ || s.finished_ || s.broken_ || !plannedStepCount) {
@@ -748,6 +777,7 @@ namespace emberfield::io {
               {});
         s.commit();
     }
+
     void ResultArchive::addDiagnostic(const problem::Diagnostic& diagnostic, const std::string& stage) {
         auto& s = *impl_;
         if (s.finished_ || s.broken_) {
@@ -770,6 +800,7 @@ namespace emberfield::io {
         }
         s.log(warning ? "WARNING" : "ERROR", diagnostic.code_, stage + ": " + diagnostic.message_, {});
     }
+
     void ResultArchive::publishStep(const problem::StepRecord& r, const problem::ThermalFields* fields,
                                     bool saveFrame) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::ResultArchive::publishStep", emberfield::NvtxColor::Orange);
@@ -944,6 +975,7 @@ namespace emberfield::io {
             throw;
         }
     }
+
     void ResultArchive::finish(bool success, std::string code, std::string message, bool outputFailure,
                                bool interrupted) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::ResultArchive::finish", emberfield::NvtxColor::Orange);
@@ -972,6 +1004,7 @@ namespace emberfield::io {
         s.commit();
         s.finished_ = true;
     }
+
     bool shouldSave(const PublicationOptions& o, bool transient, std::uint64_t step, bool final, bool initial) {
         if (o.everySteps_ && !*o.everySteps_) {
             throw std::invalid_argument("输出间隔必须为正");

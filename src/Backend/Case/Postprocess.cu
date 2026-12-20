@@ -19,9 +19,11 @@
 #include <map>
 #include <numeric>
 #include "ThermalSampling.cuh"
+
 namespace emberfield::problem {
     namespace {
         using Point = std::array<double, 3>;
+
         /*!
          * @brief 受检预算乘法。
          * @param[in] a 数量。
@@ -39,6 +41,7 @@ namespace emberfield::problem {
             }
             return a * b;
         }
+
         /**
          * @brief 已定位的监测，不在每步搜索。
          * @code
@@ -52,6 +55,7 @@ namespace emberfield::problem {
             MonitorLocation location_; //!< 类型化有效定位，不含文件格式。
         };
     } // namespace
+
     /**
      * @struct ThermalPostprocessPlan::Impl
      * @brief 保存同源后处理网格、采样定位与设备工作区。
@@ -65,6 +69,7 @@ namespace emberfield::problem {
         std::optional<AssembledThermalModel> capacityOwner_; //!< 保留固定M身份。
         std::unique_ptr<linalg::IterationContext<double, assembly::Index>> spatialOperation_, //!< 空间矩阵乘法计划。
             capacityOperation_; //!< 热容矩阵乘法计划。
+
         /*!
          * @brief 对不可变模型矩阵复用执行计划。
          * @param[in] model 同源模型。
@@ -90,6 +95,7 @@ namespace emberfield::problem {
             }
             return operation->operations();
         }
+
         std::vector<thermal::BoundaryPowerSample> boundary_; //!< 已积分自然功率项。
         std::vector<thermal::BoundaryPowerSample> boundaryUnits_; //!< 单位h迹积分，通量使用面积。
         std::vector<double> boundaryAreas_; //!< 自然侧面积乘二维厚度。
@@ -97,6 +103,7 @@ namespace emberfield::problem {
         std::vector<Resolved> monitors_; //!< 静态定位。
         double sourcePower_{}; //!< 体源积分总功率。
         bool requiresTime_{}; //!< 物理定义含时间表，禁止省略快照。
+
         /*!
          * @brief 校验快照并借用对应约束。
          * @param[in] state 当前参数或空。
@@ -119,6 +126,7 @@ namespace emberfield::problem {
             return prepared_->conditions()->constraints().temperatures();
         }
     };
+
     ThermalPostprocessPlan::ThermalPostprocessPlan(std::shared_ptr<const PreparedThermalCase> prepared) :
         impl_(std::make_unique<Impl>()) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::problem::ThermalPostprocessPlan::ThermalPostprocessPlan",
@@ -346,12 +354,15 @@ namespace emberfield::problem {
         s.cellWorkspace_ = std::make_unique<thermal::detail::P1PostprocessWorkspace>(
             s.cells_, std::max<std::size_t>(1, batch), cacheBudget);
     }
+
     ThermalPostprocessPlan::~ThermalPostprocessPlan() noexcept = default;
     ThermalPostprocessPlan::ThermalPostprocessPlan(ThermalPostprocessPlan&&) noexcept = default;
     ThermalPostprocessPlan& ThermalPostprocessPlan::operator=(ThermalPostprocessPlan&&) noexcept = default;
+
     const std::shared_ptr<const field::VisualizationGrid>& ThermalPostprocessPlan::grid() const noexcept {
         return impl_->grid_;
     }
+
     std::vector<MonitorLocation> ThermalPostprocessPlan::monitorLocations() const {
         std::vector<MonitorLocation> result;
         result.reserve(impl_->monitors_.size());
@@ -360,6 +371,7 @@ namespace emberfield::problem {
         }
         return result;
     }
+
     field::FieldSnapshot ThermalPostprocessPlan::evaluateThermalFields(const Vector<double>& temperature,
                                                                        std::uint64_t step, std::optional<double> time,
                                                                        bool initial,
@@ -407,6 +419,7 @@ namespace emberfield::problem {
                                     initial ? field::SampleKind::Initial : field::SampleKind::Accepted,
                                     std::move(pointFields), std::move(cellFields));
     }
+
     std::vector<MonitorValue> ThermalPostprocessPlan::evaluateMonitors(const Vector<double>& temperature,
                                                                        const EvaluatedThermalState* state) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::problem::ThermalPostprocessPlan::evaluateMonitors",
@@ -460,6 +473,7 @@ namespace emberfield::problem {
         }
         return result;
     }
+
     HeatBalanceReport ThermalPostprocessPlan::evaluateHeatBalance(const AssembledThermalModel& model,
                                                                   const Vector<double>& temperature,
                                                                   const Vector<double>* previous,
@@ -521,6 +535,7 @@ namespace emberfield::problem {
         }
         return result;
     }
+
     ThermalFields ThermalPostprocessPlan::evaluate(const AssembledThermalModel& model,
                                                    const Vector<double>& temperature, const Vector<double>* previous,
                                                    std::optional<double> dt, std::uint64_t step,
@@ -562,6 +577,7 @@ namespace emberfield::problem {
         auto energy = evaluateHeatBalance(model, temperature, previous, dt, initial, state, previousState);
         return {std::move(snapshot), std::move(energy), std::move(monitors), low, high};
     }
+
     ThermalFields ThermalPostprocessPlan::evaluate(const ThermalNumericState& numeric,
                                                    const Vector<double>& temperature, const Vector<double>* previous,
                                                    const EvaluatedThermalState* previousState, std::optional<double> dt,

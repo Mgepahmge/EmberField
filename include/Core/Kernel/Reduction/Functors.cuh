@@ -12,6 +12,7 @@
  */
 
 #pragma once
+
 namespace emberfield::kernels::reduction {
     /**
      * @struct emberfield::kernels::reduction::Sum
@@ -30,6 +31,7 @@ namespace emberfield::kernels::reduction {
          */
         __host__ __device__ double operator()(double a, double b) const { return a + b; }
     };
+
     /**
      * @struct emberfield::kernels::reduction::Maximum
      * @brief 为按键规约提供 double 最大值组合操作。

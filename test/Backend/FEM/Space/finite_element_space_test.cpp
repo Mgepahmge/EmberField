@@ -14,7 +14,6 @@ namespace {
     using namespace emberfield;
     using namespace fem;
 
-
     mesh::MeshData data(bool tetra = false) {
         mesh::MeshData d;
         for (std::size_t n = 0; n < 7; ++n) {
@@ -31,7 +30,6 @@ namespace {
         return d;
     }
 
-
     SpaceBuildResult build(mesh::MeshData d, SpaceLimits limits = {}) {
         std::vector<mesh::CellRef> active;
         std::vector<ElementKey> keys;
@@ -44,11 +42,9 @@ namespace {
         return buildFiniteElementSpace(std::make_shared<const mesh::Mesh>(std::move(d)), active, keys, limits);
     }
 
-
     bool has(const SpaceBuildResult& r, SpaceIssueCode code) {
         return std::any_of(r.issues_.begin(), r.issues_.end(), [code](const SpaceIssue& i) { return i.code_ == code; });
     }
-
 
     std::vector<DofIndex> copy(std::span<const DofIndex> s) { return {s.begin(), s.end()}; }
 
@@ -71,6 +67,7 @@ namespace {
         EXPECT_EQ(s.mesh().data().nodes_[1].tag_, 10000000018ULL);
         EXPECT_EQ(facetDofs(s, {{0, 0}, 2}), (std::vector<DofIndex>{1, 0}));
     }
+
     TEST(FiniteElementSpace, TetrahedraShareThreeFaceDofsWithOppositeLocalOrder) {
         const auto r = build(data(true));
         ASSERT_TRUE(r.space_);
@@ -87,6 +84,7 @@ namespace {
         EXPECT_EQ(face0, face1);
         EXPECT_EQ(face0, (std::vector<DofIndex>{1, 2, 3}));
     }
+
     TEST(FiniteElementSpace, EveryTopologyFacetUsesSameReferenceSideConvention) {
         for (bool tetra : {false, true}) {
             const auto r = build(data(tetra));
@@ -107,6 +105,7 @@ namespace {
             }
         }
     }
+
     TEST(FiniteElementSpace, NumberingIndependentOfActiveTraversalAndInputLifetime) {
         auto m = std::make_shared<const mesh::Mesh>(data());
         std::vector<mesh::CellRef> active{{0, 1}, {0, 0}};
@@ -124,6 +123,7 @@ namespace {
             EXPECT_EQ(r.space_->nodeDof(node), other.space_->nodeDof(node));
         }
     }
+
     TEST(FiniteElementSpace, ActiveSubsetDoesNotIncludeUnusedOrBoundaryNodes) {
         auto m = std::make_shared<const mesh::Mesh>(data());
         const std::vector<mesh::CellRef> active{{0, 1}};
@@ -134,6 +134,7 @@ namespace {
         EXPECT_FALSE(r.space_->nodeDof(1));
         EXPECT_EQ(copy(r.space_->cellDofs(0)), (std::vector<DofIndex>{1, 2, 0}));
     }
+
     TEST(FiniteElementSpace, NodeStoragePermutationPreservesTagAssociation) {
         auto d = data();
         const auto old = build(d);
@@ -154,6 +155,7 @@ namespace {
             }
         }
     }
+
     TEST(FiniteElementSpace, SameCoordinatesDoNotMergeAndGeometryIsNotCertified) {
         auto d = data();
         for (auto& node : d.nodes_) {
@@ -164,6 +166,7 @@ namespace {
         EXPECT_EQ(r.space_->dofCount(), 4);
         EXPECT_NE(r.space_->nodeDof(1), r.space_->nodeDof(2));
     }
+
     TEST(FiniteElementSpace, CoefficientsGatherAndInterpolateAccordingToMapping) {
         const auto r = build(data());
         ASSERT_TRUE(r.space_);
@@ -177,6 +180,7 @@ namespace {
         }
         EXPECT_NEAR(value, 0.5 * 10 + 0.2 * 30 + 0.3 * 20, 1e-14);
     }
+
     TEST(FiniteElementSpace, CopyMoveAndConcurrentQueriesUseNoMutableCache) {
         const auto r = build(data());
         ASSERT_TRUE(r.space_);
@@ -197,6 +201,7 @@ namespace {
         EXPECT_TRUE(a.get());
         EXPECT_TRUE(b.get());
     }
+
     TEST(FiniteElementSpace, RejectsEmptyMismatchedAndOutOfRangeInputsSafely) {
         EXPECT_TRUE(has(buildFiniteElementSpace({}, {}, {}), SpaceIssueCode::NullMesh));
         auto m = std::make_shared<const mesh::Mesh>(data());
@@ -212,6 +217,7 @@ namespace {
         EXPECT_TRUE(has(r, SpaceIssueCode::CellOutOfRange));
         EXPECT_THROW(buildFiniteElementSpace(m, active, std::span(keys).first(1), {1, 1, 1, 0}), std::invalid_argument);
     }
+
     TEST(FiniteElementSpace, RejectsRepeatedCellsNodesAndCompleteConnectivity) {
         auto m = std::make_shared<const mesh::Mesh>(data());
         const std::vector<mesh::CellRef> repeated{{0, 0}, {0, 0}};
@@ -229,6 +235,7 @@ namespace {
         EXPECT_TRUE(has(r, SpaceIssueCode::DuplicateConnectivity));
         EXPECT_FALSE(r.space_);
     }
+
     TEST(FiniteElementSpace, RejectsMixedDimensionsAndUnsupportedGeometryWithoutDowngrade) {
         auto d = data();
         auto tet = data(true).elements_[0];
@@ -251,6 +258,7 @@ namespace {
         const std::vector<ElementKey> highOrder(2, {mesh::CellFamily::Triangle, BasisFamily::ContinuousLagrange, 2});
         EXPECT_TRUE(has(buildFiniteElementSpace(m, active, highOrder), SpaceIssueCode::UnsupportedElement));
     }
+
     TEST(FiniteElementSpace, BudgetsAndDiagnosticTruncationDoNotPublishPartialSpace) {
         for (const auto limits : {SpaceLimits{1, 6, 4, 100}, SpaceLimits{2, 5, 4, 100}, SpaceLimits{2, 6, 3, 100}}) {
             const auto r = build(data(), limits);
@@ -272,6 +280,7 @@ namespace {
         ASSERT_TRUE(old.space_);
         EXPECT_EQ(old.space_->dofCount(), 4);
     }
+
     TEST(FiniteElementSpace, MetadataNeverImplicitlyChangesNumbering) {
         auto d = data();
         d.periodic_.push_back({{0, 10}, {0, 20}, {}, {{1, 2}}});
@@ -282,6 +291,7 @@ namespace {
         EXPECT_NE(r.space_->nodeDof(1), r.space_->nodeDof(2));
         EXPECT_STREQ(spaceIssueName(static_cast<SpaceIssueCode>(999)), "SPACE_UNKNOWN");
     }
+
     TEST(FiniteElementSpace, QueryBoundsAreCheckedWithoutNarrowing) {
         const auto r = build(data());
         ASSERT_TRUE(r.space_);

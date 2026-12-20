@@ -9,6 +9,7 @@
 #pragma once
 #include <Core/DataStructure/Solver/SolveResult.cuh>
 #include <optional>
+
 namespace emberfield {
     /**
      * @enum IterationKind
@@ -33,6 +34,7 @@ namespace emberfield {
         Recursive, //!< 迭代公式递推得到的残差。
         True //!< 使用当前解和系数矩阵直接计算的 b - A*x。
     };
+
     /**
      * @struct emberfield::IterationInfo
      * @brief 表示一次观察回调携带的标量快照。
@@ -51,6 +53,7 @@ namespace emberfield {
         ResidualKind residualKind_{ResidualKind::True}; //!< 范数来源，默认 True。
         std::optional<SolveStatus> status_; //!< 最终事件中的数值终止原因，其余事件为空。
     };
+
     /**
      * @class emberfield::IterationObserver
      * @brief 接收同一求解调用中的同步残差事件。
@@ -102,6 +105,7 @@ namespace emberfield {
     class IterationObserver {
     public:
         virtual ~IterationObserver() = default; //!< 通过基类指针析构具体观察者。
+
         /*!
          * @brief 在求解调用内处理一次标量快照。
          *

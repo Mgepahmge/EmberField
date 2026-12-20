@@ -14,6 +14,7 @@
 #include <Core/Kernel/Sparse/Checks.cuh>
 #include <Core/Operators/Sparse/Checks.cuh>
 #include <algorithm>
+
 namespace emberfield::operators::checks {
     namespace {
         unsigned grid(std::size_t n) { return static_cast<unsigned>(std::min<std::size_t>((n + 127) / 128, 65535)); }
@@ -25,6 +26,7 @@ namespace emberfield::operators::checks {
         }
         kernels::checks::ordered<<<grid(n), 128>>>(n, rp, ci, bad);
     }
+
     void ordered(std::size_t n, const std::int64_t* rp, const std::int64_t* ci, int* bad) {
         if (n == 0) {
             return;
@@ -38,6 +40,7 @@ namespace emberfield::operators::checks {
         }
         kernels::checks::finiteKernel<<<grid(n), 128>>>(n, x, bad);
     }
+
     void finiteKernel(std::size_t n, const double* x, int* bad) {
         if (n == 0) {
             return;

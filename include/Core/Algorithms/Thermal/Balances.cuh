@@ -14,7 +14,6 @@
 #include <Core/DataStructure/Thermal/ComponentCheck.cuh>
 #include <Core/Operators/Vector/Iteration.cuh>
 
-
 namespace emberfield::algorithms::thermal {
     /**
      * @struct emberfield::algorithms::thermal::BoundaryPowerQuadrature

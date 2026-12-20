@@ -6,6 +6,7 @@
 
 namespace emberfield::algorithms::multigrid {
     using hierarchy_detail::checkCuda;
+
     namespace {
         using Key = unsigned long long;
         using Matrix = CsrMatrix<double>;
@@ -30,7 +31,6 @@ namespace emberfield::algorithms::multigrid {
             }
             return bits;
         }
-
 
         /**
          * @brief 组合排序、归并、匹配、成员表及扫描缓存，跨层复用最大容量。
@@ -58,6 +58,7 @@ namespace emberfield::algorithms::multigrid {
             hierarchy_detail::WorkspaceBuffer<double> proposalWeight_; //!< 单点提议强度。
             hierarchy_detail::WorkspaceBuffer<unsigned char> scratch_; //!< CUB 临时存储。
             bool compact_; //!< 是否使用紧凑排序键。
+
             /*!
              * @brief 创建复用缓存。
              * @param[in] compactKeys 紧凑键开关。
@@ -68,6 +69,7 @@ namespace emberfield::algorithms::multigrid {
              * @endcode
              */
             explicit Workspace(bool compactKeys = false) : count_(1), compact_(compactKeys) {}
+
             /*!
              * @brief 查询键的列位宽。
              * @param[in] rows 阶数。
@@ -78,6 +80,7 @@ namespace emberfield::algorithms::multigrid {
              * @endcode
              */
             int bits(int rows) const { return compact_ ? columnBits(rows) : 32; }
+
             /*!
              * @brief 增长坐标缓冲区。
              * @param[in] n 条目数。
@@ -99,6 +102,7 @@ namespace emberfield::algorithms::multigrid {
                     uniqueValues_.reserve(n);
                 }
             }
+
             /**
              * @brief 回传设备标量，无参数。
              * @pre count 已写入。
@@ -114,6 +118,7 @@ namespace emberfield::algorithms::multigrid {
                           "AMG scalar download");
                 return result;
             }
+
             /*!
              * @brief 复用临时容量执行 GPU 排他前缀和。
              * @param[in] in 输入。
@@ -133,7 +138,6 @@ namespace emberfield::algorithms::multigrid {
                 checkCuda(operators::reduction::exclusiveSum(scratch_.data(), bytes, in, out, n), "AMG scan");
             }
         };
-
 
         /*!
          * @brief CUB 坐标排序与重复键归并，供规范化、强图和 Galerkin 复用。
@@ -230,7 +234,6 @@ namespace emberfield::algorithms::multigrid {
             return compress(workspace, rows, nnz, false);
         }
 
-
         /*!
          * @brief 校验层矩阵并保存行最大非对角强度。
          * @param[in] a 输入矩阵或系数。
@@ -293,7 +296,6 @@ namespace emberfield::algorithms::multigrid {
             return compress(workspace, n, nnz, true);
         }
 
-
         /*!
          * @brief 同步互选匹配，每轮先完成全部提议，再接受相互提议的边。
          * @param[in] graph 对称正权图。
@@ -336,7 +338,6 @@ namespace emberfield::algorithms::multigrid {
             return count;
         }
 
-
         /*!
          * @brief 按第一阶段聚合收缩强图，聚合内边删除，平行边取最大权。
          * @param[in] g 强图。
@@ -378,7 +379,6 @@ namespace emberfield::algorithms::multigrid {
             return compress(workspace, rows, nnz, true);
         }
 
-
         /*!
          * @brief 重建聚合大小及排序成员槽。
          * @param[in] n 本阶段工作维度。
@@ -400,7 +400,6 @@ namespace emberfield::algorithms::multigrid {
             operators::aggregation::slotMembers(n, map, workspace.sizes_.data(), workspace.memberSlots_.data());
             operators::aggregation::sortMembers(coarse, workspace.sizes_.data(), workspace.memberSlots_.data());
         }
-
 
         /*!
          * @brief 两阶段匹配并组合映射，再按快照执行两轮受容量约束的单点吸收。
@@ -472,15 +471,20 @@ namespace emberfield::algorithms::multigrid {
 
 
     } // namespace
+
     struct AggregationWorkspace::Impl {
         Workspace workspace_; //!< 可复用 CUB 及匹配缓冲区。
         int device_; //!< 创建时的设备。
+
         explicit Impl(bool compact) : workspace_(compact) {
             checkCuda(cudaGetDevice(&device_), "AMG workspace device");
         }
     };
+
     AggregationWorkspace::AggregationWorkspace(bool compactKeys) : impl_(std::make_unique<Impl>(compactKeys)) {}
+
     AggregationWorkspace::~AggregationWorkspace() = default;
+
     CsrMatrix<double> canonicalize(const CsrMatrix<double>& a, AggregationWorkspace& resources) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::multigrid::AggregationWorkspace::canonical",
                                     emberfield::NvtxColor::Magenta);
@@ -500,10 +504,12 @@ namespace emberfield::algorithms::multigrid {
         }
         return state == 0 ? a : assembleGalerkin(a, nullptr, int(a.rowCount()), workspace);
     }
+
     void validateLevel(const CsrMatrix<double>& a, AggregationWorkspace& resources) {
         linalg::detail::OperationScope scope(resources.impl_->device_);
         validateMatrix(a, resources.impl_->workspace_);
     }
+
     CsrMatrix<double> buildStrengthGraph(const CsrMatrix<double>& a, double threshold,
                                          AggregationWorkspace& resources) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::multigrid::AggregationWorkspace::strength",
@@ -515,6 +521,7 @@ namespace emberfield::algorithms::multigrid {
         validateMatrix(a, resources.impl_->workspace_);
         return strengthGraph(a, threshold, resources.impl_->workspace_);
     }
+
     AggregateTransfer buildAggregates(const CsrMatrix<double>& graph, int rounds, bool absorbSingletons,
                                       AggregationWorkspace& resources) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::multigrid::AggregationWorkspace::aggregate",
@@ -530,6 +537,7 @@ namespace emberfield::algorithms::multigrid {
         checkCuda(cudaGetLastError(), "AMG aggregation");
         return transfer;
     }
+
     CsrMatrix<double> galerkin(const CsrMatrix<double>& a, const AggregateTransfer& t,
                                AggregationWorkspace& resources) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::multigrid::AggregationWorkspace::galerkin",

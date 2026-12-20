@@ -5,7 +5,6 @@
 namespace {
     using namespace emberfield;
 
-
     template <linalg::Scalar T, CsrIndex I>
     CsrMatrix<T, I> makeMatrix(int n) {
         std::vector<I> offsets{0}, columns;
@@ -25,7 +24,6 @@ namespace {
         }
         return {static_cast<std::size_t>(n), static_cast<std::size_t>(n), offsets, columns, values};
     }
-
 
     template <linalg::Scalar T, CsrIndex I>
     void checkMove() {

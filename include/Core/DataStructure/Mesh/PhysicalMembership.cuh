@@ -13,6 +13,7 @@
 
 namespace emberfield::problem {
     using GroupKey = std::pair<int, std::int64_t>; //!< 物理组维度与标签。
+
     /**
      * @struct emberfield::problem::PhysicalMembership
      * @brief 保存当前网格中的有效物理归属及名称查找表。

@@ -14,6 +14,7 @@
 #include <Core/Algorithms/Mesh/FacetTopology.cuh>
 #include <algorithm>
 #include <stdexcept>
+
 namespace emberfield::algorithms::mesh {
     namespace {
         struct SideLayout {
@@ -21,6 +22,7 @@ namespace emberfield::algorithms::mesh {
             std::array<std::size_t, 6> sizes_{}; //!< 各局部侧的节点数。
             std::size_t count_{}; //!< 有效的局部侧数。
             SideLayout() = default;
+
             SideLayout(std::initializer_list<std::initializer_list<Index>> sides) {
                 for (auto side : sides) {
                     sizes_[count_] = side.size();
@@ -29,6 +31,7 @@ namespace emberfield::algorithms::mesh {
                 }
             }
         };
+
         SideLayout sideNodes(const ElementType& t) {
             if (t.order_ != 1 || t.referenceLayout_ != "complete") {
                 return {};
@@ -54,6 +57,7 @@ namespace emberfield::algorithms::mesh {
             return {};
         }
     } // namespace
+
     FacetCounts countFacets(const Mesh& mesh, std::span<const CellRef> active, std::size_t limit) {
         if (!limit) {
             throw std::invalid_argument("侧访问限额必须为正");
@@ -72,9 +76,11 @@ namespace emberfield::algorithms::mesh {
         }
         return counts;
     }
+
     bool sameFacet(const FacetRecord& a, const FacetRecord& b) {
         return a.size_ == b.size_ && std::equal(a.nodes_.begin(), a.nodes_.begin() + a.size_, b.nodes_.begin());
     }
+
     void enumerateFacets(const Mesh& mesh, std::span<const CellRef> active, std::span<FacetRecord> records,
                          std::span<CellRef> unsupported, std::span<CellRef> cells) {
         std::copy(active.begin(), active.end(), cells.begin());

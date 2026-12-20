@@ -5,16 +5,15 @@
 #include <Frontend/IO/Mesh/Msh.cuh>
 #include <iostream>
 #include <limits>
+
 namespace {
     using namespace emberfield;
-
 
     void diagnostics(const problem::Diagnostics& d) {
         for (const auto& e : d.entries()) {
             std::cerr << e.code_ << ": " << e.message_ << '\n';
         }
     }
-
 
     std::unique_ptr<Solver<double, assembly::Index>> makeSolver(const problem::LinearOptions& o) {
         if (o.maxIterations_ > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
@@ -34,7 +33,6 @@ namespace {
         return std::make_unique<BiCgStab<double, assembly::Index>>(
             options, std::make_unique<Identity<double, assembly::Index>>());
     }
-
 
     Vector<double> solve(const systems::LinearSystem& s, const problem::LinearOptions& o,
                          const Vector<double>* physical) {
@@ -58,7 +56,6 @@ namespace {
         return x;
     }
 } // namespace
-
 
 int main(int argc, char** argv) {
     using namespace emberfield;

@@ -13,6 +13,7 @@
 #pragma once
 #include <Backend/Solver/LinearAlgebra/IterationContext.cuh>
 #include <Backend/Solver/LinearAlgebra/Operations.cuh>
+
 namespace emberfield {
     /**
      * @brief 提供求解组件共享的矩阵和向量前置条件检查。
@@ -31,6 +32,7 @@ namespace emberfield {
                 throw std::invalid_argument("Solver requires a nonempty square matrix");
             }
         }
+
         /*!
          * @brief 检查向量长度和 CUDA 设备是否与迭代状态匹配。
          * @details 两个向量长度均须等于 n。所有非负设备编号须一致，负编号表示未绑定设备。

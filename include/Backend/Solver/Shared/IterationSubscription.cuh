@@ -61,7 +61,9 @@ namespace emberfield {
          */
         IterationSubscription(Solver<T, I>& solver, IterationObserver<T>* observer) noexcept :
             solver_(solver), previous_(solver.setObserver(observer)) {}
+
         ~IterationSubscription() { solver_.setObserver(previous_); } //!< 恢复旧观察者。
+
         IterationSubscription(const IterationSubscription&) = delete; //!< 禁止复制。
         IterationSubscription& operator=(const IterationSubscription&) = delete; //!< 禁止赋值。
     private:

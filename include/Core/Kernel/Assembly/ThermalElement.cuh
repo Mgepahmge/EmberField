@@ -18,8 +18,10 @@
 #include <Core/DataStructure/Thermal/Samples.cuh>
 #include <cmath>
 #include <cstdint>
+
 namespace emberfield::kernels::element {
     using namespace thermal;
+
     /*!
      * @brief 通过尾数与指数分离计算最多五个因子的乘积。
      *

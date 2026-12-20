@@ -2,6 +2,7 @@
 #include <Backend/Case/Binding.cuh>
 #include <algorithm>
 #include <memory>
+
 namespace casefixture {
 
 
@@ -11,7 +12,6 @@ namespace casefixture {
         s.tag_ = tag;
         return s;
     }
-
 
     inline emberfield::mesh::MeshData meshData() {
         using namespace emberfield::mesh;
@@ -42,7 +42,6 @@ namespace casefixture {
         return d;
     }
 
-
     inline emberfield::problem::CaseDefinition definition() {
         using namespace emberfield::problem;
         CaseDefinition c;
@@ -57,7 +56,6 @@ namespace casefixture {
         return c;
     }
 
-
     inline void makeTransient(emberfield::problem::CaseDefinition& c) {
         using namespace emberfield::problem;
         c.analysis_.type_ = AnalysisType::Transient;
@@ -68,11 +66,9 @@ namespace casefixture {
         }
     }
 
-
     inline bool hasCode(const emberfield::problem::Diagnostics& d, const std::string& code) {
         return std::any_of(d.entries().begin(), d.entries().end(), [&](const auto& v) { return v.code_ == code; });
     }
-
 
     inline emberfield::problem::BindResult bind(const emberfield::problem::CaseDefinition& c,
                                                 emberfield::mesh::MeshData d = meshData()) {

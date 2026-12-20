@@ -12,6 +12,7 @@
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <Core/DataStructure/Storage/CsrMatrix.cuh>
 #include <cmath>
+
 namespace emberfield::linalg {
     /**
      * @class emberfield::linalg::CoarseLu
@@ -66,6 +67,7 @@ namespace emberfield::linalg {
             const auto values = linalg::detail::hostCopy(matrix.values());
             algorithms::solver::factorCoarseLu<T, I>(n_, offsets, columns, values, lu_, pivots_);
         }
+
         /*!
          * @brief 用保存的因子求解一组右端。
          * @details 同步复制输入到主机缓存，执行三角求解并覆盖输出。允许输入输出引用同一向量。

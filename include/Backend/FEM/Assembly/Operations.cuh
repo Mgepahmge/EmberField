@@ -16,8 +16,10 @@
 #include <Backend/FEM/Assembly/Plan.cuh>
 #include <Core/DataStructure/Storage/CsrMatrix.cuh>
 #include <Core/DataStructure/Storage/Vector.cuh>
+
 namespace emberfield::assembly {
     using Matrix = CsrMatrix<double, Index>; //!< 规范全局双精度64位CSR。
+
     /**
      * @struct emberfield::assembly::AssemblyValues
      * @brief 拥有从累加器移出的设备矩阵与载荷。
@@ -32,6 +34,7 @@ namespace emberfield::assembly {
     };
 
     class AssemblyAccumulator;
+
     namespace detail {
         /**
          * @class emberfield::assembly::detail::DeviceAssemblyPlan
@@ -120,6 +123,7 @@ namespace emberfield::assembly {
             std::unique_ptr<Impl> impl_; //!< 设备执行资源。
         };
     } // namespace detail
+
     /**
      * @class emberfield::assembly::AssemblyAccumulator
      * @brief 持有一次有限元数值组装的设备 CSR、载荷及散入执行资源。
@@ -220,16 +224,19 @@ namespace emberfield::assembly {
          * @throws CudaError 设备处理失败。
          */
         void addVector(std::size_t firstStencil, std::size_t count, const CudaBuffer<double>& entries);
+
         /*!
          * @brief 查询当前累加的全局矩阵。
          * @return 本对象持有的设备矩阵引用，后续累加会更新其数值。
          */
         [[nodiscard]] const Matrix& matrix() const noexcept { return matrix_; }
+
         /*!
          * @brief 查询当前累加的全局载荷。
          * @return 本对象持有的设备向量引用，后续累加会更新其数据。
          */
         [[nodiscard]] const Vector<double>& load() const noexcept { return load_; }
+
         /*!
          * @brief 移出当前设备矩阵和载荷并结束本次累加。
          *

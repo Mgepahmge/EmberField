@@ -38,6 +38,7 @@ namespace emberfield::io {
             }
             return false;
         }
+
         /*!
          * @brief 检查一行是否含额外字段。
          * @param[in] row 已解析行。
@@ -54,6 +55,7 @@ namespace emberfield::io {
             }
         }
     } // namespace
+
     HostCsr readMatrixMarket(std::istream& input) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::readMatrixMarket", emberfield::NvtxColor::Orange);
         std::string line, banner, object, format, field, symmetry;
@@ -78,6 +80,7 @@ namespace emberfield::io {
             throw std::runtime_error("Invalid Matrix Market dimensions");
         }
         requireEnd(dimensions);
+
         /**
          * @brief 保存单条坐标，转换期间独占。
          * @code
@@ -89,6 +92,7 @@ namespace emberfield::io {
             int column_; //!< 零基列。
             double value_; //!< 数值。
         };
+
         std::vector<Entry> entries;
         entries.reserve(static_cast<std::size_t>(count));
         int triangle{};

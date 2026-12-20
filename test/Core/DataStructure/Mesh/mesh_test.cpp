@@ -2,9 +2,9 @@
 #include <gtest/gtest.h>
 #include <limits>
 #include <stdexcept>
+
 namespace {
     using namespace emberfield::mesh;
-
 
     MeshData polygon() {
         MeshData d;
@@ -20,6 +20,7 @@ namespace {
         d.elements_.push_back(b);
         return d;
     }
+
     TEST(Mesh, KeepsTagsDistinctFromDenseConnectivity) {
         Mesh m(polygon());
         EXPECT_EQ(m.nodeIndex(5000000000ULL), 2);
@@ -28,6 +29,7 @@ namespace {
         EXPECT_THROW((void)m.nodeIndex(3), std::out_of_range);
         EXPECT_THROW((void)m.connectivity(1, 0), std::out_of_range);
     }
+
     TEST(Mesh, OwnsDataByCompositionAndCopiesIndependently) {
         Mesh m(polygon());
         Mesh copy = m;
@@ -49,6 +51,7 @@ namespace {
         assigned = std::move(alias);
         EXPECT_EQ(assigned.nodeIndex(90), 0);
     }
+
     TEST(Mesh, SupportsExplicitOrientedCellBoundaryAndMixedDimensions) {
         auto d = polygon();
         ElementBlock edge;
@@ -62,6 +65,7 @@ namespace {
         d.cellBoundaries_[0].boundary_[0].second = 0;
         EXPECT_THROW(Mesh{d}, std::invalid_argument);
     }
+
     TEST(Mesh, RejectsBrokenIdentityConnectivityAndParameters) {
         auto d = polygon();
         d.nodes_[1].tag_ = 90;
@@ -79,6 +83,7 @@ namespace {
         d.nodes_[0].position_[0] = std::numeric_limits<double>::infinity();
         EXPECT_THROW(Mesh{d}, std::invalid_argument);
     }
+
     TEST(Mesh, ValidatesPeriodicAndPartitionRelations) {
         auto d = polygon();
         d.periodic_.push_back({{1, 2}, {1, 1}, {}, {{0, 1}, {0, 2}}});

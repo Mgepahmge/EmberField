@@ -16,6 +16,7 @@
 #include <Core/DataStructure/Thermal/Samples.cuh>
 #include <cmath>
 #include <cstdint>
+
 namespace emberfield::operators::aggregation {
     /// 供坐标排序和按键规约的无符号 64 位键。
     using Key = unsigned long long;

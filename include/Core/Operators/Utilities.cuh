@@ -16,6 +16,7 @@
 #include <Core/DataStructure/Scalar.cuh>
 #include <limits>
 #include <utility>
+
 namespace emberfield::operators::detail {
     /*!
      * @brief 将元素数转换为数学库接受的 int 计数。
@@ -32,6 +33,7 @@ namespace emberfield::operators::detail {
         }
         return static_cast<int>(count);
     }
+
     /*!
      * @brief 在指定流上清零设备实数数组并等待完成。
      *

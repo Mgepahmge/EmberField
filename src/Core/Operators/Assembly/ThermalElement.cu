@@ -14,11 +14,14 @@
 #include <Core/Kernel/Assembly/ThermalElement.cuh>
 #include <Core/Operators/Assembly/ThermalElement.cuh>
 #include <algorithm>
+
 namespace emberfield::operators::element {
     namespace {
         unsigned grid(std::size_t n) { return static_cast<unsigned>(std::min<std::size_t>((n + 127) / 128, 65535)); }
     } // namespace
+
     using namespace thermal;
+
     void elementKernel(std::size_t count, unsigned n, unsigned qCount, unsigned d, int op, const double* weights,
                        const double* values, const double* gradients, const double* coefficient, const double* ambient,
                        const double* scales, double* matrices, double* loads, int* errors) {

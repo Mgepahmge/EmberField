@@ -3,11 +3,11 @@
 #include <gtest/gtest.h>
 #include <numeric>
 #include "support/CaseFixture.cuh"
+
 namespace {
     using namespace emberfield;
     using namespace problem;
     using namespace casefixture;
-
 
     PreparationResult prepare(const CaseDefinition& c, mesh::MeshData m = meshData(), PreparationOptions o = {}) {
         auto bound = casefixture::bind(c, std::move(m));
@@ -20,6 +20,7 @@ namespace {
         }
         return prepareThermalCase(bound.bound_, space.space_, o);
     }
+
     TEST(Conditions, SteadyRetainsFullSpaceAndSourceMappings) {
         auto c = definition();
         c.sources_ = {{"one", group(2, 11), ConstantScalar{10}}, {"two", group(2, 11), ConstantScalar{20}}};
@@ -37,6 +38,7 @@ namespace {
         EXPECT_NEAR(std::accumulate(terms.load().entries().begin(), terms.load().entries().end(), 0.0), 0.15, 1e-14);
         EXPECT_EQ(p.bound()->data().capability_.pending_.size(), pc.bound()->data().capability_.pending_.size());
     }
+
     TEST(Conditions, CornerAgreementMergesAndRetainsBothSources) {
         auto c = definition();
         c.boundaries_.push_back({"bottom", group(1, 21), TemperatureBoundary{ConstantScalar{300}}});
@@ -48,6 +50,7 @@ namespace {
         EXPECT_EQ(d.sourceIndices()[0], 0);
         EXPECT_EQ(d.sourceIndices()[1], 1);
     }
+
     TEST(Conditions, CornerConflictReportsBothIdsAndPersistentNodeTag) {
         auto c = definition();
         c.boundaries_.push_back({"bottom", group(1, 21), TemperatureBoundary{ConstantScalar{400}}});
@@ -62,6 +65,7 @@ namespace {
         EXPECT_EQ(r.stage(PreparationStage::Geometry), StageStatus::Passed);
         EXPECT_EQ(r.stage(PreparationStage::Conditions), StageStatus::Failed);
     }
+
     TEST(Conditions, ExactComparisonDoesNotSilentlyApplyTolerance) {
         auto c = definition();
         c.boundaries_.push_back(
@@ -69,6 +73,7 @@ namespace {
         auto r = prepare(c);
         EXPECT_TRUE(hasCode(r.diagnostics(), "DIRICHLET_CONFLICT"));
     }
+
     TEST(Conditions, NaturalAtPrescribedCornerIsRetainedAndFluxIsNegative) {
         auto c = definition();
         c.boundaries_.push_back({"bottom", group(1, 21), FluxBoundary{ConstantScalar{10}}});
@@ -82,6 +87,7 @@ namespace {
         const auto& f = std::get<thermal::LocalVector>(value);
         EXPECT_NEAR(f[0] + f[1], -0.1, 1e-14);
     }
+
     TEST(Conditions, AdditiveConvectionKeepsProductsPaired) {
         auto c = definition();
         c.naturalOverlap_ = NaturalOverlap::Add;
@@ -98,6 +104,7 @@ namespace {
         }
         EXPECT_NEAR(load, 18, 1e-12);
     }
+
     TEST(Conditions, TransientHasConsistentInitialStateAndCapacity) {
         auto c = definition();
         makeTransient(c);
@@ -110,6 +117,7 @@ namespace {
         ASSERT_TRUE(t.capacity());
         EXPECT_NEAR(std::accumulate(t.capacity()->entries().begin(), t.capacity()->entries().end(), 0.0), 19500, 1e-8);
     }
+
     TEST(Conditions, InitialVsDirichletMismatchFailsWithoutChangingState) {
         auto c = definition();
         makeTransient(c);
@@ -119,6 +127,7 @@ namespace {
         EXPECT_TRUE(hasCode(r.diagnostics(), "INITIAL_DIRICHLET_CONFLICT"));
         EXPECT_DOUBLE_EQ(evaluate(c.initialState_->defaultTemperature_), 301);
     }
+
     TEST(Conditions, DisjointCellOverridesStillConflictAtSharedDofs) {
         auto m = meshData();
         auto second = m.elements_[0];
@@ -138,6 +147,7 @@ namespace {
         EXPECT_FALSE(r.ok());
         EXPECT_TRUE(hasCode(r.diagnostics(), "INITIAL_DOF_CONFLICT"));
     }
+
     TEST(Conditions, EmptyAndAllConstrainedSpacesAreBothLegal) {
         auto c = definition();
         c.boundaries_.clear();
@@ -152,6 +162,7 @@ namespace {
         EXPECT_EQ(r.prepared()->conditions()->constraints().dofs().size(), 4);
         EXPECT_FALSE(r.prepared()->bound()->data().capability_.executable());
     }
+
     TEST(Conditions, AnotherIdenticalMeshIsNotTheSameContext) {
         auto c = definition();
         auto a = casefixture::bind(c), b = casefixture::bind(c);
@@ -161,6 +172,7 @@ namespace {
         EXPECT_TRUE(hasCode(r.diagnostics(), "PREPARATION_CONTEXT_MISMATCH"));
         EXPECT_EQ(r.stage(PreparationStage::Geometry), StageStatus::NotRun);
     }
+
     TEST(Conditions, ActiveRowReorderingIsRejectedBeforeUse) {
         auto c = definition();
         auto b = casefixture::bind(c);
@@ -172,6 +184,7 @@ namespace {
         auto r = prepareThermalCase(b.bound_, s.space_);
         EXPECT_TRUE(hasCode(r.diagnostics(), "PREPARATION_CONTEXT_MISMATCH"));
     }
+
     TEST(Preparation, GeometryFailureDoesNotSuppressIndependentConditionErrors) {
         auto c = definition();
         c.boundaries_.push_back({"bottom", group(1, 21), TemperatureBoundary{ConstantScalar{400}}});
@@ -184,6 +197,7 @@ namespace {
         EXPECT_EQ(r.stage(PreparationStage::Geometry), StageStatus::Failed);
         EXPECT_EQ(r.stage(PreparationStage::Conditions), StageStatus::Failed);
     }
+
     TEST(Preparation, DiagnosticsTruncationPreservesFailure) {
         auto c = definition();
         makeTransient(c);
@@ -196,6 +210,7 @@ namespace {
         EXPECT_EQ(r.diagnostics().entries().size(), 1);
         EXPECT_GT(r.diagnostics().omitted(), 0);
     }
+
     TEST(Preparation, LimitsHavePredictableBoundariesAndBadOptionsThrow) {
         auto c = definition();
         PreparationOptions o;
@@ -212,6 +227,7 @@ namespace {
         auto empty = prepareThermalCase({}, {});
         EXPECT_TRUE(hasCode(empty.diagnostics(), "PREPARATION_NULL_INPUT"));
     }
+
     TEST(Preparation, LocalRangeFailureIsNotPretendedToHaveBeenCheckedByPreparation) {
         auto c = definition();
         makeTransient(c);
@@ -221,6 +237,7 @@ namespace {
         ASSERT_TRUE(r.ok());
         EXPECT_THROW((void)evaluateCellTerms(*r.prepared(), 0), fem::EvaluationError);
     }
+
     TEST(Preparation, ScaledCoordinatesProduceSameLocalContributions) {
         auto c = definition();
         auto a = prepare(c);
@@ -239,6 +256,7 @@ namespace {
             EXPECT_NEAR(x.conductivity().entries()[i], y.conductivity().entries()[i], 1e-13);
         }
     }
+
     TEST(Preparation, ResultsOwnTheirContextAndBoundsAreChecked) {
         auto c = definition();
         auto r = prepare(c);

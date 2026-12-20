@@ -157,6 +157,7 @@ namespace emberfield {
         struct State {
             linalg::IterationContext<T, I> context_; //!< 系数快照及设备运算资源。
             Vector<T> rhs_, x_, residual_, correction_; //!< 当前求解使用的独占工作向量。
+
             /**
              * @brief 在矩阵设备建立迭代上下文与四个独立向量。
              * @param[in] matrix 输入 CSR 系数矩阵。

@@ -13,6 +13,7 @@
 
 #include <iostream>
 #include "Console.cuh"
+
 namespace emberfield::cli {
     void ConsolePresenter::onEvent(const problem::RunEvent& event) noexcept {
         if (event.kind_ != problem::RunEventKind::Message) {

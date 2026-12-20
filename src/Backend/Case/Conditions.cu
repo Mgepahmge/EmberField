@@ -14,6 +14,7 @@
 #include <sstream>
 #include <tuple>
 #include "ConditionSupport.cuh"
+
 namespace emberfield::problem {
     void validatePreparationOptions(const PreparationOptions& o, unsigned d) {
         fem::GeometryOptions g;
@@ -26,6 +27,7 @@ namespace emberfield::problem {
             throw std::invalid_argument("所有准备计数限额必须为正");
         }
     }
+
     std::optional<DirichletConstraints> buildDirichletConstraints(const BoundCase& b, const fem::FiniteElementSpace& s,
                                                                   std::size_t limit, Diagnostics& diagnostics) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::problem::buildDirichletConstraints", emberfield::NvtxColor::Yellow);
@@ -99,6 +101,7 @@ namespace emberfield::problem {
         }
         return result;
     }
+
     std::optional<std::vector<double>> buildInitialTemperature(const BoundCase& b, const fem::FiniteElementSpace& s,
                                                                const DirichletConstraints& constraints,
                                                                std::size_t limit, Diagnostics& diagnostics) {
@@ -177,6 +180,7 @@ namespace emberfield::problem {
         }
         return temperature;
     }
+
     ConditionPreparationResult prepareConditions(std::shared_ptr<const BoundCase> b,
                                                  std::shared_ptr<const fem::FiniteElementSpace> s,
                                                  const PreparationOptions& o) {

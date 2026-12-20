@@ -1,10 +1,12 @@
 #include <limits>
 #include <numeric>
 #include "support/AssemblyFixture.cuh"
+
 namespace {
     using namespace emberfield;
     using namespace assembly;
     using namespace assemblyfixture;
+
     TEST(AssemblyPlan, CanonicalGraphSlotsAndVertexComponents) {
         std::vector<DofList> s{{2, 0}, {1, 2}, {2, 0}, {4}};
         auto p = buildAssemblyPlan(6, s);
@@ -20,6 +22,7 @@ namespace {
         EXPECT_EQ(isolated->columns(), (std::vector<Index>{0, 1, 2}));
         EXPECT_EQ(isolated->componentCount(), 3);
     }
+
     TEST(AssemblyPlan, RejectsInvalidTopologyAndEveryBudget) {
         EXPECT_THROW((void)buildAssemblyPlan(0, {}), std::invalid_argument);
         std::vector<DofList> empty{{}}, duplicate{{0, 0}}, outside{{2}}, valid{{0, 1}};
@@ -42,6 +45,7 @@ namespace {
         l.maxStencils_ = 0;
         EXPECT_THROW((void)buildAssemblyPlan(2, {}, l), std::invalid_argument);
     }
+
     TEST_F(GpuAssembly, RepeatedStencilsAndBatchesMatchDenseAndPreserveSymmetry) {
         std::vector<DofList> s;
         for (std::size_t i = 0; i < 300; ++i) {
@@ -91,6 +95,7 @@ namespace {
         EXPECT_EQ(result.matrix_.rowCount(), 302);
         EXPECT_THROW(a.addMatrix(0, s.size(), kd), std::logic_error);
     }
+
     TEST_F(GpuAssembly, ValidatesSlicesPoliciesAndPreservesStateOnNumericalFailure) {
         auto p = buildAssemblyPlan(2, std::vector<DofList>{{0, 1}});
         AssemblyAccumulator a(p);

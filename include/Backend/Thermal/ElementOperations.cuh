@@ -17,6 +17,7 @@ namespace emberfield::thermal {
     namespace detail {
         class LocalResultAccess;
     }
+
     /**
      * @class emberfield::thermal::LocalMatrix
      * @brief 拥有一个单元或边界侧的主机局部矩阵。
@@ -29,8 +30,10 @@ namespace emberfield::thermal {
     public:
         /*! @brief 查询局部矩阵阶数。 @return 行数及列数。 */
         [[nodiscard]] std::size_t size() const noexcept { return size_; }
+
         /*! @brief 借用行主序矩阵条目。 @return 结果内部数组的只读引用。 */
         [[nodiscard]] const std::vector<double>& entries() const noexcept { return entries_; }
+
         /*!
          * @brief 查询局部矩阵条目。
          * @param[in] a 行。
@@ -47,6 +50,7 @@ namespace emberfield::thermal {
 
     private:
         friend class detail::LocalResultAccess;
+
         /*!
          * @brief 接管有效的行主序方阵。
          * @param[in] n 维数。
@@ -55,9 +59,11 @@ namespace emberfield::thermal {
          * @note 无返回值。
          */
         LocalMatrix(std::size_t n, std::vector<double> v) : size_(n), entries_(std::move(v)) {}
+
         std::size_t size_; //!< 局部DOF数。
         std::vector<double> entries_; //!< 拥有的有限条目。
     };
+
     /**
      * @class emberfield::thermal::LocalVector
      * @brief 拥有一个单元或边界侧的主机局部向量。
@@ -70,8 +76,10 @@ namespace emberfield::thermal {
     public:
         /*! @brief 查询局部自由度数。 @return 局部自由度数。 */
         [[nodiscard]] std::size_t size() const noexcept { return size_; }
+
         /*! @brief 借用连续存储的局部条目。 @return 结果内部数组的只读引用。 */
         [[nodiscard]] const std::vector<double>& entries() const noexcept { return entries_; }
+
         /*!
          * @brief 查询局部条目。
          * @param[in] a 局部行。
@@ -82,6 +90,7 @@ namespace emberfield::thermal {
 
     private:
         friend class detail::LocalResultAccess;
+
         /*!
          * @brief 接管受检局部数据。
          * @param[in] n 维数。
@@ -90,9 +99,11 @@ namespace emberfield::thermal {
          * @note 无返回值。
          */
         LocalVector(std::size_t n, std::vector<double> v) : size_(n), entries_(std::move(v)) {}
+
         std::size_t size_; //!< 局部DOF数。
         std::vector<double> entries_; //!< 拥有的有限条目。
     };
+
     /**
      * @class emberfield::thermal::ConvectionContribution
      * @brief 持有同一次侧积分生成的对流矩阵和环境载荷。
@@ -128,6 +139,7 @@ namespace emberfield::thermal {
          * @return 只读值或借用引用。
          */
         [[nodiscard]] const LocalMatrix& matrix() const noexcept { return matrix_; }
+
         /*!
          * @brief 环境载荷；无参数无额外前提。
          * @return 只读值或借用引用。
@@ -136,6 +148,7 @@ namespace emberfield::thermal {
 
     private:
         friend class detail::LocalResultAccess;
+
         /*!
          * @brief 接管成对贡献。
          * @param[in] m 矩阵。
@@ -144,9 +157,11 @@ namespace emberfield::thermal {
          * @note 无返回值。
          */
         ConvectionContribution(LocalMatrix m, LocalVector v) : matrix_(std::move(m)), load_(std::move(v)) {}
+
         LocalMatrix matrix_; //!< 迹矩阵W/K。
         LocalVector load_; //!< 环境载荷W。
     };
+
     /*!
      * @brief 计算导热刚度。
      *

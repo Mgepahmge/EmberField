@@ -23,7 +23,6 @@ namespace integrationfixture {
         return m;
     }
 
-
     inline std::shared_ptr<const emberfield::fem::FiniteElementSpace> space(emberfield::mesh::MeshData m = data()) {
         using namespace emberfield;
         std::vector<mesh::CellRef> cells;
@@ -40,7 +39,6 @@ namespace integrationfixture {
         }
         return r.space_;
     }
-
 
     inline std::shared_ptr<const emberfield::fem::PreparedGeometry> geometry(emberfield::mesh::MeshData m = data(),
                                                                              emberfield::fem::GeometryOptions o = {}) {

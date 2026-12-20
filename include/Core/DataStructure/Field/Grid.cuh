@@ -131,46 +131,55 @@ namespace emberfield::field {
                           std::vector<std::uint64_t> connectivity, std::vector<mesh::ElementType> layouts,
                           std::vector<NumericArray> pointIdentity, std::vector<NumericArray> cellIdentity,
                           std::vector<NumericArray> metadata);
+
         /*!
          * @brief 查询输出点数。
          * @return 坐标数组的长度。
          */
         std::size_t pointCount() const noexcept { return points_.size(); }
+
         /*!
          * @brief 查询输出单元数。
          * @return 单元布局数组的长度。
          */
         std::size_t cellCount() const noexcept { return layouts_.size(); }
+
         /*!
          * @brief 借用输出点坐标。
          * @return 按点编号排列的只读米制坐标视图。
          */
         std::span<const std::array<double, 3>> points() const noexcept { return points_; }
+
         /*!
          * @brief 借用单元连接的行边界。
          * @return 包含起始零和末端偏移的只读视图。
          */
         std::span<const std::uint64_t> offsets() const noexcept { return offsets_; }
+
         /*!
          * @brief 借用扁平单元连接。
          * @return 按单元及局部节点排列的只读点索引视图。
          */
         std::span<const std::uint64_t> connectivity() const noexcept { return connectivity_; }
+
         /*!
          * @brief 借用单元布局。
          * @return 按输出单元编号排列的只读布局视图。
          */
         std::span<const mesh::ElementType> layouts() const noexcept { return layouts_; }
+
         /*!
          * @brief 借用点身份数据。
          * @return 静态点数组的只读视图。
          */
         std::span<const NumericArray> pointIdentity() const noexcept { return pointIdentity_; }
+
         /*!
          * @brief 借用单元身份数据。
          * @return 静态单元数组的只读视图。
          */
         std::span<const NumericArray> cellIdentity() const noexcept { return cellIdentity_; }
+
         /*!
          * @brief 借用全局元数据。
          * @return 独立于点和单元元组数的只读数组视图。

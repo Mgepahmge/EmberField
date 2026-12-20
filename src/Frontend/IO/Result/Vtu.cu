@@ -36,6 +36,7 @@ namespace emberfield::io {
             Offsets, //!< 各单元的连接结束偏移。
             Types //!< VTK 单元类型数组。
         };
+
         /**
          * @brief 借用载荷描述，不复制完整场或连接数组。
          * @code
@@ -51,6 +52,7 @@ namespace emberfield::io {
             PayloadKind kind_{PayloadKind::Numeric}; //!< 数据源。
             const NumericArray* array_{}; //!< Numeric时借用。
         };
+
         /*!
          * @brief 检查字节累加。
          * @param[in] a 左数。
@@ -67,6 +69,7 @@ namespace emberfield::io {
             }
             return a + b;
         }
+
         /*!
          * @brief 检查字节乘法。
          * @param[in] a 数量。
@@ -83,6 +86,7 @@ namespace emberfield::io {
             }
             return a * b;
         }
+
         /*!
          * @brief 获取必需数组并验证类型形状。
          * @param[in] arrays 数组集合。
@@ -107,6 +111,7 @@ namespace emberfield::io {
             }
             throw std::invalid_argument("VTU缺失必需数组: " + std::string(name));
         }
+
         /*!
          * @brief 获取精确布局对应的VTK编号。
          * @param[in] t 中立类型。
@@ -127,6 +132,7 @@ namespace emberfield::io {
             }
             throw std::domain_error("OUTPUT_UNSUPPORTED_ELEMENT: VTU无精确单元映射");
         }
+
         /*!
          * @brief 在开始写文件前校验EmberField结果字段。
          * @param[in] s 快照。
@@ -205,6 +211,7 @@ namespace emberfield::io {
                 }
             }
         }
+
         /*!
          * @brief 借用NumericArray生成载荷描述。
          * @param[in] a 数组。
@@ -219,7 +226,9 @@ namespace emberfield::io {
             return {a.name_, names.at(a.values_.index()), a.components_, a.tuples_, a.sizeBytes(), PayloadKind::Numeric,
                     &a};
         }
+
         using detail::Emitter;
+
         /*!
          * @brief 写载荷数值。
          * @param[in] stream 流。
@@ -276,6 +285,7 @@ namespace emberfield::io {
             out.flush();
         }
     } // namespace
+
     void writeVtu(std::ostream& stream, const field::FieldSnapshot& s, VtuEncoding encoding) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::writeVtu", emberfield::NvtxColor::Orange);
         if (encoding != VtuEncoding::Ascii && encoding != VtuEncoding::AppendedRaw) {

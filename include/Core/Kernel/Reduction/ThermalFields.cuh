@@ -18,8 +18,10 @@
 #include <Core/DataStructure/Thermal/Samples.cuh>
 #include <cmath>
 #include <cstdint>
+
 namespace emberfield::kernels::fields {
     using namespace thermal;
+
     /*!
      * @brief 按预先定位的自由度和权重重建测点温度。
      *

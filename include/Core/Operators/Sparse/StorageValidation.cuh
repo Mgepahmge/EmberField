@@ -12,6 +12,7 @@
 
 #pragma once
 #include <cstddef>
+
 namespace emberfield::operators::storage {
     /*!
      * @brief 检查 CSR 偏移和列号是否描述给定形状内的有效存储。

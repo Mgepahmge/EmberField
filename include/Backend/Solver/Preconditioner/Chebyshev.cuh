@@ -178,6 +178,7 @@ namespace emberfield {
         struct State {
             ChebyshevSmoother<T, I> smoother_; //!< 已准备的平滑器。
             Vector<T> correction_; //!< 每次调用从零开始的工作向量。
+
             /*!
              * @brief 在当前设备创建候选校正缓冲区与待绑定的平滑器。
              * @param[in] size 校正向量长度。

@@ -12,6 +12,7 @@
 #include <Frontend/ResourceLimits.cuh>
 #include <csignal>
 #include <filesystem>
+
 namespace emberfield::problem {
     /*!
      * @brief 运行热算例并将进度和诊断交给默认终端呈现器。

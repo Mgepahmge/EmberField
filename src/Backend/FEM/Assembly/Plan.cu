@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <limits>
 #include <stdexcept>
+
 namespace emberfield::assembly {
     std::shared_ptr<const AssemblyPlan> buildAssemblyPlan(std::size_t n, std::span<const DofList> stencils,
                                                           AssemblyLimits limits) {

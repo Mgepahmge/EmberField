@@ -14,6 +14,7 @@
 #pragma once
 #include <Core/DataStructure/Scalar.cuh>
 #include <cuda_runtime.h>
+
 namespace emberfield::kernels::vector {
     /*!
      * @brief 使用已计算的矩阵乘积执行一轮加权 Jacobi 的逐点校正。

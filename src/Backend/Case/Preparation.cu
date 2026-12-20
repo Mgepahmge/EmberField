@@ -16,6 +16,7 @@
 #include "../Thermal/LocalResultAccess.cuh"
 #include "ConditionSupport.cuh"
 #include "ThermalSampling.cuh"
+
 namespace emberfield::problem {
     PreparationResult prepareThermalCase(std::shared_ptr<const BoundCase> b,
                                          std::shared_ptr<const fem::FiniteElementSpace> s,
@@ -93,6 +94,7 @@ namespace emberfield::problem {
         }
         return result;
     }
+
     ThermalCellTerms evaluateCellTerms(const PreparedThermalCase& p, std::size_t row,
                                        const EvaluatedThermalState* state) {
         if (state && (!state->plan() || state->plan()->assemblyPlan()->prepared().get() != &p)) {
@@ -121,6 +123,7 @@ namespace emberfield::problem {
         return ThermalCellTerms(row, std::move(k), std::move(m),
                                 thermal::detail::LocalResultAccess::vector(t.dofCount(), std::move(load)));
     }
+
     std::variant<thermal::LocalVector, thermal::ConvectionContribution>
     evaluateBoundaryTerm(const PreparedThermalCase& p, std::size_t index, const EvaluatedThermalState* state) {
         if (state && (!state->plan() || state->plan()->assemblyPlan()->prepared().get() != &p)) {

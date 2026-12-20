@@ -30,6 +30,7 @@ namespace emberfield::fem {
             return a * b;
         }
     } // namespace
+
     CellIntegrationData evaluateCellIntegration(std::shared_ptr<const PreparedGeometry> geometry, std::size_t row,
                                                 unsigned degree) {
         if (!geometry) {
@@ -59,6 +60,7 @@ namespace emberfield::fem {
             rule.weights(), basis.gradients_, {t.points_, t.physicalWeights_, t.gradients_});
         return t;
     }
+
     FacetIntegrationData evaluateFacetIntegration(std::shared_ptr<const PreparedGeometry> geometry, std::size_t index,
                                                   unsigned degree) {
         if (!geometry) {

@@ -11,6 +11,7 @@
 #include <Backend/Solver/Shared/PreconditionerSmoothing.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <cmath>
+
 namespace emberfield {
     /**
      * @class emberfield::Identity
@@ -73,6 +74,7 @@ namespace emberfield {
         explicit Identity(SmootherFactories factories) : factories_(std::move(factories)) {}
 
         Identity(Identity&& other) noexcept : Identity() { *this = std::move(other); }
+
         Identity& operator=(Identity&& other) noexcept {
             if (this != &other) {
                 size_ = std::exchange(other.size_, 0);
@@ -110,6 +112,7 @@ namespace emberfield {
             device_ = matrix.rowOffsets().deviceId();
             stages_ = std::move(stages);
         }
+
         /*!
          * @brief 将已准备的预条件动作作用到输入向量。
          *

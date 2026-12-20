@@ -34,6 +34,7 @@ namespace emberfield::problem {
         bool loadCompatible_{}; //!< 净载荷绝对值在给定平衡容差内。
         long double netLoad_{}; //!< 分量各自由度的离散载荷代数和，单位 W。
         long double absoluteLoad_{}; //!< 先取各自由度离散载荷的绝对值再求和，单位 W。
+
         /*!
          * @brief 查询该分量是否具有常数模式锚定。
          * @return 规定温度、正对流或容量三项标志中任一项成立时为 true。

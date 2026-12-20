@@ -45,6 +45,7 @@ namespace emberfield::expression {
                 std::size_t begin;
                 std::optional<double> constant;
             };
+
             std::vector<Instruction> output;
             std::vector<Operand> operands;
             output.reserve(code.size());
@@ -78,7 +79,6 @@ namespace emberfield::expression {
             }
             return output;
         }
-
 
         CodeRange append(Program& program, std::string_view argument, std::string_view text, const std::string& field,
                          bool alwaysUsed) {

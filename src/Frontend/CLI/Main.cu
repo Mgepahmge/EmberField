@@ -26,6 +26,7 @@
 
 namespace {
     volatile std::sig_atomic_t interrupted = 0; //!< 仅信号处理器写，安全步边界读。
+
     /*!
      * @brief 将CUDA整数版本转换为主次版本文本。
      * @param[in] value CUDA版本整数。
@@ -38,6 +39,7 @@ namespace {
     std::string cudaVersion(int value) {
         return std::to_string(value / 1000) + "." + std::to_string((value % 1000) / 10);
     }
+
     /**
      * @brief 输出当前CUDA设备和运行时环境，无参数。
      * @pre 只在普通运行参数解析后调用。
@@ -66,6 +68,7 @@ namespace {
                       << '\n';
         }
     }
+
     /*!
      * @brief 输出一次性程序标识、设备和路径摘要。
      * @param[in] version 程序版本。
@@ -98,6 +101,7 @@ namespace {
                   << "  资源配置     " << (limits.empty() ? "模块默认值" : limits) << "\n\n"
                   << std::flush;
     }
+
     /*!
      * @brief 信号处理器只设标志。
      * @param[in] signal 信号编号。
@@ -108,6 +112,7 @@ namespace {
      * @endcode
      */
     void handleInterrupt(int signal) { interrupted = signal; }
+
     /**
      * @brief RAII恢复主程序借用的信号处理器。
      * @code
@@ -125,6 +130,7 @@ namespace {
          */
         SignalGuard() :
             interrupt_(std::signal(SIGINT, handleInterrupt)), termination_(std::signal(SIGTERM, handleInterrupt)) {}
+
         ~SignalGuard() noexcept {
             if (interrupt_ != SIG_ERR) {
                 std::signal(SIGINT, interrupt_);
@@ -133,6 +139,7 @@ namespace {
                 std::signal(SIGTERM, termination_);
             }
         } //!< 恢复原处理器。
+
         SignalGuard(const SignalGuard&) = delete; //!< 不复制全局资源。
         SignalGuard& operator=(const SignalGuard&) = delete; //!< 不复制全局资源。
     private:

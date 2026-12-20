@@ -10,6 +10,7 @@
 #include <Core/Operators/Memory.cuh>
 #include <Core/Operators/Sparse/Aggregation.cuh>
 #include <utility>
+
 namespace emberfield::algorithms::solver {
     void matching(int n, const int* rp, const int* ci, const double* values, int rounds, int* mates, int* proposals) {
         for (int round = 0; round < rounds; ++round) {
@@ -18,6 +19,7 @@ namespace emberfield::algorithms::solver {
             operators::aggregation::accept(n, proposals, mates);
         }
     }
+
     void absorbSingletons(int n, int coarse, const int* rp, const int* ci, const double* values, int* map, int* nextMap,
                           int* sizes, int* slots, int* proposals, double* weights) {
         for (int round = 0; round < 2; ++round) {

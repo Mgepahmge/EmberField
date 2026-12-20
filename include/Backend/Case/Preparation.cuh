@@ -9,6 +9,7 @@
 #pragma once
 #include <Backend/Case/Conditions.cuh>
 #include <Backend/Thermal/ElementOperations.cuh>
+
 namespace emberfield::problem {
     class EvaluatedThermalState;
     /**
@@ -142,6 +143,7 @@ namespace emberfield::problem {
     [[nodiscard]] std::variant<thermal::LocalVector, thermal::ConvectionContribution>
     evaluateBoundaryTerm(const PreparedThermalCase& prepared, std::size_t naturalTermIndex,
                          const EvaluatedThermalState* state = nullptr);
+
     /**
      * @class emberfield::problem::PreparedThermalCase
      * @brief 共同持有原活动域上的仿射几何和热物理关联。
@@ -193,6 +195,7 @@ namespace emberfield::problem {
         [[nodiscard]] const std::shared_ptr<const fem::PreparedGeometry>& geometry() const noexcept {
             return geometry_;
         }
+
         /*!
          * @brief 查询联合准备的物理条件对象。
          * @return 联合准备的物理条件对象。
@@ -200,6 +203,7 @@ namespace emberfield::problem {
         [[nodiscard]] const std::shared_ptr<const PreparedConditions>& conditions() const noexcept {
             return conditions_;
         }
+
         /*!
          * @brief 查询几何与条件共用的温度空间。
          * @return 几何与条件共用的温度空间。
@@ -207,6 +211,7 @@ namespace emberfield::problem {
         [[nodiscard]] const std::shared_ptr<const fem::FiniteElementSpace>& space() const noexcept {
             return geometry_->space();
         }
+
         /*!
          * @brief 查询条件对象所持有的原绑定。
          * @return 条件对象所持有的原绑定。
@@ -221,6 +226,7 @@ namespace emberfield::problem {
         std::shared_ptr<const fem::PreparedGeometry> geometry_; //!< 同一空间上的几何。
         std::shared_ptr<const PreparedConditions> conditions_; //!< 同一空间上的物理关联。
     };
+
     /**
      * @class emberfield::problem::PreparationResult
      * @brief 保存联合准备的阶段结论、诊断和完整上下文。
@@ -236,16 +242,19 @@ namespace emberfield::problem {
          * @param[in] limit 大于零的诊断容量。
          */
         explicit PreparationResult(std::size_t limit) : diagnostics_(limit) {}
+
         /*!
          * @brief 查询准备对象的共享指针，准备失败时为空。
          * @return 准备对象的共享指针，准备失败时为空。
          */
         [[nodiscard]] const std::shared_ptr<const PreparedThermalCase>& prepared() const noexcept { return prepared_; }
+
         /*!
          * @brief 查询本次联合准备诊断。
          * @return 本次联合准备诊断。
          */
         [[nodiscard]] const Diagnostics& diagnostics() const noexcept { return diagnostics_; }
+
         /*!
          * @brief 查询按 PreparationStage 枚举顺序排列的阶段状态。
          * @return 按 PreparationStage 枚举顺序排列的阶段状态。
@@ -261,6 +270,7 @@ namespace emberfield::problem {
         [[nodiscard]] StageStatus stage(PreparationStage value) const {
             return stages_.at(static_cast<std::size_t>(value));
         }
+
         /*!
          * @brief 判断三个阶段是否通过且已发布无错误的准备对象。
          * @return 成功时为 true。
@@ -279,6 +289,7 @@ namespace emberfield::problem {
         std::array<StageStatus, 3> stages_{StageStatus::NotRun, StageStatus::NotRun,
                                            StageStatus::NotRun}; //!< 阶段状态。
     };
+
     /**
      * @class emberfield::problem::ThermalCellTerms
      * @brief 拥有同一活动单元上沿母元局部顺序排列的体积分结果。
@@ -298,16 +309,19 @@ namespace emberfield::problem {
          * @return 局部贡献对应的活动单元行。
          */
         [[nodiscard]] std::size_t cellRow() const noexcept { return cellRow_; }
+
         /*!
          * @brief 查询母单元局部顺序下的导热矩阵。
          * @return 母单元局部顺序下的导热矩阵。
          */
         [[nodiscard]] const thermal::LocalMatrix& conductivity() const noexcept { return conductivity_; }
+
         /*!
          * @brief 查询母单元一致容量矩阵，稳态为空。
          * @return 母单元一致容量矩阵，稳态为空。
          */
         [[nodiscard]] const std::optional<thermal::LocalMatrix>& capacity() const noexcept { return capacity_; }
+
         /*!
          * @brief 查询同一母单元的总源载荷。
          * @return 同一母单元的总源载荷。
@@ -317,6 +331,7 @@ namespace emberfield::problem {
     private:
         friend ThermalCellTerms evaluateCellTerms(const PreparedThermalCase& prepared, std::size_t cellRow,
                                                   const EvaluatedThermalState* state);
+
         /*!
          * @brief 接收同一母元及局部顺序的体积分结果。
          * @param[in] row 来源活动行。
@@ -327,6 +342,7 @@ namespace emberfield::problem {
         ThermalCellTerms(std::size_t row, thermal::LocalMatrix k, std::optional<thermal::LocalMatrix> m,
                          thermal::LocalVector f) :
             cellRow_(row), conductivity_(std::move(k)), capacity_(std::move(m)), load_(std::move(f)) {}
+
         std::size_t cellRow_; //!< 来源行。
         thermal::LocalMatrix conductivity_; //!< K。
         std::optional<thermal::LocalMatrix> capacity_; //!< 瞬态M。

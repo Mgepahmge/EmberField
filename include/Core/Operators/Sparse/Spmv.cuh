@@ -11,6 +11,7 @@
 #include <Core/DataStructure/Execution/Views.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <Core/Operators/Utilities.cuh>
+
 namespace emberfield::operators {
     namespace detail {
         /*!
@@ -81,6 +82,7 @@ namespace emberfield::operators {
                                        CUSPARSE_SPMV_ALG_DEFAULT, resource.workspace_));
         detail::checkSpmv(cudaStreamSynchronize(resource.stream_));
     }
+
     /*!
      * @brief 查询描述符组合所需的默认 SpMV 暂存容量。
      *

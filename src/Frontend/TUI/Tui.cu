@@ -48,6 +48,7 @@ namespace emberfield::cli {
 #endif
         return caps;
     }
+
     UiMode selectUiMode(const std::string& requested, TerminalCapabilities caps) {
         if (requested != "auto" && requested != "tui" && requested != "plain") {
             throw std::invalid_argument("未知界面模式");
@@ -65,6 +66,7 @@ namespace emberfield::cli {
     namespace {
         using Clock = std::chrono::steady_clock;
         volatile std::sig_atomic_t terminalSignal = 0; //!< 只在信号处理器写，主线程读取。
+
         /*!
          * @brief 信号处理仅设标志。
          * @param[in] signal 信号号。
@@ -75,6 +77,7 @@ namespace emberfield::cli {
          * @endcode
          */
         void receiveSignal(int signal) { terminalSignal = signal; }
+
         /**
          * @brief 覆盖FTXUI处理器，退出本作用域时先恢复给FTXUI。
          * @code
@@ -92,6 +95,7 @@ namespace emberfield::cli {
             TerminalSignalGuard() :
                 interrupt_(std::signal(SIGINT, receiveSignal)), termination_(std::signal(SIGTERM, receiveSignal)),
                 hangup_(std::signal(SIGHUP, receiveSignal)), pipe_(std::signal(SIGPIPE, receiveSignal)) {}
+
             /**
              * @brief 恢复旧处理器，无参数无前提无返回。
              */
@@ -101,12 +105,14 @@ namespace emberfield::cli {
                 std::signal(SIGHUP, hangup_);
                 std::signal(SIGPIPE, pipe_);
             }
+
             TerminalSignalGuard(const TerminalSignalGuard&) = delete; //!< 不复制全局资源。
             TerminalSignalGuard& operator=(const TerminalSignalGuard&) = delete; //!< 不赋值。
         private:
             using Handler = void (*)(int); //!< 信号处理器类型。
             Handler interrupt_, termination_, hangup_, pipe_; //!< 先前处理器。
         };
+
         /*!
          * @brief 移除控制字节并按UTF8边界限长。
          * @param[in] source 不可信显示文本。
@@ -156,6 +162,7 @@ namespace emberfield::cli {
             }
             return result;
         }
+
         /**
          * @brief 当前CUDA环境，查询失败字段留空不影响求解。
          * @code
@@ -166,6 +173,7 @@ namespace emberfield::cli {
             std::string gpu_, runtime_, driverApi_, memory_; //!< GPU及版本、设备整体显存使用。
             int device_{}; //!< 计算线程必须选择的设备。
         };
+
         /**
          * @brief 查询环境，无参数。
          * @pre 当前CUDA设备有效。
@@ -200,6 +208,7 @@ namespace emberfield::cli {
             }
             return info;
         }
+
         /**
          * @brief 只保存当前标量及最后8条消息，不保存逐迭代队列。
          * @code
@@ -218,6 +227,7 @@ namespace emberfield::cli {
             bool finished_{}; //!< 数值资源已经释放。
             int code_{1}; //!< 最终退出码。
         };
+
         /**
          * @brief 回调只更新有界状态，主线程定时复制快照。
          * @code
@@ -243,6 +253,7 @@ namespace emberfield::cli {
                 catch (...) {
                 }
             }
+
             /*!
              * @brief 覆盖当前批计数。
              * @param[in] info 临时计数。
@@ -260,6 +271,7 @@ namespace emberfield::cli {
                 catch (...) {
                 }
             }
+
             /*!
              * @brief 立即复制运行事件。
              * @param[in] event 临时视图。
@@ -329,6 +341,7 @@ namespace emberfield::cli {
                 catch (...) { /* 展示资源不足不影响求解。 */
                 }
             }
+
             /**
              * @brief 获取拥有型快照，无参数。
              * @pre 无。
@@ -341,6 +354,7 @@ namespace emberfield::cli {
                 std::lock_guard lock(mutex_);
                 return state_;
             }
+
             /**
              * @brief 终端恢复后切普通输出，无参数。
              * @pre 已退出全屏。
@@ -363,6 +377,7 @@ namespace emberfield::cli {
             bool plain_{}; //!< 恢复终端后允许逐行输出。
             ConsolePresenter console_; //!< 降级文本呈现。
         };
+
         /**
          * @brief 计算线程始终在呈现资源销毁前结束。
          * @code
@@ -372,6 +387,7 @@ namespace emberfield::cli {
         struct WorkerGuard {
             std::thread& worker_; //!< 借用线程。
             problem::RunControl& control_; //!< 借用取消器。
+
             ~WorkerGuard() {
                 if (worker_.joinable()) {
                     control_.requestCancel();
@@ -379,6 +395,7 @@ namespace emberfield::cli {
                 }
             } //!< 异常也先请求再等待。
         };
+
         /*!
          * @brief 阶段英文标签。
          * @param[in] stage 阶段。
@@ -404,6 +421,7 @@ namespace emberfield::cli {
                                           "Cancelled"};
             return names[static_cast<int>(stage)];
         }
+
         /*!
          * @brief 格式化标量。
          * @param[in] value 标量。
@@ -418,6 +436,7 @@ namespace emberfield::cli {
             s << std::scientific << std::setprecision(3) << value;
             return s.str();
         }
+
         /*!
          * @brief 将快照构造成自适应布局，不读取CUDA或共享状态。
          * @param[in] s 快照。

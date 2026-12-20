@@ -25,6 +25,7 @@ namespace emberfield::problem {
         std::shared_ptr<const fem::FiniteElementSpace> space_; //!< 未施加约束的只读温度空间。
         Diagnostics diagnostics_; //!< 算例诊断，保留底层截断错误状态。
     };
+
     /*!
      * @brief 按绑定活动行生成连续 Lagrange 元型并构建温度自由度编号。
      *

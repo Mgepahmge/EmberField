@@ -2,7 +2,6 @@
 #include <gtest/gtest.h>
 #include <limits>
 
-
 namespace {
     using namespace emberfield;
 
@@ -17,9 +16,9 @@ namespace {
             ASSERT_EQ(cudaSetDevice(0), cudaSuccess);
         }
     };
+
     using Precisions = ::testing::Types<float, double>;
     TYPED_TEST_SUITE(CgTest, Precisions);
-
 
     template <linalg::Scalar T, CsrIndex I = int>
     CsrMatrix<T, I> tridiagonal(int n, T diagonal = T(2)) {

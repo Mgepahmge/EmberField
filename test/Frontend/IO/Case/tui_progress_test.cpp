@@ -14,10 +14,10 @@
 #include <unistd.h>
 #endif
 #include "../../../../src/Frontend/CLI/ConvergenceProgress.cuh"
+
 namespace {
     using namespace emberfield;
     using cli::ConvergenceProgress;
-
 
     int currentProcessId() noexcept {
 #ifdef _WIN32
@@ -26,6 +26,7 @@ namespace {
         return getpid();
 #endif
     }
+
     TEST(ConvergenceProgress, UsesFirstCompletedIterationAndAllowsRegression) {
         ConvergenceProgress p;
         p.update({0, 20, 2, IterationKind::Initial, ResidualKind::True, {}});
@@ -45,6 +46,7 @@ namespace {
         p.accept();
         EXPECT_TRUE(p.accepted());
     }
+
     TEST(ConvergenceProgress, HandlesZeroIterationNonfiniteAndReset) {
         ConvergenceProgress p;
         p.update({0, 0, 0, IterationKind::Initial, ResidualKind::True, {}});
@@ -62,6 +64,7 @@ namespace {
         EXPECT_FALSE(p.fraction());
         EXPECT_FALSE(p.status());
     }
+
     TEST(ConvergenceProgress, LargeResidualAndZeroToleranceRemainBounded) {
         ConvergenceProgress p;
         p.update({1, 1e308, 0, IterationKind::Iteration, ResidualKind::True, {}});
@@ -82,7 +85,6 @@ namespace {
             }
         }
     };
-
 
     void compareSolve(bool bicg) {
         int devices = 0;
@@ -129,8 +131,11 @@ namespace {
         }
         EXPECT_EQ(expected - 1, baseline.iterations_);
     }
+
     TEST(IterationObserver, CgDoesNotChangeNumericalResults) { compareSolve(false); }
+
     TEST(IterationObserver, BiCgStabDoesNotChangeNumericalResults) { compareSolve(true); }
+
     TEST(IterationObserver, SubscriptionRestoresAfterExceptionAndNestedScope) {
         Pcg<double> solver;
         Capture original, outer, inner;
@@ -147,6 +152,7 @@ namespace {
         }
         EXPECT_EQ(solver.setObserver(nullptr), &original);
     }
+
     TEST(IterationObserver, MovingSolverDoesNotTransferBorrowedObserver) {
         Pcg<double> source;
         Capture capture;
@@ -168,6 +174,7 @@ namespace {
                     std::max(workTotals_[static_cast<int>(info.work_)], info.total_);
             }
         }
+
         bool valid_{true};
         int code_{-1};
 
@@ -195,6 +202,7 @@ namespace {
             }
         }
     };
+
     TEST(RunObserver, CountsEventAlignedStepsAndCancelsAfterCommittedStep) {
         int count = 0;
         if (cudaGetDeviceCount(&count) != cudaSuccess || !count) {
@@ -225,6 +233,7 @@ namespace {
         EXPECT_EQ(cancelled.code_, 130);
         std::filesystem::remove_all(base);
     }
+
     TEST(IterationObserver, ZeroAndFirstIterationAndBreakdownDoNotInventEvents) {
         int count = 0;
         if (cudaGetDeviceCount(&count) != cudaSuccess || !count) {
@@ -260,6 +269,7 @@ namespace {
         }
         EXPECT_FALSE(progress.fraction());
     }
+
     TEST(RunObserver, CommitAndFinishedFollowSuccessfulSteadyRun) {
         int count = 0;
         if (cudaGetDeviceCount(&count) != cudaSuccess || !count) {

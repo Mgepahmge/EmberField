@@ -1,6 +1,7 @@
 #pragma once
 #include <Backend/FEM/Assembly/Operations.cuh>
 #include <gtest/gtest.h>
+
 namespace assemblyfixture {
 
 
@@ -10,7 +11,6 @@ namespace assemblyfixture {
         b.copyToHost(v);
         return v;
     }
-
 
     inline std::vector<double> dense(const emberfield::assembly::Matrix& a) {
         auto r = host(a.rowOffsets()), c = host(a.columnIndices());
@@ -24,7 +24,6 @@ namespace assemblyfixture {
         return out;
     }
 
-
     inline emberfield::assembly::Matrix matrix(std::size_t n, std::vector<double> v) {
         std::vector<emberfield::assembly::Index> r(n + 1), c(n * n);
         for (std::size_t i = 0; i <= n; ++i) {
@@ -35,7 +34,6 @@ namespace assemblyfixture {
         }
         return {n, n, r, c, v};
     }
-
 
     inline void expectNear(const std::vector<double>& a, const std::vector<double>& b) {
         ASSERT_EQ(a.size(), b.size());

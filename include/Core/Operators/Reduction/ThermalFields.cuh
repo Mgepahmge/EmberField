@@ -13,6 +13,7 @@
 #include <Core/DataStructure/Thermal/Samples.cuh>
 #include <cmath>
 #include <cstdint>
+
 namespace emberfield::operators::fields {
     using namespace thermal;
     /*!

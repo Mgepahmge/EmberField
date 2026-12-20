@@ -8,6 +8,7 @@
  */
 #pragma once
 #include <Backend/Solver/LinearAlgebra/IterationContext.cuh>
+
 namespace emberfield {
     /**
      * @class emberfield::Preconditioner

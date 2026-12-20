@@ -17,6 +17,7 @@
 #include <support/AssemblyFixture.cuh>
 #include <support/CaseFixture.cuh>
 #include <support/IntegrationFixture.cuh>
+
 namespace {
     using namespace emberfield;
     using namespace emberfield::problem;
@@ -25,7 +26,9 @@ namespace {
     struct Temporary {
         fs::path path_ = fs::temp_directory_path() /
             ("emberfield-result-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+
         Temporary() { fs::create_directory(path_); }
+
         ~Temporary() {
             std::error_code ec;
             fs::remove_all(path_, ec);
@@ -49,11 +52,12 @@ namespace {
         return p.prepared();
     }
 
-
     Vector<double> constant(std::size_t n, double value) {
         return Vector<double>(std::span<const double>(std::vector<double>(n, value)));
     }
+
     using ResultGpu = assemblyfixture::GpuAssembly;
+
     TEST(ResultPaths, SingleFolderAndExecutableRoot) {
         EXPECT_TRUE(io::executableDirectory().is_absolute());
         const auto root = fs::temp_directory_path();
@@ -63,6 +67,7 @@ namespace {
         }
         EXPECT_EQ(io::outputDirectory("x.json", root, std::string("plate")), root / "plate");
     }
+
     TEST(ResultSchedule, InitialIntervalAndFinalUnion) {
         io::PublicationOptions o;
         o.everySteps_ = 3;
@@ -75,6 +80,7 @@ namespace {
         EXPECT_TRUE(io::shouldSave(o, true, 2, true, false));
         EXPECT_TRUE(io::shouldSave(o, false, 0, true, false));
     }
+
     TEST(ResultArrays, StrictShapeUtf8AndFiniteValues) {
         field::NumericArray a{"t", 1, 2, "K", std::vector<double>{300, 301}};
         EXPECT_NO_THROW(a.validate());
@@ -86,6 +92,7 @@ namespace {
         EXPECT_THROW(field::validateText(std::string("\xc0\xaf", 2)), std::invalid_argument);
         EXPECT_THROW(field::validateText(std::string("\0", 1)), std::invalid_argument);
     }
+
     TEST(ResultPvd, RelativePathsIncreasingTimesAndEscaping) {
         std::ostringstream out;
         const std::vector<io::PvdEntry> entries{{0, "fields/a&b.vtu"}, {.25, "fields/c.vtu"}};
@@ -96,6 +103,7 @@ namespace {
         const std::vector<io::PvdEntry> same{{1, "a.vtu"}, {1, "b.vtu"}};
         EXPECT_THROW(io::writePvd(out, same), std::invalid_argument);
     }
+
     TEST(ResultConfiguration, NormalizedRoundTripAndProgrammaticValidation) {
         io::CaseDocument c(casefixture::definition());
         c.mesh_.path_ = fs::absolute("mesh.msh");
@@ -115,6 +123,7 @@ namespace {
         c.output_.limits_.batchCells_ = 0;
         EXPECT_TRUE(validateCase(c).hasErrors());
     }
+
     TEST_F(ResultGpu, AffineGradientFourierAndIndependentReduction) {
         thermal::P1CellSample cell{};
         cell.dimension_ = 2;
@@ -144,6 +153,7 @@ namespace {
         EXPECT_DOUBLE_EQ(thermal::sumValues(t), 905);
         EXPECT_DOUBLE_EQ(thermal::sumValues(t, std::vector<std::uint64_t>{0, 2}), 603);
     }
+
     TEST_F(ResultGpu, IdentityMappingFieldsAndBinaryBlockOffsets) {
         io::CaseDocument c(casefixture::definition());
         c.output_.fields_ = {OutputField::Temperature, OutputField::HeatFlux, OutputField::TemperatureGradient};
@@ -192,6 +202,7 @@ namespace {
         EXPECT_EQ(data.substr(start + expected, 15).find("</AppendedData>"), 0);
         EXPECT_NE(data.substr(start + expected).find("</AppendedData>"), std::string::npos);
     }
+
     TEST_F(ResultGpu, PointTieRegionStatisticsAndInitialEnergy) {
         io::CaseDocument c(casefixture::definition());
         casefixture::makeTransient(c);
@@ -219,6 +230,7 @@ namespace {
         c.output_.monitors_ = {{"outside", PointMonitor{{2, 2, 0}, 1e-10}}};
         EXPECT_THROW(ThermalPostprocessPlan invalid(prepare(c)), std::invalid_argument);
     }
+
     TEST_F(ResultGpu, ArchiveLocksBackupAndCsvEscaping) {
         Temporary temp;
         io::CaseDocument c(casefixture::definition());
@@ -270,6 +282,7 @@ namespace {
             io::ResultArchive bad(temp.path_, temp.path_ / "case.json", io::makeArchiveMetadata(c, model, plan)),
             std::invalid_argument);
     }
+
     TEST_F(ResultGpu, FailedAttemptDoesNotCreateNormalFrame) {
         Temporary temp;
         io::CaseDocument c(casefixture::definition());
@@ -287,6 +300,7 @@ namespace {
         archive.finish(false, "SOLVER_FAILED", "未收敛");
         EXPECT_TRUE(fs::is_empty(temp.path_ / "run/fields"));
     }
+
     TEST_F(ResultGpu, TetrahedronHeatFluxAndPointProjection) {
         auto data = integrationfixture::data(3);
         data.elements_[0].physicalTags_ = std::vector<std::int64_t>{11};
@@ -319,6 +333,7 @@ namespace {
         io::writeVtu(ascii, fields, io::VtuEncoding::Ascii);
         EXPECT_NE(ascii.str().find("Name=\"types\" NumberOfComponents=\"1\" format=\"ascii\">10 "), std::string::npos);
     }
+
     TEST_F(ResultGpu, FileFailureKeepsCommittedPrefixAndDistinctCursors) {
         Temporary temp;
         io::CaseDocument c(casefixture::definition());
@@ -360,6 +375,7 @@ namespace {
         EXPECT_NE(summary.find("\"lastPersistedStep\": \"0\""), std::string::npos);
         EXPECT_FALSE(fs::exists(temp.path_ / "run/fields/state_0000000001.vtu"));
     }
+
     TEST_F(ResultGpu, OutputLimitsAreCheckedBeforeAllocationOrFrameCommit) {
         io::CaseDocument c(casefixture::definition());
         c.output_.limits_.maxHostBytes_ = 1;

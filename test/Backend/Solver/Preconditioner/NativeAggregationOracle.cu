@@ -15,7 +15,6 @@ namespace emberfield::testoracle {
             double value_;
         };
 
-
         void validate(const io::HostCsr& a) {
             if (a.rows_ < 1 || a.rows_ != a.columns_ || a.offsets_.size() != static_cast<std::size_t>(a.rows_) + 1 ||
                 a.indices_.size() != a.values_.size() ||
@@ -34,7 +33,6 @@ namespace emberfield::testoracle {
                 }
             }
         }
-
 
         io::HostCsr compress(int n, std::vector<Entry> entries, bool maximum) {
             if (entries.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
@@ -70,7 +68,6 @@ namespace emberfield::testoracle {
             return result;
         }
 
-
         int mapSize(const std::vector<int>& map, int n) {
             if (map.size() != static_cast<std::size_t>(n) || map.empty()) {
                 throw std::invalid_argument("Invalid aggregate map size");
@@ -92,7 +89,6 @@ namespace emberfield::testoracle {
             return largest + 1;
         }
 
-
         std::uint64_t edgePriority(int i, int j) {
             std::uint64_t h =
                 (std::uint64_t(static_cast<unsigned>(std::min(i, j))) << 32) | static_cast<unsigned>(std::max(i, j));
@@ -100,7 +96,6 @@ namespace emberfield::testoracle {
             h = (h ^ (h >> 27)) * 0x94d049bb133111ebULL;
             return h ^ (h >> 31);
         }
-
 
         std::vector<std::vector<int>> members(const std::vector<int>& map, int count) {
             std::vector<std::vector<int>> groups(static_cast<std::size_t>(count));
@@ -122,6 +117,7 @@ namespace emberfield::testoracle {
         }
         return compress(matrix.rows_, std::move(entries), false);
     }
+
     StrengthGraph strengthGraph(const io::HostCsr& matrix, double threshold) {
         validate(matrix);
         if (!std::isfinite(threshold) || threshold < 0 || threshold > 1) {
@@ -153,6 +149,7 @@ namespace emberfield::testoracle {
         }
         return {compress(matrix.rows_, std::move(entries), true)};
     }
+
     std::vector<int> matchPairs(const StrengthGraph& graph, int rounds) {
         const auto& g = graph.edges_;
         validate(g);
@@ -199,6 +196,7 @@ namespace emberfield::testoracle {
         }
         return map;
     }
+
     StrengthGraph contractGraph(const StrengthGraph& graph, const std::vector<int>& map) {
         const auto& g = graph.edges_;
         validate(g);
@@ -214,6 +212,7 @@ namespace emberfield::testoracle {
         }
         return {compress(count, std::move(entries), true)};
     }
+
     AggregateMap aggregate(const StrengthGraph& graph, int rounds, bool absorbSingletons) {
         const auto& g = graph.edges_;
         auto map = matchPairs(graph, rounds);
@@ -298,6 +297,7 @@ namespace emberfield::testoracle {
         }
         return result;
     }
+
     io::HostCsr aggregateGalerkin(const io::HostCsr& matrix, const AggregateMap& transfer) {
         validate(matrix);
         const auto& map = transfer.fineToCoarse_;

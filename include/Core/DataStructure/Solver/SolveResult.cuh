@@ -8,6 +8,7 @@
  */
 #pragma once
 #include <Core/DataStructure/Scalar.cuh>
+
 namespace emberfield {
     /**
      * @enum SolveStatus
@@ -22,6 +23,7 @@ namespace emberfield {
         Breakdown, //!< Krylov 递推的数值条件失效，例如所需分母为零。
         NonFinite //!< 右端范数、残差或递推中的关键数值为 NaN 或无穷大。
     };
+
     /**
      * @struct emberfield::SolveResult
      * @brief 汇总一次迭代求解结束时的状态、轮数及残差。

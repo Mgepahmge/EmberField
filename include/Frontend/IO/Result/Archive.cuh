@@ -10,6 +10,7 @@
 #pragma once
 #include <Core/DataStructure/Solver/SolveResult.cuh>
 #include <Frontend/IO/Result/Metadata.cuh>
+
 namespace emberfield::io {
     /**
      * @class emberfield::io::ResultArchive
@@ -159,6 +160,7 @@ namespace emberfield::io {
         struct Impl; //!< 模块内部清单、表格前缀和锁。
         std::unique_ptr<Impl> impl_; //!< 独占会话。
     };
+
     /*!
      * @brief 根据分析模式和帧计划决定是否保存 VTU。
      *

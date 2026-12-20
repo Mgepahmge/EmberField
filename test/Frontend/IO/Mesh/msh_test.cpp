@@ -7,10 +7,10 @@
 #include <gtest/gtest.h>
 #include <sstream>
 #include <stdexcept>
+
 namespace {
     using namespace emberfield::mesh;
     using namespace emberfield::io;
-
 
     std::string fixture() {
         return R"($MeshFormat
@@ -47,18 +47,17 @@ $EndPeriodic
 )";
     }
 
-
     MshDocument parse(const std::string& text) {
         std::istringstream in(text, std::ios::in | std::ios::binary);
         return readMsh(in);
     }
-
 
     MshDocument roundtrip(const MshDocument& d, MshEncoding e, MshVersion v = MshVersion::V41) {
         std::ostringstream out(std::ios::out | std::ios::binary);
         writeMsh(out, d, e, v);
         return parse(out.str());
     }
+
     TEST(Msh, ReadsIndependentAsciiAndPreservesNodeOrder) {
         auto d = parse(fixture());
         EXPECT_EQ(d.mesh_.nodeIndex(5000000000ULL), 2);
@@ -66,6 +65,7 @@ $EndPeriodic
         EXPECT_EQ(d.mesh_.data().nodes_[1].parameters_, (std::vector<double>{1, 0}));
         EXPECT_EQ(d.mesh_.data().physicalGroups_[0].name_, "heated domain");
     }
+
     TEST(Msh, RoundtripsRichMetadataInBothEncodings) {
         auto d = parse(fixture());
         auto data = d.mesh_.data();
@@ -88,6 +88,7 @@ $EndPeriodic
             EXPECT_EQ(roundtrip(d, encoding).mesh_.data(), d.mesh_.data());
         }
     }
+
     TEST(Msh, SupportsHighOrderAndAllRegisteredFixedLayouts) {
         for (int code = 1; code <= 140; ++code) {
             if (code == 34 || code == 35 || code == 69 || (code >= 76 && code <= 78)) {
@@ -113,6 +114,7 @@ $EndPeriodic
             EXPECT_EQ(roundtrip(d, MshEncoding::Binary).mesh_.data(), d.mesh_.data()) << code;
         }
     }
+
     TEST(Msh, SupportsRepeatedNodeSections) {
         auto text = fixture();
         auto begin = text.find("$Nodes"), end = text.find("$EndNodes") + 10;
@@ -132,6 +134,7 @@ $EndNodes
 )");
         EXPECT_EQ(parse(text).mesh_.data(), parse(fixture()).mesh_.data());
     }
+
     TEST(Msh, ReadsAndSavesLegacyTagsAndPeriodicLinks) {
         const auto d = parse(R"($MeshFormat
 2.2 0 8
@@ -160,6 +163,7 @@ $EndPeriodic
             EXPECT_EQ(result.legacyElementTags_, d.legacyElementTags_);
         }
     }
+
     TEST(Msh, EmptyMeshBothVersionsAndEncodings) {
         for (auto v : {MshVersion::V22, MshVersion::V41}) {
             for (auto e : {MshEncoding::Ascii, MshEncoding::Binary}) {
@@ -168,7 +172,6 @@ $EndPeriodic
             }
         }
     }
-
 
     template <class T>
         requires std::is_arithmetic_v<T>
@@ -180,6 +183,7 @@ $EndPeriodic
         }
         out.write(b.data(), b.size());
     }
+
     TEST(Msh, ReadsIndependentBigEndian32BitSizeFixture) {
         std::ostringstream out(std::ios::out | std::ios::binary);
         out << "$MeshFormat\n4.1 1 4\n";
@@ -211,11 +215,13 @@ $EndPeriodic
         EXPECT_EQ(d.mesh_.data().nodes_[0].position_, (std::array<double, 3>{1, 2, 3}));
         EXPECT_EQ(d.mesh_.connectivity(0, 0)[0], 0);
     }
+
     TEST(Msh, RetainsAsciiExtensionsAndRejectsBinaryAmbiguity) {
         auto d = parse(fixture() + "$Comments\nhello\n$EndComments\n");
         EXPECT_EQ(roundtrip(d, MshEncoding::Ascii).extensions_[0].text_, "hello\n");
         EXPECT_THROW(roundtrip(d, MshEncoding::Binary), std::runtime_error);
     }
+
     TEST(Msh, RejectsCorruptionAndResourceOverruns) {
         auto text = fixture();
         text.replace(text.find("31 90 2"), 7, "31 91 2");
@@ -230,6 +236,7 @@ $EndPeriodic
         std::istringstream small(fixture());
         EXPECT_THROW(readMsh(small, {100, 32}), std::runtime_error);
     }
+
     TEST(Msh, RejectsUnrepresentableTopologyBeforeTouchingOutput) {
         auto d = parse(fixture());
         auto data = d.mesh_.data();
@@ -240,6 +247,7 @@ $EndPeriodic
         EXPECT_THROW(writeMsh(out, d), std::runtime_error);
         EXPECT_EQ(out.str(), "sentinel");
     }
+
     TEST(Msh, PreservesExistingFileWhenPreflightFails) {
         const auto path = std::filesystem::temp_directory_path() /
             ("emberfield-preflight-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) +
@@ -261,6 +269,7 @@ $EndPeriodic
         input.close();
         std::filesystem::remove(path);
     }
+
     TEST(Msh, AcceptsConsistentRepeatedEntitiesAndRejectsConflicts) {
         const std::string entities = "$Entities\n0 0 1 0\n7 0 0 0 1 1 0 1 8 0\n$EndEntities\n";
         EXPECT_EQ(parse(fixture() + entities).mesh_.data(), parse(fixture()).mesh_.data());
@@ -268,6 +277,7 @@ $EndPeriodic
         conflicting.replace(conflicting.find("1 8 0"), 5, "1 9 0");
         EXPECT_THROW(parse(fixture() + conflicting), std::runtime_error);
     }
+
     TEST(Msh, AcceptsRepeatedElementSectionsButRejectsDuplicateCellIdentity) {
         const std::string section = "$Elements\n1 1 32 32\n2 7 2 1\n32 90 2 5000000000\n$EndElements\n";
         auto d = parse(fixture() + section);
@@ -278,6 +288,7 @@ $EndPeriodic
             repeated.substr(repeated.find("$Elements"), repeated.find("$Periodic") - repeated.find("$Elements"));
         EXPECT_THROW(parse(repeated), std::runtime_error);
     }
+
     TEST(Msh, RejectsTruncatedBinaryPayloadAndInvalidEncoding) {
         auto d = parse(fixture());
         std::ostringstream out(std::ios::out | std::ios::binary);
@@ -287,6 +298,7 @@ $EndPeriodic
         EXPECT_THROW(writeMsh(out, d, static_cast<MshEncoding>(42)), std::runtime_error);
         EXPECT_THROW(parse("$MeshFormat\n4.2 0 8\n$EndMeshFormat\n"), std::runtime_error);
     }
+
     TEST(Msh, RejectsLegacyPartitionCorruptionAndMetadataLoss) {
         const std::string text = "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$Nodes\n1\n1 0 0 0\n$EndNodes\n$Elements\n1\n1 "
                                  "15 4 5 1 1 -2 1\n$EndElements\n";

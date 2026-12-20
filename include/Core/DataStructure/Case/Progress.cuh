@@ -7,6 +7,7 @@
  */
 #pragma once
 #include <cstddef>
+
 /**
  * @brief 提供算例运行与进度所需的值类型及观察接口。
  */
@@ -22,6 +23,7 @@ namespace emberfield::problem {
         Flux, //!< 边界热流贡献。
         Convection //!< 边界对流贡献。
     };
+
     /**
      * @struct emberfield::problem::ProgressInfo
      * @brief 保存一个组装工作段的进度计数。
@@ -35,6 +37,7 @@ namespace emberfield::problem {
         std::size_t total_{}; //!< 本段实体总数；零表示空段。
         bool determinate_{true}; //!< 是否已知分母。
     };
+
     /**
      * @class emberfield::problem::ProgressObserver
      * @brief 同步接收批量组装和热载荷准备的进度事件。
@@ -63,6 +66,7 @@ namespace emberfield::problem {
     class ProgressObserver {
     public:
         virtual ~ProgressObserver() = default; //!< 多态释放。
+
         /*!
          * @brief 接收一个工作段的同步进度快照。
          * @param[in] info 本次回调期间有效的进度信息。需保留时按值复制。

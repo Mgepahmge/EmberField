@@ -8,6 +8,7 @@
 #pragma once
 #include <Frontend/Run.cuh>
 #include <string>
+
 /**
  * @brief EmberField终端观察与进度接口，不持有数值资源。 */
 namespace emberfield::cli {

@@ -8,6 +8,7 @@
 #pragma once
 #include <Core/DataStructure/Storage/Memory.cuh>
 #include <initializer_list>
+
 namespace emberfield::linalg::detail {
     /**
      * @class emberfield::linalg::detail::OperationScope
@@ -47,6 +48,7 @@ namespace emberfield::linalg::detail {
                 }
             }
         }
+
         /*!
          * @brief 在析构线程上尝试恢复构造时记录的设备。
          *
@@ -57,11 +59,13 @@ namespace emberfield::linalg::detail {
                 (void)cudaSetDevice(previousDevice_);
             }
         }
+
         OperationScope(const OperationScope&) = delete; //!< 禁止复制设备状态。
         OperationScope& operator=(const OperationScope&) = delete; //!< 禁止覆盖设备状态。
     private:
         int previousDevice_{-1}; //!< 原设备；负数表示未切换。
     };
+
     /*!
      * @brief 从多个归属编号中确定唯一的有效设备。
      *

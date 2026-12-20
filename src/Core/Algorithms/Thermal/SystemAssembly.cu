@@ -39,6 +39,7 @@ namespace emberfield::algorithms::thermal {
                                      mask, prescribed, matrix.deviceValues(), output.deviceData(), status.data());
         status.verify();
     }
+
     /*!
      * @brief 校验规范矩阵。
 
@@ -73,6 +74,7 @@ namespace emberfield::algorithms::thermal {
             throw std::invalid_argument("系统CSR必须规范、含全对角且数值有限");
         }
     }
+
     /*!
      * @brief 校验向量形状、设备与有限性。
      * @param[in] x 向量。
@@ -124,6 +126,7 @@ namespace emberfield::algorithms::thermal {
             throw std::invalid_argument("历史温度必须有限非负并满足规定值");
         }
     }
+
     Vector<double> projectTemperatureState(const Vector<double>& x, std::span<const std::uint64_t> dofs,
                                            std::span<const double> values) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::systems::projectTemperatureState", emberfield::NvtxColor::Cyan);

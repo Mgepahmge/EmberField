@@ -11,6 +11,7 @@
 #include <Core/DataStructure/FEM/EvaluationError.cuh>
 #include <array>
 #include <span>
+
 namespace emberfield::algorithms::fem {
     /**
      * @struct emberfield::algorithms::fem::AffineMapView
@@ -28,6 +29,7 @@ namespace emberfield::algorithms::fem {
             inverse_; //!< 行主序逆 Jacobian。
         double determinant_; //!< 绝对物理行列式。
     };
+
     /**
      * @struct emberfield::algorithms::fem::PhysicalIntegrationOutput
      * @brief 借用物理积分结果的三个可写宿主数组。
@@ -68,6 +70,7 @@ namespace emberfield::algorithms::fem {
         std::span<double> physicalWeights_; //!< 各积分点的正物理权重。
         std::span<double> gradients_; //!< 展平的体梯度分量或侧迹值。
     };
+
     /*!
      * @brief 将参考体积分点、权重和基函数梯度映射到物理单元。
      *

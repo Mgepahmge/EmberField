@@ -9,6 +9,7 @@
  */
 #pragma once
 #include <Core/DataStructure/Mesh/FacetTopology.cuh>
+
 namespace emberfield::mesh {
     /*!
      * @brief 按网格节点身份归并活动单元各侧并保存相邻使用关系。

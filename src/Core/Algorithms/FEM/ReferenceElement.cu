@@ -8,6 +8,7 @@
 #include <Core/Algorithms/FEM/ReferenceElement.cuh>
 #include <cmath>
 #include <stdexcept>
+
 namespace emberfield::algorithms::fem {
     void evaluateBasis(const emberfield::fem::ElementKey& key, std::span<const std::array<double, 3>> points,
                        std::span<double> values, std::span<double> gradients) {

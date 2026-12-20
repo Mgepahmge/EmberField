@@ -10,20 +10,24 @@
 #include <cub/device/device_radix_sort.cuh>
 #include <cub/device/device_reduce.cuh>
 #include <cub/device/device_scan.cuh>
+
 namespace emberfield::operators::reduction {
     cudaError_t exclusiveSum(void* scratch, std::size_t& bytes, const int* in, int* out, int n) {
         return cub::DeviceScan::ExclusiveSum(scratch, bytes, in, out, n);
     }
+
     cudaError_t inclusiveSum(void* scratch, std::size_t& bytes, const std::size_t* in, std::size_t* out,
                              std::size_t n) {
         return cub::DeviceScan::InclusiveSum(scratch, bytes, in, out, n);
     }
+
     cudaError_t sortPairs(void* scratch, std::size_t& bytes, const unsigned long long* inKeys,
                           unsigned long long* outKeys, const double* inValues, double* outValues, int n, int beginBit,
                           int endBit) {
         return cub::DeviceRadixSort::SortPairs(scratch, bytes, inKeys, outKeys, inValues, outValues, n, beginBit,
                                                endBit);
     }
+
     cudaError_t reduceByKey(void* scratch, std::size_t& bytes, const unsigned long long* inKeys,
                             unsigned long long* outKeys, const double* inValues, double* outValues, int* count,
                             bool maximum, int n) {

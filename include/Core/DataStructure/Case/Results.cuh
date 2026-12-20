@@ -11,6 +11,7 @@
 #include <Core/DataStructure/Solver/SolveResult.cuh>
 #include <array>
 #include <variant>
+
 namespace emberfield::problem {
     /**
      * @struct emberfield::problem::BoundaryPower
@@ -21,6 +22,7 @@ namespace emberfield::problem {
         std::string kind_; //!< flux/convection/temperature。
         double powerOutW_{}; //!< 正为向外。
     };
+
     /**
      * @struct emberfield::problem::HeatBalanceReport
      * @brief 保存一个状态的储能、功率分解和热平衡判定。
@@ -46,6 +48,7 @@ namespace emberfield::problem {
         std::string status_{"disabled"}; //!< disabled/unavailable/passed/warning。
         std::vector<BoundaryPower> boundaries_; //!< 声明顺序的自然功率及唯一反力集合。
     };
+
     /**
      * @struct emberfield::problem::MonitorValue
      * @brief 保存有类型、量名和单位的一条监测结果。
@@ -57,6 +60,7 @@ namespace emberfield::problem {
             unit_; //!< 报告值使用的单位。
         double value_{}; //!< 有限值。
     };
+
     /**
      * @struct emberfield::problem::ThermalFields
      * @brief 汇总一次温度场后处理调用的结果。
@@ -72,6 +76,7 @@ namespace emberfield::problem {
         double minimumK_{}, //!< 活动域最低温度，单位 K。
             maximumK_{}; //!< 活动域最高温度，单位 K。
     };
+
     /**
      * @struct emberfield::problem::StepRecord
      * @brief 保存一个初态、已接受求解或失败尝试的记录。
@@ -97,6 +102,7 @@ namespace emberfield::problem {
             solveS_{}, //!< 迭代求解时间，单位秒。
             postprocessS_{}; //!< 结果后处理时间，单位秒。
     };
+
     /**
      * @struct emberfield::problem::ResolvedNode
      * @brief 将原网格节点标签关联到全局温度自由度。
@@ -105,6 +111,7 @@ namespace emberfield::problem {
         std::uint64_t nodeTag_, //!< 原网格节点标签。
             dofIndex_; //!< 节点对应的全局温度自由度号。
     };
+
     /**
      * @struct emberfield::problem::ResolvedPoint
      * @brief 保存测点定位到的活动单元及实际采样位置。
@@ -115,6 +122,7 @@ namespace emberfield::problem {
         std::array<double, 3> samplePositionM_; //!< 投影后的米制坐标。
         double effectiveToleranceM_; //!< 实际定位容差。
     };
+
     /**
      * @struct emberfield::problem::ResolvedRegion
      * @brief 保存活动域与选定区域相交后参与统计的单元数及物理体积。
@@ -123,6 +131,7 @@ namespace emberfield::problem {
         std::size_t cellCount_; //!< 绑定后参与区域统计的活动单元数。
         double volumeM3_; //!< 区域物理体积，单位 m³，二维已计入厚度。
     };
+
     /**
      * @struct emberfield::problem::MonitorLocation
      * @brief 保存与监测定义标识对应的已绑定定位信息。

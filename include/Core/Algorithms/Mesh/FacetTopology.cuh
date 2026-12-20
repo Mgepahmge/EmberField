@@ -16,8 +16,10 @@
 #pragma once
 #include <Core/DataStructure/Mesh/FacetTopology.cuh>
 #include <array>
+
 namespace emberfield::algorithms::mesh {
     using namespace emberfield::mesh;
+
     /**
      * @struct emberfield::algorithms::mesh::FacetRecord
      * @brief 保存枚举阶段中一次母单元局部侧访问。
@@ -36,6 +38,7 @@ namespace emberfield::algorithms::mesh {
         FacetUse use_; //!< 母单元侧身份。
         std::size_t ordinal_{}; //!< 输入遍历序，用于稳定关联顺序。
     };
+
     /**
      * @struct emberfield::algorithms::mesh::FacetCounts
      * @brief 描述为本次活动单元枚举精确分配的两种容量。
@@ -49,6 +52,7 @@ namespace emberfield::algorithms::mesh {
         std::size_t visits_{}, //!< 所有支持布局的局部侧访问总数。
             unsupported_{}; //!< 不支持局部侧布局的活动单元数。
     };
+
     /*!
      * @brief 检查活动单元引用并计算局部侧记录及不支持项的容量。
      *

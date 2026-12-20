@@ -19,7 +19,6 @@ namespace {
         }
     }
 
-
     void compare(const std::vector<double>& batch, std::size_t index, const std::vector<double>& host) {
         for (std::size_t i = 0; i < host.size(); ++i) {
             const double a = batch.at(index * host.size() + i), b = host[i];
@@ -28,7 +27,6 @@ namespace {
             }
         }
     }
-
 
     double cells(const emberfield::problem::PreparedThermalCase& p, bool gpu) {
         double load = 0;
@@ -60,7 +58,6 @@ namespace {
         }
         return load;
     }
-
 
     void boundaries(const emberfield::problem::PreparedThermalCase& p, bool gpu) {
         using namespace emberfield;
@@ -112,7 +109,6 @@ namespace {
         }
     }
 } // namespace
-
 
 int main(int argc, char** argv) {
     using namespace emberfield;

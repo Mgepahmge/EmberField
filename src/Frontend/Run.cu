@@ -34,9 +34,11 @@
 #include <utility>
 #include "CLI/Console.cuh"
 #include "IO/Case/Utf8Path.cuh"
+
 namespace emberfield::problem {
     namespace {
         using Clock = std::chrono::steady_clock;
+
         /*!
          * @brief 完成阶段墙钟秒数。
          * @param[in] start 起点。
@@ -47,6 +49,7 @@ namespace emberfield::problem {
          * @endcode
          */
         double elapsed(Clock::time_point start) { return std::chrono::duration<double>(Clock::now() - start).count(); }
+
         /*!
          * @brief 输出带严重性和定位信息的输入诊断。
          * @param[in] observer 借用呈现端。
@@ -83,6 +86,7 @@ namespace emberfield::problem {
             }
             observer.onEvent({.kind_ = RunEventKind::Message, .message_ = text.str(), .error_ = true});
         }
+
         /*!
          * @brief 输出成功准备的算例与矩阵规模。
          * @param[in] observer 借用呈现端。
@@ -118,6 +122,7 @@ namespace emberfield::problem {
             text << "\n[进度] 温度范围单位 K；完整逐步记录见 steps.csv\n" << std::flush;
             observer.onEvent({.kind_ = RunEventKind::Message, .message_ = text.str()});
         }
+
         /*!
          * @brief 展示已发布状态的简短进度，不替代结构化结果。
          * @param[in] observer 借用呈现端。
@@ -150,6 +155,7 @@ namespace emberfield::problem {
             text << line.str() << '\n' << std::flush;
             observer.onEvent({.kind_ = RunEventKind::Message, .message_ = text.str()});
         }
+
         /*!
          * @brief 数值状态的稳定字符串。
          * @param[in] status 求解终止状态。
@@ -174,6 +180,7 @@ namespace emberfield::problem {
             return "error";
         }
     } // namespace
+
     /*!
      * @brief 同步数值运行内部实现，外层负责资源销毁后的Finished通知。
      * @param[in] input 算例。
@@ -557,10 +564,12 @@ namespace emberfield::problem {
             return cancelled() ? 130 : 1;
         }
     }
+
     int runCase(const std::filesystem::path& input, const std::filesystem::path& output,
                 const volatile std::sig_atomic_t* interrupted, const ResourceLimits& limits) {
         return runCase(input, output, interrupted, limits, nullptr, nullptr);
     }
+
     int runCase(const std::filesystem::path& input, const std::filesystem::path& output,
                 const volatile std::sig_atomic_t* interrupted, const ResourceLimits& limits, RunObserver* observer,
                 RunControl* control) {

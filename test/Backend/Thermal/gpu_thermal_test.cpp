@@ -2,6 +2,7 @@
 #include <cmath>
 #include <gtest/gtest.h>
 #include "support/IntegrationFixture.cuh"
+
 namespace {
     using namespace emberfield;
     using namespace thermal;
@@ -16,7 +17,6 @@ namespace {
         }
     };
 
-
     void compare(const std::vector<double>& values, std::size_t e, const LocalMatrix& ref) {
         const auto width = ref.size() * ref.size();
         for (std::size_t i = 0; i < width; ++i) {
@@ -24,12 +24,12 @@ namespace {
         }
     }
 
-
     void compare(const std::vector<double>& values, std::size_t e, const LocalVector& ref) {
         for (std::size_t i = 0; i < ref.size(); ++i) {
             EXPECT_NEAR(values[e * ref.size() + i], ref[i], 1e-11 * std::max(1.0, std::abs(ref[i])));
         }
     }
+
     TEST_F(GpuThermal, TriangleAndTetBatchesCrossBlocksMatchIndependentHostOperators) {
         for (unsigned d : {2U, 3U}) {
             auto m = integrationfixture::data(d);
@@ -65,6 +65,7 @@ namespace {
             }
         }
     }
+
     TEST_F(GpuThermal, EveryFacetBatchMatchesFluxAndConvectionIncludingZeroH) {
         for (unsigned d : {2U, 3U}) {
             fem::GeometryOptions o;
@@ -97,6 +98,7 @@ namespace {
             }
         }
     }
+
     TEST_F(GpuThermal, ShapesProvenancePrecisionAndBudgetsAreEnforced) {
         auto p = integrationfixture::geometry();
         auto other = integrationfixture::geometry();
@@ -126,6 +128,7 @@ namespace {
             EXPECT_NEAR(x, 1.0 / 3, 1e-14);
         }
     }
+
     TEST_F(GpuThermal, NumericalErrorsDoNotPublishPartialBatchesAndPreserveInputs) {
         auto p = integrationfixture::geometry();
         std::vector<fem::CellIntegrationData> t{fem::evaluateCellIntegration(p, 0)};
@@ -138,6 +141,7 @@ namespace {
         auto good = integrateConductivityBatch(b, std::vector<double>(3, 1), std::vector<double>{1}).copyToHost();
         EXPECT_NEAR(good[0], 1, 1e-14);
     }
+
     TEST_F(GpuThermal, ScaledProductAvoidsUnnecessaryIntermediateOverflow) {
         auto p = integrationfixture::geometry();
         std::vector<fem::CellIntegrationData> t{fem::evaluateCellIntegration(p, 0)};

@@ -22,6 +22,7 @@ namespace emberfield::problem {
             throw std::invalid_argument("算例资源限额必须为正");
         }
     }
+
     namespace {
         /**
          * @brief 聚合静态检查状态，只借用定义，不保存全局状态。
@@ -34,6 +35,7 @@ namespace emberfield::problem {
             Diagnostics report_; //!< 结果。
             std::size_t count_{}; //!< 已访问选择器/对象数。
             const CaseDefinition* definition_{}; //!< 借用算例，供时间覆盖检查。
+
             /*!
              * @brief 初始化独立检查状态。
              * @param[in] limits 正限额。
@@ -44,6 +46,7 @@ namespace emberfield::problem {
              * @endcode
              */
             explicit Checker(CaseLimits limits) : limits_(limits), report_(limits.maxDiagnostics_) {}
+
             /*!
              * @brief 追加静态错误。
              * @param[in] code 错误码。
@@ -58,6 +61,7 @@ namespace emberfield::problem {
             void error(std::string code, const std::string& path, std::string message) {
                 report_.add({Severity::Error, std::move(code), path, {}, {}, std::move(message), "按字段约定修正输入"});
             }
+
             /*!
              * @brief 消耗记录预算。
              * @param[in] path 路径。
@@ -76,6 +80,7 @@ namespace emberfield::problem {
                 count_ += amount;
                 return true;
             }
+
             /*!
              * @brief 检查文本长度。
              * @param[in] value 文本。
@@ -92,6 +97,7 @@ namespace emberfield::problem {
                     error("INVALID_STRING", path, "字符串为空或超过长度限额");
                 }
             }
+
             /*!
              * @brief 检查标量范围。
              * @param[in] field 场。
@@ -138,6 +144,7 @@ namespace emberfield::problem {
                     check(evaluate(field), path);
                 }
             }
+
             void material(const MaterialField& field, const std::string& path) {
                 const auto check = [&](double value, const std::string& p) {
                     if (!std::isfinite(value) || value <= 0) {
@@ -227,6 +234,7 @@ namespace emberfield::problem {
                     }
                 }
             }
+
             /*!
              * @brief 检查同类id唯一性。
              * @param[in] value id。
@@ -246,6 +254,7 @@ namespace emberfield::problem {
             }
         };
     } // namespace
+
     bool usesTemperatureDependentMaterial(const Material& material, AnalysisType analysis) noexcept {
         if (!materialConstant(material.conductivity_)) {
             return true;

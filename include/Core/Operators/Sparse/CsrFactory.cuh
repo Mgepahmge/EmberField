@@ -7,6 +7,7 @@
  */
 #pragma once
 #include <Core/DataStructure/Storage/CsrMatrix.cuh>
+
 namespace emberfield {
     namespace detail {
         /*!
@@ -30,6 +31,7 @@ namespace emberfield {
         void validateDeviceCsr(std::size_t rows, std::size_t columns, std::size_t count, const void* offsets,
                                const void* indices, bool wide, int device);
     } // namespace detail
+
     /*!
      * @brief 校验并接管设备生成的 CSR 缓冲区。
      *

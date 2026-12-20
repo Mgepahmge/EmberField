@@ -14,6 +14,7 @@
 #include <Core/DataStructure/Scalar.cuh>
 #include <Core/DataStructure/Storage/Memory.cuh>
 #include <cublas_v2.h>
+
 /**
  * @namespace emberfield::operators::dense
  * @brief 提供在借用的 cuBLAS 句柄上执行的稠密和向量原语。
@@ -47,6 +48,7 @@ namespace emberfield::operators::dense {
         }
         execution::check(cudaStreamSynchronize(stream), "cuBLAS synchronize");
     }
+
     /*!
      * @brief 将缩放后的输入向量累加到目标。
      *
@@ -75,6 +77,7 @@ namespace emberfield::operators::dense {
         }
         execution::check(cudaStreamSynchronize(stream), "cuBLAS synchronize");
     }
+
     /*!
      * @brief 计算两个连续设备向量的实数内积。
      *
@@ -105,6 +108,7 @@ namespace emberfield::operators::dense {
         execution::check(cudaStreamSynchronize(stream), "cuBLAS synchronize");
         return result;
     }
+
     /*!
      * @brief 计算连续设备向量的一范数或二范数。
      *
@@ -139,6 +143,7 @@ namespace emberfield::operators::dense {
         execution::check(cudaStreamSynchronize(stream), "cuBLAS synchronize");
         return result;
     }
+
     /*!
      * @brief 将行主序设备矩阵转置至独立矩阵。
      *
@@ -179,6 +184,7 @@ namespace emberfield::operators::dense {
         }
         execution::check(cudaStreamSynchronize(stream), "cuBLAS synchronize");
     }
+
     /*!
      * @brief 计算行主序稠密矩阵与向量的乘积。
      *
@@ -220,6 +226,7 @@ namespace emberfield::operators::dense {
         }
         execution::check(cudaStreamSynchronize(stream), "cuBLAS synchronize");
     }
+
     /*!
      * @brief 计算两个行主序稠密设备矩阵的乘积。
      *

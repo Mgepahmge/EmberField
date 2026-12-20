@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <numeric>
 #include <stdexcept>
+
 namespace emberfield::problem {
     namespace detail {
         /**
@@ -41,6 +42,7 @@ namespace emberfield::problem {
                 v->options_ = o;
                 return v;
             }
+
             /*!
              * @brief 接管数值组成。
              * @param[in] p 来源。
@@ -63,6 +65,7 @@ namespace emberfield::problem {
             }
         };
     } // namespace detail
+
     std::shared_ptr<const ThermalAssemblyPlan> buildThermalAssemblyPlan(std::shared_ptr<const PreparedThermalCase> p,
                                                                         ThermalAssemblyOptions o) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::problem::buildThermalAssemblyPlan", emberfield::NvtxColor::Yellow);
@@ -88,9 +91,11 @@ namespace emberfield::problem {
         auto graph = assembly::buildAssemblyPlan(p->space()->dofCount(), stencils, o.limits_);
         return detail::ThermalAssemblyAccess::plan(std::move(p), std::move(graph), o);
     }
+
     AssembledThermalModel assembleThermalModel(std::shared_ptr<const ThermalAssemblyPlan> plan) {
         return assembleThermalModel(std::move(plan), nullptr);
     }
+
     AssembledThermalModel assembleThermalModel(std::shared_ptr<const ThermalAssemblyPlan> plan,
                                                ProgressObserver* observer) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::problem::assembleThermalModel", emberfield::NvtxColor::Yellow);

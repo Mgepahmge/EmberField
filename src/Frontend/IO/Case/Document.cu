@@ -7,6 +7,7 @@
  */
 #include <Backend/Case/Validation.cuh>
 #include <Frontend/IO/Case/Document.cuh>
+
 namespace emberfield::io {
     problem::Diagnostics validateDocument(const CaseDocument& c, problem::CaseLimits limits) {
         auto diagnostics = problem::validateCase(c, limits);

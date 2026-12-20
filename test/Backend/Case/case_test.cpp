@@ -6,10 +6,12 @@
 #include <gtest/gtest.h>
 #include <limits>
 #include "support/CaseFixture.cuh"
+
 namespace {
     using namespace emberfield;
     using namespace problem;
     using namespace casefixture;
+
     TEST(CaseDefinition, SupportsProgrammaticSteadyAndTransientWithoutFiles) {
         auto c = definition();
         EXPECT_FALSE(validateCase(c).hasErrors());
@@ -20,6 +22,7 @@ namespace {
         c.materials_[0].specificHeat_ = ConstantScalar{500};
         EXPECT_FALSE(validateCase(c).hasErrors());
     }
+
     TEST(CaseDefinition, AggregatesErrorsAndRetainsFailureAfterTruncation) {
         auto c = definition();
         c.analysis_.thickness_ = -1;
@@ -42,6 +45,7 @@ namespace {
         EXPECT_TRUE(merged.hasErrors());
         EXPECT_GE(merged.omitted(), 1);
     }
+
     TEST(CaseDefinition, RejectsNonfiniteAndPhysicalRanges) {
         for (const double value :
              {0., -1., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()}) {
@@ -58,6 +62,7 @@ namespace {
         c.boundaries_[0].value_ = ConvectionBoundary{ConstantScalar{-1}, ConstantScalar{300}};
         EXPECT_TRUE(validateCase(c).hasErrors());
     }
+
     TEST(CaseDefinition, RejectsCapacityAmbiguityOverflowAndModeMismatch) {
         auto c = definition();
         c.materials_[0].density_ = ConstantScalar{1};
@@ -77,6 +82,7 @@ namespace {
         c.time_ = TimeOptions{0, 1, 0.1, 100};
         EXPECT_TRUE(validateCase(c).hasErrors());
     }
+
     TEST(CaseDefinition, RejectsIdsReferencesAndSelectorShape) {
         auto c = definition();
         c.materials_.push_back(c.materials_[0]);
@@ -91,6 +97,7 @@ namespace {
         c.analysis_.domain_.dimension_ = 1;
         EXPECT_TRUE(validateCase(c).hasErrors());
     }
+
     TEST(CaseDefinition, ValidatesTimePrecisionBudgetsAndOutputModes) {
         auto c = definition();
         makeTransient(c);
@@ -117,6 +124,7 @@ namespace {
         c.linearSolver_.relativeTolerance_ = 0;
         EXPECT_TRUE(validateCase(c).hasErrors());
     }
+
     TEST(CaseRegion, PreservesBlockOverridesIncludingExplicitEmpty) {
         auto d = meshData();
         mesh::Entity entity;
@@ -135,6 +143,7 @@ namespace {
         EXPECT_EQ(resolveRegion(group(2, 11), index).cells_.size(), 2);
         EXPECT_TRUE(resolveRegion(group(2, 66), index).diagnostics_.hasErrors());
     }
+
     TEST(CaseRegion, ResolvesNamesUnnamedLargeTagsAndSetAlgebra) {
         auto index = buildPhysicalMembership(mesh::Mesh(meshData()));
         auto named = group(2, 11);
@@ -152,6 +161,7 @@ namespace {
         combined.kind_ = RegionKind::Difference;
         EXPECT_TRUE(hasCode(resolveRegion(combined, index).diagnostics_, "EMPTY_SELECTION"));
     }
+
     TEST(CaseRegion, RejectsAmbiguousEmptyMixedDimensionAndDepth) {
         auto d = meshData();
         d.physicalGroups_.push_back({{2, 99}, "body"});
@@ -170,6 +180,7 @@ namespace {
         limits.maxSelectorDepth_ = 1;
         EXPECT_TRUE(hasCode(resolveRegion(s, index, limits).diagnostics_, "RESOURCE_LIMIT"));
     }
+
     TEST(FacetTopology, DistinguishesExteriorAndInternalWithoutBoundaryRecords) {
         mesh::Mesh m(meshData());
         auto t = mesh::buildFacetTopology(m, std::vector<mesh::CellRef>{{0, 0}, {0, 1}});
@@ -180,6 +191,7 @@ namespace {
         EXPECT_THROW(mesh::buildFacetTopology(m, std::vector<mesh::CellRef>{{0, 0}, {0, 0}}), std::invalid_argument);
         EXPECT_THROW(mesh::buildFacetTopology(m, std::vector<mesh::CellRef>{{0, 0}}, 1), std::length_error);
     }
+
     TEST(FacetTopology, SupportsMixedFirstOrderCellCatalogAndRefusesHighOrderDowngrade) {
         for (const auto family : {mesh::CellFamily::Tetrahedron, mesh::CellFamily::Hexahedron, mesh::CellFamily::Prism,
                                   mesh::CellFamily::Pyramid}) {
@@ -207,6 +219,7 @@ namespace {
             EXPECT_EQ(unsupported.unsupported_.size(), 1);
         }
     }
+
     TEST(CaseBinding, OwnsSnapshotPreservesUnitsAndReportsPendingExecution) {
         auto c = definition();
         c.coordinateScale_ = 0.001;
@@ -222,6 +235,7 @@ namespace {
         EXPECT_GE(r.bound_->data().capability_.pending_.size(), 5);
         EXPECT_THROW((void)r.bound_->position(100), std::out_of_range);
     }
+
     TEST(CaseBinding, RejectsNullMeshMaterialGapsAndOverlapTransactionally) {
         auto c = definition();
         EXPECT_FALSE(bindCase(c, {}).bound_);
@@ -237,6 +251,7 @@ namespace {
         EXPECT_FALSE(r.bound_);
         EXPECT_TRUE(hasCode(r.diagnostics_, "MATERIAL_GAP"));
     }
+
     TEST(CaseBinding, RejectsOutsideDomainButAllowsIndependentOverlappingSources) {
         auto c = definition();
         c.sources_ = {{"a", group(2, 11), ConstantScalar{1}}, {"b", group(2, 11), ConstantScalar{-1}}};
@@ -255,6 +270,7 @@ namespace {
         EXPECT_FALSE(r.bound_);
         EXPECT_TRUE(hasCode(r.diagnostics_, "OUTSIDE_DOMAIN"));
     }
+
     TEST(CaseBinding, RejectsInteriorOrOrphanBoundary) {
         auto c = definition();
         c.boundaries_[0].region_ = group(1, 25);
@@ -268,6 +284,7 @@ namespace {
         r = bind(c, d);
         EXPECT_TRUE(hasCode(r.diagnostics_, "BOUNDARY_NOT_EXTERIOR"));
     }
+
     TEST(CaseBinding, NaturalOverlapRequiresExplicitAddAndTemperatureRemainsExclusive) {
         auto c = definition();
         c.boundaries_ = {{"a", group(1, 21), FluxBoundary{ConstantScalar{1}}},
@@ -280,6 +297,7 @@ namespace {
         c.boundaries_[0].value_ = TemperatureBoundary{ConstantScalar{300}};
         EXPECT_FALSE(bind(c).bound_);
     }
+
     TEST(CaseBinding, EqualTemperatureOnSameSideAllowedDifferentSidesMayMeetAtCorner) {
         auto c = definition();
         c.boundaries_.push_back({"same", group(1, 24), TemperatureBoundary{ConstantScalar{300}}});
@@ -291,6 +309,7 @@ namespace {
         ASSERT_TRUE(r.bound_);
         EXPECT_FALSE(r.bound_->data().capability_.executable());
     }
+
     TEST(CaseBinding, ChecksInitialOverlapAndLeavesDofCompatibilityExplicit) {
         auto c = definition();
         makeTransient(c);
@@ -302,6 +321,7 @@ namespace {
         ASSERT_TRUE(r.bound_);
         EXPECT_FALSE(r.bound_->data().capability_.executable());
     }
+
     TEST(CaseBinding, ValidatesPlanarityOverflowAndPartitionOwnership) {
         auto d = meshData();
         d.nodes_[0].position_[2] = 0.01;
@@ -319,6 +339,7 @@ namespace {
         c.coordinateScale_ = 1e300;
         EXPECT_TRUE(hasCode(bind(c, d).diagnostics_, "INVALID_GEOMETRY"));
     }
+
     TEST(CaseBinding, UnsupportedElementNeverBecomesExecutableOrSilentlyDowngraded) {
         auto d = meshData();
         d.elements_[0].type_.referenceLayout_ = "custom-layout";
@@ -328,6 +349,7 @@ namespace {
         EXPECT_FALSE(r.bound_->data().capability_.executable());
         EXPECT_TRUE(r.bound_->data().insulatedFacets_.empty());
     }
+
     TEST(CaseBinding, ReportsUnusedMaterialsAndBudgetErrors) {
         auto c = definition();
         auto unused = c.materials_[0];

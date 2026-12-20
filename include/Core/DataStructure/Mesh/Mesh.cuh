@@ -34,6 +34,7 @@ namespace emberfield::mesh {
         std::int64_t tag_{}; //!< 非负实体标签。
         bool operator==(const EntityKey&) const = default; //!< 按维度和标签比较。
     };
+
     /**
      * @struct emberfield::mesh::OrientedEntity
      * @brief 记录实体关联及相对方向。引用可指向局部网格之外的实体。
@@ -43,6 +44,7 @@ namespace emberfield::mesh {
         int orientation_{1}; //!< +1 或 -1，默认 +1。
         bool operator==(const OrientedEntity&) const = default; //!< 值比较。
     };
+
     /**
      * @struct emberfield::mesh::Entity
      * @brief 保存分类实体的几何范围、物理归属、低维关联及可选分区信息。
@@ -57,6 +59,7 @@ namespace emberfield::mesh {
         std::vector<int> partitions_; //!< 所属分区集合。
         bool operator==(const Entity&) const = default; //!< 值比较。
     };
+
     /**
      * @struct emberfield::mesh::Node
      * @brief 保存持久节点标签、三维位置及可选分类参数坐标。
@@ -87,6 +90,7 @@ namespace emberfield::mesh {
         Trihedron, //!< 三棱面体。
         Custom //!< 自定义单元。
     };
+
     /**
      * @struct emberfield::mesh::ElementType
      * @brief 描述单元拓扑、阶次以及连接行的局部节点约定。
@@ -117,6 +121,7 @@ namespace emberfield::mesh {
         std::string referenceLayout_; //!< 布局约定，如lagrange、edge-only、mini。
         bool operator==(const ElementType&) const = default; //!< 完整描述符比较。
     };
+
     /**
      * @struct emberfield::mesh::ElementBlock
      * @brief 保存共享布局和分类的一组单元及其压缩连接表。
@@ -140,6 +145,7 @@ namespace emberfield::mesh {
         std::optional<std::vector<std::int64_t>> physicalTags_; //!< 可选块级物理标签列表，允许显式设为空列表。
         bool operator==(const ElementBlock&) const = default; //!< 值比较。
     };
+
     /**
      * @struct emberfield::mesh::CellBoundary
      * @brief 按持久单元标签记录显式的余维一边界和相对方向。允许只记录部分边界。
@@ -149,6 +155,7 @@ namespace emberfield::mesh {
         std::vector<std::pair<Tag, int>> boundary_; //!< 低一维单元的持久标签及方向 +1 或 -1。
         bool operator==(const CellBoundary&) const = default; //!< 值比较。
     };
+
     /**
      * @struct emberfield::mesh::PhysicalGroup
      * @brief 为指定维度和标签的物理组提供可选名称。同维同名组可拥有不同标签。
@@ -158,6 +165,7 @@ namespace emberfield::mesh {
         std::string name_; //!< 可为空，可含空格和 UTF-8 字符。禁止 CR、LF 和 NUL。
         bool operator==(const PhysicalGroup&) const = default; //!< 值比较。
     };
+
     /**
      * @struct emberfield::mesh::PeriodicLink
      * @brief 记录同维主从实体间的周期关系及局部节点对应。
@@ -169,6 +177,7 @@ namespace emberfield::mesh {
         std::vector<std::pair<Index, Index>> nodes_; //!< 从节点、主节点的零基索引对，从节点在当前映射内唯一。
         bool operator==(const PeriodicLink&) const = default; //!< 值比较。
     };
+
     /**
      * @struct emberfield::mesh::GhostElement
      * @brief 保存幽灵单元的持久标签、拥有分区及副本分区。
@@ -179,6 +188,7 @@ namespace emberfield::mesh {
         std::vector<int> replicas_; //!< 具有幽灵副本的分区编号，范围为 1 到全局分区数。
         bool operator==(const GhostElement&) const = default; //!< 值比较。
     };
+
     /**
      * @struct emberfield::mesh::ElementPartition
      * @brief 记录当前网格某单元的普通分区与幽灵分区。两个列表共享一套分区唯一性约束。
@@ -189,6 +199,7 @@ namespace emberfield::mesh {
         std::vector<int> ghostPartitions_; //!< 该单元作为幽灵副本的分区。
         bool operator==(const ElementPartition&) const = default; //!< 值比较。
     };
+
     /**
      * @struct emberfield::mesh::Parametrization
      * @brief 保存离散曲线或曲面的参数化样本。
@@ -202,6 +213,7 @@ namespace emberfield::mesh {
         std::vector<std::array<int, 3>> triangles_; //!< 按局部样本索引记录曲面三角形，曲线中为空。
         bool operator==(const Parametrization&) const = default; //!< 值比较。
     };
+
     /**
      * @struct emberfield::mesh::MeshData
      * @brief 汇集构造网格所需的可编辑宿主数据。
@@ -231,6 +243,7 @@ namespace emberfield::mesh {
         std::vector<Parametrization> parametrizations_; //!< 离散参数化。
         bool operator==(const MeshData&) const = default; //!< 深值比较。
     };
+
     /**
      * @class emberfield::mesh::Mesh
      * @brief 接管宿主网格并提供经结构校验的节点标签和单元连接查询。
@@ -312,11 +325,13 @@ namespace emberfield::mesh {
          * @return 当前网格。
          */
         Mesh& operator=(Mesh&& other) noexcept;
+
         /*!
          * @brief 借用网格拥有的构建数据。
          * @return 当前存储的只读引用。
          */
         [[nodiscard]] const MeshData& data() const noexcept { return data_; }
+
         /*!
          * @brief 将持久节点标签解析为网格节点位置。
          * @param[in] tag 待查询的持久节点标签。

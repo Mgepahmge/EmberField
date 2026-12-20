@@ -9,6 +9,7 @@
  */
 #pragma once
 #include <Core/DataStructure/FEM/ReferenceElement.cuh>
+
 namespace emberfield::fem {
     /*!
      * @brief 按给定参考点顺序求 P1 基函数及参考梯度。

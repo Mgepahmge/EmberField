@@ -51,6 +51,7 @@ namespace emberfield::expression {
         minimum, //!< 取两个操作数的较小值。
         maximum //!< 取两个操作数的较大值。
     };
+
     /**
      * @struct Instruction
      * @brief 存放一个操作码和可选的字面量。
@@ -59,6 +60,7 @@ namespace emberfield::expression {
         Op op; //!< 取值或运算类型。
         double value; //!< literal 指令使用的实数值。
     };
+
     /**
      * @struct CodeRange
      * @brief 定位程序中的指令段或保存直接返回的常量。
@@ -72,6 +74,7 @@ namespace emberfield::expression {
         std::size_t count; //!< 指令数，零表示直接返回常量。
         double constant; //!< 零指令段的预计算值。
     };
+
     /**
      * @struct Segment
      * @brief 关联左闭右开区间和对应指令。
@@ -84,6 +87,7 @@ namespace emberfield::expression {
         double right; //!< 排除的右端点。
         CodeRange code; //!< 本段的可执行表示。
     };
+
     /**
      * @struct ProgramView
      * @brief 借用同一地址空间中已验证的表达式程序。
@@ -135,6 +139,7 @@ namespace emberfield::expression {
         nonFinite, //!< 运算产生非有限结果。
         invalidProgram //!< 操作码无效，或操作数栈溢出、下溢、终态错误。
     };
+
     /**
      * @struct Result
      * @brief 保存可在主机和设备之间传输的求值结果。
@@ -143,6 +148,7 @@ namespace emberfield::expression {
         Status status; //!< 求值状态。
         double value; //!< 成功时的结果，失败时为零。
     };
+
     /**
      * @struct SegmentDefinition
      * @brief 描述一条从左端点包含到右端点排除的公式。
@@ -152,6 +158,7 @@ namespace emberfield::expression {
         double right; //!< 右端点。
         std::string_view expression; //!< 在准备调用内借用的公式文本。
     };
+
     /**
      * @struct Program
      * @brief 持有已解析程序及其调度元数据的主机存储。
@@ -284,6 +291,7 @@ namespace emberfield::expression {
         FunctionDefinition definition_; //!< 供序列化及诊断使用的源定义。
         Program program_; //!< 与源定义对应的紧凑指令和分段。
     };
+
     inline constexpr std::size_t stackCapacity = 32; //!< 求值栈的操作数容量。
     inline constexpr std::size_t maxExpressionBytes = 1024; //!< 每条表达式的文本字节上限。
     inline constexpr std::size_t maxNesting = 64; //!< 递归语法匹配的深度上限。

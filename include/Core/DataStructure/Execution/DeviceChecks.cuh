@@ -27,6 +27,7 @@ namespace emberfield::device {
             throw CudaError(status, "组装或线性系统CUDA操作");
         }
     }
+
     /*!
      * @brief 校验当前设备及 Global 缓冲区的归属。
      *
@@ -47,6 +48,7 @@ namespace emberfield::device {
             throw std::invalid_argument("操作要求当前设备上的global缓冲区");
         }
     }
+
     /**
      * @class emberfield::device::ErrorFlag
      * @brief 持有一个可供设备算子累计失败状态的整数。
@@ -76,11 +78,13 @@ namespace emberfield::device {
          * @throws CudaError 设备分配或清零调用失败。
          */
         ErrorFlag() : value_(1) { check(cudaMemset(value_.deviceData(), 0, sizeof(int))); }
+
         /*!
          * @brief 借用供设备操作更新的状态字地址。
          * @return 指向本对象持有的一个设备整数。使用期受本对象及其存储的生命周期约束。
          */
         int* data() { return value_.deviceData(); }
+
         /*!
          * @brief 检查 CUDA 启动状态并同步回读设备标志。
          *
@@ -102,6 +106,7 @@ namespace emberfield::device {
     private:
         CudaBuffer<int> value_; //!< 拥有单个设备错误标志。
     };
+
     /*!
      * @brief 计算每块 128 线程的有界启动网格。
      * @param[in] n 正的逻辑工作量。

@@ -32,6 +32,7 @@ namespace emberfield::problem {
             }
         }
     }
+
     double evaluate(const ScalarField& field) {
         const auto* c = std::get_if<ConstantScalar>(&field);
         if (!c || !std::isfinite(c->value_)) {
@@ -39,6 +40,7 @@ namespace emberfield::problem {
         }
         return c->value_;
     }
+
     double evaluate(const ScalarField& field, double time) {
         if (!std::isfinite(time)) {
             throw std::invalid_argument("求值时间必须有限");
@@ -72,6 +74,7 @@ namespace emberfield::problem {
         }
         return value;
     }
+
     bool equivalentFields(const ScalarField& left, const ScalarField& right, double start, double end) {
         validateScalarField(left);
         validateScalarField(right);

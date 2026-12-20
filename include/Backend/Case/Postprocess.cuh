@@ -10,9 +10,11 @@
 #include <Backend/Case/Assembly.cuh>
 #include <Core/DataStructure/Case/Results.cuh>
 #include <Core/DataStructure/Field/Snapshot.cuh>
+
 namespace emberfield::problem {
     class EvaluatedThermalState;
     class ThermalNumericState;
+
     /**
      * @class emberfield::problem::ThermalPostprocessPlan
      * @brief 持有可重复使用的热结果几何、监测映射和设备工作区。

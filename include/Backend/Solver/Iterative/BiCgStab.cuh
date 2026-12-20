@@ -95,6 +95,7 @@ namespace emberfield {
                 preconditioner_ = std::make_unique<Amg<T, I>>();
             }
         }
+
         /*!
          * @brief 准备规范矩阵、运行上下文和预条件状态。
          *
@@ -118,6 +119,7 @@ namespace emberfield {
             preconditioner_->setup(next->context_.matrix());
             state_ = std::move(next);
         }
+
         /*!
          * @brief 从调用方的初值执行一次BiCGStab求解。
          *
@@ -151,6 +153,7 @@ namespace emberfield {
 
     private:
         using State = iteration::BiCgStabResources<T, I>;
+
         /*!
          * @brief 传入已校验的迭代参数并借用当前工作区执行 Core 迭代。
          * @details 把 Core 产生的标量事件同步转发给当前观察者。
@@ -165,6 +168,7 @@ namespace emberfield {
                                         options_.absoluteTolerance_, options_.residualRefreshInterval_, operations,
                                         *preconditioner_, s.workspace(), observe);
         }
+
         BiCgStabSolverOptions<T> options_; //!< 固定求解配置。
         std::unique_ptr<Preconditioner<T, I>> preconditioner_; //!< 独立的可替换预条件组件。
         std::unique_ptr<State> state_; //!< 当前 setup 对应的状态。

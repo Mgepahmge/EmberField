@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+
 namespace emberfield::operators::local {
     using preconditioner::detail::BlockAction;
     /*!

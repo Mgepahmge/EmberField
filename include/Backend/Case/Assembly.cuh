@@ -16,6 +16,7 @@
 #include <Backend/FEM/Assembly/Operations.cuh>
 #include <Core/DataStructure/Case/Progress.cuh>
 #include <stdexcept>
+
 /**
  * @brief 物理算例的组装适配，不承担通用稀疏运算。 */
 namespace emberfield::problem {
@@ -32,9 +33,11 @@ namespace emberfield::problem {
         thermal::GpuBatchLimits gpuLimits_; //!< 单个GPU积分批预算。
         std::size_t batchElements_{4096}; //!< 批内实体上限，受GPU数组预算进一步限制。
     };
+
     namespace detail {
         class ThermalAssemblyAccess;
     }
+
     /**
      * @class emberfield::problem::ThermalAssemblyPlan
      * @brief 共享热准备对象和可复用的符号散入计划。
@@ -67,11 +70,13 @@ namespace emberfield::problem {
          * @return 原联合准备对象的共享指针引用。
          */
         const std::shared_ptr<const PreparedThermalCase>& prepared() const noexcept { return prepared_; }
+
         /*!
          * @brief 查询公共符号图和散入映射。
          * @return 通用组装计划的共享指针引用。
          */
         const std::shared_ptr<const assembly::AssemblyPlan>& plan() const noexcept { return plan_; }
+
         /*!
          * @brief 查询构造时保存的组装配置。
          * @return 符号和设备批预算的只读引用。
@@ -85,6 +90,7 @@ namespace emberfield::problem {
         std::shared_ptr<const assembly::AssemblyPlan> plan_; //!< 全域符号映射。
         ThermalAssemblyOptions options_; //!< 实际执行选项。
     };
+
     /**
      * @class emberfield::problem::AssembledThermalModel
      * @brief 持有施加规定温度前的设备矩阵和全局热载荷。
@@ -119,11 +125,13 @@ namespace emberfield::problem {
          * @return 热组装计划的共享指针引用。
          */
         const std::shared_ptr<const ThermalAssemblyPlan>& plan() const noexcept { return plan_; }
+
         /*!
          * @brief 查询数值组装携带的参数快照。
          * @return 瞬态演化快照的共享指针引用，常量工厂的结果为空。
          */
         const std::shared_ptr<const EvaluatedThermalState>& parameters() const noexcept { return parameters_; }
+
         /*!
          * @brief 查询未消元的空间算子。
          * @return 导热与对流矩阵和的只读设备引用。
@@ -135,6 +143,7 @@ namespace emberfield::problem {
             }
             return *spatial_;
         }
+
         /*!
          * @brief 查询模型的容量项。
          * @return 瞬态一致容量矩阵的只读引用，稳态为空。
@@ -146,6 +155,7 @@ namespace emberfield::problem {
             }
             return *capacity_;
         }
+
         /*!
          * @brief 查询未消元的全局载荷。
          * @return 体源与自然边界合计载荷的只读设备引用。
@@ -168,6 +178,7 @@ namespace emberfield::problem {
         std::shared_ptr<const Vector<double>> load_; //!< 当前完整外载荷。
         std::shared_ptr<const EvaluatedThermalState> parameters_; //!< 动态来源快照，静态模型为空。
     };
+
     /*!
      * @brief 按准备空间建立热矩阵与载荷的符号组装计划。
      *

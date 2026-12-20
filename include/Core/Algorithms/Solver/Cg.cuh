@@ -11,6 +11,7 @@
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <algorithm>
 #include <cmath>
+
 /**
  * @namespace emberfield::algorithms
  * @brief 组织借用计算原语和工作区的领域算法。
@@ -63,6 +64,7 @@ namespace emberfield::algorithms {
         Vector<T>& p_; //!< 当前搜索方向。
         Vector<T>& product_; //!< 矩阵作用于搜索方向的乘积。
     };
+
     /*!
      * @brief 在借用的向量上执行预条件共轭梯度迭代。
      *

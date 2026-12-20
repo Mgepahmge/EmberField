@@ -11,6 +11,7 @@
  */
 
 #pragma once
+
 namespace emberfield::algorithms::solver {
     /*!
      * @brief 在强连接图上执行固定轮数的同步互选匹配。

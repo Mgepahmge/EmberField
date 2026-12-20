@@ -9,9 +9,11 @@
 #pragma once
 #include <cstdint>
 #include <vector>
+
 namespace emberfield::assembly {
     using Index = std::int64_t; //!< CSR行偏移和列索引。
     using DofList = std::vector<std::uint64_t>; //!< 一个局部模板的有序全局编号。
+
     /**
      * @struct emberfield::assembly::AssemblyLimits
      * @brief 为符号组装设置结构规模上限。

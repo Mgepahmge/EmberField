@@ -60,6 +60,7 @@ namespace emberfield {
                         checkCuda(cudaSetDevice(device), "cudaSetDevice");
                     }
                 }
+
                 /**
                  * @brief 尽力恢复原设备，无参数、无额外约束。
                  * @note 无返回值。
@@ -68,6 +69,7 @@ namespace emberfield {
                  * @endcode
                  */
                 ~DeviceScope() noexcept { (void)cudaSetDevice(previousDevice_); }
+
                 /// 禁止复制设备切换守卫，防止重复恢复上下文。
                 DeviceScope(const DeviceScope&) = delete;
                 /// 禁止复制赋值，防止丢失原设备状态。
@@ -96,6 +98,7 @@ namespace emberfield {
                 checkCuda(cudaMalloc(&result, bytes), "cudaMalloc");
                 return result;
             }
+
             /*!
              * @brief 分配页锁定主机内存。
              * @param[in] bytes 字节数。
@@ -112,6 +115,7 @@ namespace emberfield {
                 checkCuda(cudaMallocHost(&result, bytes), "cudaMallocHost");
                 return result;
             }
+
             /*!
              * @brief 分配映射主机内存。
              * @param[in] bytes 字节数。
@@ -136,6 +140,7 @@ namespace emberfield {
                 checkCuda(cudaHostAlloc(&result, bytes, cudaHostAllocMapped), "cudaHostAlloc");
                 return result;
             }
+
             /*!
              * @brief 分配统一内存。
              * @param[in] bytes 字节数。
@@ -152,6 +157,7 @@ namespace emberfield {
                 checkCuda(cudaMallocManaged(&result, bytes), "cudaMallocManaged");
                 return result;
             }
+
             /*!
              * @brief 尽力释放全局内存。
              * @param[in] pointer 所属设备上的分配地址。
@@ -162,6 +168,7 @@ namespace emberfield {
              * @endcode
              */
             void deallocate(GlobalMemory, void* pointer) noexcept { (void)cudaFree(pointer); }
+
             /*!
              * @brief 尽力释放页锁定主机内存。
              * @param[in] pointer 对应分配地址。
@@ -172,6 +179,7 @@ namespace emberfield {
              * @endcode
              */
             void deallocate(PinnedMemory, void* pointer) noexcept { (void)cudaFreeHost(pointer); }
+
             /*!
              * @brief 尽力释放映射主机内存。
              * @param[in] pointer 主机分配地址。
@@ -182,6 +190,7 @@ namespace emberfield {
              * @endcode
              */
             void deallocate(MappedMemory, void* pointer) noexcept { (void)cudaFreeHost(pointer); }
+
             /*!
              * @brief 尽力释放统一内存。
              * @param[in] pointer 所属设备上的分配地址。
@@ -340,7 +349,9 @@ namespace emberfield {
         }
 
         void* MemoryStorage::data() noexcept { return data_; }
+
         const void* MemoryStorage::data() const noexcept { return data_; }
+
         void* MemoryStorage::deviceData() const {
             if (bytes_ == 0) {
                 return nullptr;
@@ -356,19 +367,25 @@ namespace emberfield {
             }
             return data_;
         }
+
         void* MemoryStorage::hostData() const {
             if (bytes_ != 0 && memoryType() == MemoryType::Global) {
                 throw std::logic_error("Global memory is not host accessible");
             }
             return data_;
         }
+
         std::size_t MemoryStorage::sizeBytes() const noexcept { return bytes_; }
+
         int MemoryStorage::deviceId() const noexcept { return device_; }
+
         MemoryType MemoryStorage::memoryType() const noexcept { return static_cast<MemoryType>(strategy_.index()); }
+
         const MemoryStrategy& MemoryStorage::memoryStrategy() const noexcept { return strategy_; }
     } // namespace detail
 
     CudaError::CudaError(cudaError_t code, const char* operation) :
         std::runtime_error(std::string(operation) + ": " + cudaGetErrorString(code)), code_(code) {}
+
     cudaError_t CudaError::code() const noexcept { return code_; }
 } // namespace emberfield

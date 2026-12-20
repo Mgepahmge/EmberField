@@ -15,11 +15,14 @@
 #include <Core/Operators/Sparse/Aggregation.cuh>
 #include <algorithm>
 #include "ConvertLaunch.cuh"
+
 namespace emberfield::operators::aggregation {
     namespace {
         unsigned grid(std::size_t n) { return static_cast<unsigned>((n + 255) / 256); }
     } // namespace
+
     using Key = unsigned long long;
+
     void mapEntries(int n, const int* rowOffsets, const int* columnIndices, const double* entries, const int* map,
                     Key* keys, double* values, int bits) {
         if (n == 0) {
@@ -165,6 +168,7 @@ namespace emberfield::operators::aggregation {
         }
         kernels::aggregation::triangular<<<1, 64>>>(n, lu, pivots, b, x);
     }
+
     void triangular(int n, const double* lu, const int* pivots, const double* b, double* x) {
         if (n == 0) {
             return;
@@ -178,6 +182,7 @@ namespace emberfield::operators::aggregation {
         }
         kernels::aggregation::restrictKernel<<<grid(n), 256>>>(n, rowOffsets, members, fine, coarse);
     }
+
     void restrictKernel(int n, const int* rowOffsets, const int* members, const double* fine, double* coarse) {
         if (n == 0) {
             return;
@@ -191,6 +196,7 @@ namespace emberfield::operators::aggregation {
         }
         kernels::aggregation::prolongKernel<<<grid(n), 256>>>(n, map, coarse, fine);
     }
+
     void prolongKernel(int n, const int* map, const double* coarse, double* fine) {
         if (n == 0) {
             return;
@@ -209,26 +215,41 @@ namespace emberfield::operators::aggregation {
      * @note 无返回值。通过默认流提交，调用方同步后读取输出。
      */
     void detail::convertNumeric(size_t n, const float* in, float* out) { launchConvert(n, in, out, grid(n)); }
+
     void detail::convertNumeric(size_t n, const float* in, double* out) { launchConvert(n, in, out, grid(n)); }
+
     void detail::convertNumeric(size_t n, const float* in, std::int32_t* out) { launchConvert(n, in, out, grid(n)); }
+
     void detail::convertNumeric(size_t n, const float* in, std::int64_t* out) { launchConvert(n, in, out, grid(n)); }
+
     void detail::convertNumeric(size_t n, const double* in, float* out) { launchConvert(n, in, out, grid(n)); }
+
     void detail::convertNumeric(size_t n, const double* in, double* out) { launchConvert(n, in, out, grid(n)); }
+
     void detail::convertNumeric(size_t n, const double* in, std::int32_t* out) { launchConvert(n, in, out, grid(n)); }
+
     void detail::convertNumeric(size_t n, const double* in, std::int64_t* out) { launchConvert(n, in, out, grid(n)); }
+
     void detail::convertNumeric(size_t n, const std::int32_t* in, float* out) { launchConvert(n, in, out, grid(n)); }
+
     void detail::convertNumeric(size_t n, const std::int32_t* in, double* out) { launchConvert(n, in, out, grid(n)); }
+
     void detail::convertNumeric(size_t n, const std::int32_t* in, std::int32_t* out) {
         launchConvert(n, in, out, grid(n));
     }
+
     void detail::convertNumeric(size_t n, const std::int32_t* in, std::int64_t* out) {
         launchConvert(n, in, out, grid(n));
     }
+
     void detail::convertNumeric(size_t n, const std::int64_t* in, float* out) { launchConvert(n, in, out, grid(n)); }
+
     void detail::convertNumeric(size_t n, const std::int64_t* in, double* out) { launchConvert(n, in, out, grid(n)); }
+
     void detail::convertNumeric(size_t n, const std::int64_t* in, std::int32_t* out) {
         launchConvert(n, in, out, grid(n));
     }
+
     void detail::convertNumeric(size_t n, const std::int64_t* in, std::int64_t* out) {
         launchConvert(n, in, out, grid(n));
     }

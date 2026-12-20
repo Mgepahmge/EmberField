@@ -3,7 +3,6 @@
 #include <iostream>
 #include <string_view>
 
-
 int main(int argc, char** argv) {
     using namespace emberfield::io;
     if (argc < 4 || argc > 5 || (std::string_view(argv[3]) != "ascii" && std::string_view(argv[3]) != "binary") ||

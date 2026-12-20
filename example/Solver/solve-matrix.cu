@@ -6,7 +6,6 @@
 #include <iomanip>
 #include <iostream>
 
-
 namespace {
 
 
@@ -25,7 +24,6 @@ namespace {
         return "Unknown";
     }
 
-
     std::vector<double> hostMultiply(const emberfield::io::HostCsr& matrix, const std::vector<double>& x) {
         std::vector<double> result(static_cast<std::size_t>(matrix.rows_));
         for (int row = 0; row < matrix.rows_; ++row) {
@@ -38,7 +36,6 @@ namespace {
         return result;
     }
 } // namespace
-
 
 int main(int argc, char** argv) {
     using namespace emberfield;

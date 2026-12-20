@@ -7,6 +7,7 @@
  */
 #include <Core/DataStructure/Case/Definition.cuh>
 #include <stdexcept>
+
 namespace emberfield::problem {
     std::string_view outputFieldName(OutputField value) {
         switch (value) {
@@ -19,6 +20,7 @@ namespace emberfield::problem {
         }
         throw std::invalid_argument("未知物理场枚举");
     }
+
     std::string_view regionStatisticName(RegionStatistic value) {
         switch (value) {
         case RegionStatistic::TemperatureMin:

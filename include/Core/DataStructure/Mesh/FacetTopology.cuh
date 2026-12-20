@@ -19,6 +19,7 @@ namespace emberfield::mesh {
         Index element_{}; //!< 块内单元索引。
         auto operator<=>(const CellRef&) const = default; //!< 按位置进行确定性比较。
     };
+
     /**
      * @struct emberfield::mesh::FacetUse
      * @brief 记录一个活动单元对拓扑侧的使用，以及该侧在参考布局内的序号。
@@ -27,6 +28,7 @@ namespace emberfield::mesh {
         CellRef cell_; //!< 拥有该侧的活动单元。
         Index localSide_{}; //!< 参考单元布局中的局部侧序号。
     };
+
     /**
      * @struct emberfield::mesh::Facet
      * @brief 持有一条规范拓扑侧的节点键及所有已归并使用。
@@ -38,6 +40,7 @@ namespace emberfield::mesh {
         std::vector<Index> nodes_; //!< 升序排列的连续节点索引，作为侧匹配键。
         std::vector<FacetUse> uses_; //!< 受支持的活动单元对该侧的使用。
     };
+
     /**
      * @struct emberfield::mesh::FacetTopology
      * @brief 保存活动单元集合的余维一拓扑及其覆盖范围。

@@ -33,6 +33,7 @@ namespace emberfield::io {
         V22, //!< Gmsh MSH 2.2。
         V41 //!< Gmsh MSH 4.1。
     };
+
     /**
      * @struct emberfield::io::MshLimits
      * @brief 限制 MSH 输入字节数及解析数组的记录数。
@@ -45,6 +46,7 @@ namespace emberfield::io {
         std::size_t maxRecords_{100000000}; //!< 单数组最大记录数。
         std::size_t maxBytes_{2147483648ULL}; //!< 整个输入字节上限，阻止无界输入。
     };
+
     /**
      * @struct emberfield::io::MshSection
      * @brief 保存未知 ASCII 段的名称和正文。
@@ -56,6 +58,7 @@ namespace emberfield::io {
         std::string name_; //!< 不含美元符号的段名。
         std::string text_; //!< 不含开始及结束标记的ASCII内容。
     };
+
     /**
      * @struct emberfield::io::MshDocument
      * @brief 按值持有中立网格和重新写出时可用的文件信息。
@@ -82,6 +85,7 @@ namespace emberfield::io {
         std::map<mesh::Tag, std::vector<int>> legacyElementTags_; //!< MSH2逐单元原标签。
         std::vector<MshSection> extensions_; //!< 未解释的ASCII文件扩展。
     };
+
     /*!
      * @brief 从流读取完整的 MSH 2.2 或 4.1 网格文档。
      *

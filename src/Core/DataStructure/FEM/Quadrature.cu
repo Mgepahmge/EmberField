@@ -8,6 +8,7 @@
 #include <Core/DataStructure/FEM/Quadrature.cuh>
 #include <cmath>
 #include <stdexcept>
+
 namespace emberfield::fem {
     const QuadratureRule& quadratureRule(mesh::CellFamily family, unsigned degree) {
         using F = mesh::CellFamily;

@@ -38,6 +38,7 @@ namespace emberfield::problem {
         Error, //!< 时间表范围外报错。
         Hold //!< 沿用最近端点的值。
     };
+
     /**
      * @struct emberfield::problem::TimeTableScalar
      * @brief 持有按绝对物理时间排列的分段标量场。
@@ -60,6 +61,7 @@ namespace emberfield::problem {
         TimeInterpolation interpolation_{TimeInterpolation::Linear}; //!< 线性或右连续保持。
         TimeOutside outside_{TimeOutside::Error}; //!< 默认禁止外推。
     };
+
     using ScalarField = std::variant<ConstantScalar, TimeTableScalar>; //!< 封闭场变体。
     /*!
      * @brief 校验常量值或时间表的结构及有限性。

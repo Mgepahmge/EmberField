@@ -8,6 +8,7 @@
 #include <Backend/Mesh/FacetTopology.cuh>
 #include <Core/Algorithms/Mesh/FacetTopology.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
+
 namespace emberfield::mesh {
     FacetTopology buildFacetTopology(const Mesh& mesh, std::span<const CellRef> active, std::size_t maxFacets) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::mesh::buildFacetTopology", NvtxColor::SkyBlue);

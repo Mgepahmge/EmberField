@@ -13,6 +13,7 @@
 #include <Core/DataStructure/Thermal/ComponentCheck.cuh>
 #include <Core/DataStructure/Thermal/Time.cuh>
 #include <limits>
+
 /**
  * @brief 组合热模型与独立线性系统操作。 */
 namespace emberfield::problem {
@@ -35,6 +36,7 @@ namespace emberfield::problem {
          */
         [[nodiscard]] bool canBuildSystem() const noexcept;
     };
+
     /*!
      * @brief 检查常量热模型每个连通分量的锚定与载荷相容性。
      *

@@ -6,6 +6,7 @@
 #include <support/CaseFixture.cuh>
 using namespace emberfield;
 using namespace emberfield::problem;
+
 namespace {
 
 
@@ -30,6 +31,7 @@ namespace {
         }
         return result.prepared_;
     }
+
     class MemorySession : public testing::Test {
         void SetUp() override {
             int count = 0;
@@ -38,6 +40,7 @@ namespace {
             }
         }
     };
+
     TEST_F(MemorySession, SteadyRejectsOutOfOrderCallsAndCommitsOnce) {
         CaseSession session(prepared(false));
         EXPECT_THROW(session.beginStep(), std::logic_error);
@@ -63,6 +66,7 @@ namespace {
         EXPECT_FALSE(session.beginStep());
         EXPECT_THROW(session.commitStep(), std::logic_error);
     }
+
     TEST_F(MemorySession, ConsumerFailureKeepsTransientHistoryUncommitted) {
         CaseSession session(prepared(true));
         session.assemble();
@@ -98,6 +102,7 @@ namespace {
         session.commitStep();
         EXPECT_FALSE(session.nextStep());
     }
+
     TEST(BorrowedTimeAdvance, EventSplitPreservesNominalGridAndRejectsForeignCandidate) {
         const TimeOptions options{0, 1, .4, 8};
         const std::array<double, 3> events{0, .3, 1};
@@ -117,6 +122,7 @@ namespace {
         EXPECT_DOUBLE_EQ(next->end_, .4);
         EXPECT_EQ(state.nominal_, 1);
     }
+
     TEST(BorrowedReferenceBasis, WritesCallerStorageWithoutReplacingIt) {
         const fem::ElementKey key{mesh::CellFamily::Triangle};
         const std::array<std::array<double, 3>, 1> points{{{.25, .5, 0}}};

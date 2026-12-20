@@ -9,6 +9,7 @@
 #include <Core/Algorithms/FEM/ReferenceElement.cuh>
 #include <limits>
 #include <stdexcept>
+
 namespace emberfield::fem {
     BasisTable evaluateBasis(const ElementKey& key, std::span<const std::array<double, 3>> points) {
         const auto& element = referenceElement(key);

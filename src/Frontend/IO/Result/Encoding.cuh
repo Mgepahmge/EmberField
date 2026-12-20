@@ -39,6 +39,7 @@ namespace emberfield::io::detail {
             stream_.width(0);
             stream_ << std::setprecision(std::numeric_limits<double>::max_digits10);
         }
+
         /*!
          * @brief 尽力恢复，无参数无前提，不抛异常。
          * @note 无返回值。
@@ -56,6 +57,7 @@ namespace emberfield::io::detail {
             catch (...) {
             }
         }
+
         StreamFormat(const StreamFormat&) = delete; //!< 不复制借用守卫。
         StreamFormat& operator=(const StreamFormat&) = delete; //!< 不复制借用守卫。
     private:
@@ -65,6 +67,7 @@ namespace emberfield::io::detail {
         std::streamsize width_; //!< 原字段宽度。
         std::locale locale_; //!< 原区域设置。
     };
+
     /*!
      * @brief XML属性转义。
      * @param[in] value UTF-8。
@@ -109,6 +112,7 @@ namespace emberfield::io::detail {
         }
         return result;
     }
+
     /*!
      * @brief 检查流。
      * @param[in] stream 借用流。

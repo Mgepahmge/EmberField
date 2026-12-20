@@ -20,6 +20,7 @@ namespace emberfield::fem {
     enum class DofKind {
         Vertex //!< 网格顶点上的自由度。
     };
+
     /**
      * @struct emberfield::fem::DofInfo
      * @brief 保存全局自由度在参考元和网格上的来源。
@@ -51,6 +52,7 @@ namespace emberfield::fem {
         IndexOverflow, //!< 索引转换溢出。
         UnappliedRelations //!< 存在尚未应用的网格关系。
     };
+
     /**
      * @struct emberfield::fem::SpaceIssue
      * @brief 记录编号警告或错误，并在可定位时附上原网格单元与局部位置。
@@ -65,6 +67,7 @@ namespace emberfield::fem {
         std::optional<std::size_t> localDof_; //!< 可确定时的局部自由度号。
         std::string message_; //!< 中文解释，不作为机器错误码使用。
     };
+
     /**
      * @struct emberfield::fem::SpaceLimits
      * @brief 分别限制活动行、局部展开、全局编号和诊断条数。
@@ -80,6 +83,7 @@ namespace emberfield::fem {
         std::size_t maxDiagnostics_{100}; //!< 保存诊断条数，截断不丢错误状态。
     };
     class FiniteElementSpace;
+
     /**
      * @struct emberfield::fem::SpaceBuildResult
      * @brief 保存最终空间和限长构建诊断。
@@ -95,6 +99,7 @@ namespace emberfield::fem {
         bool hasErrors_{}; //!< 包括被截断条目的错误状态。
         bool truncated_{}; //!< 是否有诊断未保留。
     };
+
     /**
      * @class emberfield::fem::FiniteElementSpace
      * @brief 共享活动网格并拥有连续 P1 标量空间的映射表。
@@ -142,26 +147,31 @@ namespace emberfield::fem {
          * @return 二维三角形空间为 2，三维四面体空间为 3。
          */
         [[nodiscard]] unsigned dimension() const noexcept { return dimension_; }
+
         /*!
          * @brief 查询空间纳入的活动单元数。
          * @return 活动行数。
          */
         [[nodiscard]] std::size_t cellCount() const noexcept { return cells_.size(); }
+
         /*!
          * @brief 查询全局连续标量自由度总数。
          * @return 活动顶点去重后得到的全局向量长度。
          */
         [[nodiscard]] std::size_t dofCount() const noexcept { return dofInfo_.size(); }
+
         /*!
          * @brief 借用构建空间所用的网格。
          * @return 原共享网格的只读引用。
          */
         [[nodiscard]] const mesh::Mesh& mesh() const noexcept { return *mesh_; }
+
         /*!
          * @brief 借用原网格单元引用序列。
          * @return 按活动输入顺序保存的视图，随空间对象有效。
          */
         [[nodiscard]] std::span<const mesh::CellRef> cells() const noexcept { return cells_; }
+
         /*!
          * @brief 查询活动行的局部到全局编号。
          * @param[in] cell 零基活动行号，范围为 [0, cellCount())。
@@ -175,6 +185,7 @@ namespace emberfield::fem {
          * @return 对应的零基活动行。查无该单元时为空。
          */
         [[nodiscard]] std::optional<std::size_t> cellPosition(mesh::CellRef cell) const noexcept;
+
         /*!
          * @brief 查询活动单元的元型、基函数族和阶次。
          * @param[in] cell 零基活动行号。
@@ -182,6 +193,7 @@ namespace emberfield::fem {
          * @throws std::out_of_range 活动行越界。
          */
         [[nodiscard]] ElementKey elementKey(std::size_t cell) const { return elementKeys_.at(cell); }
+
         /*!
          * @brief 按全局编号查询自由度来源。
          * @param[in] dof 零基全局自由度编号。
@@ -214,6 +226,7 @@ namespace emberfield::fem {
         std::vector<DofInfo> dofInfo_; //!< 按活动节点Index升序的来源。
         std::vector<std::pair<mesh::CellRef, std::size_t>> cellLookup_; //!< 按CellRef排序的空间行查询。
     };
+
     /*!
      * @brief 将诊断枚举转换为稳定的静态字符串。
      * @param[in] code 空间问题代码。

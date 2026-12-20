@@ -14,6 +14,7 @@
 #pragma once
 #include <cstddef>
 #include <cuda_runtime_api.h>
+
 namespace emberfield::operators::reduction {
     /*!
      * @brief 在设备上计算 int 排他前缀和。

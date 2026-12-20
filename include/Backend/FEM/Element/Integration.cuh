@@ -9,6 +9,7 @@
 #pragma once
 #include <Backend/FEM/Element/Geometry.cuh>
 #include <Core/DataStructure/FEM/Quadrature.cuh>
+
 namespace emberfield::fem {
     class CellIntegrationData;
     class FacetIntegrationData;
@@ -71,6 +72,7 @@ namespace emberfield::fem {
      */
     [[nodiscard]] FacetIntegrationData evaluateFacetIntegration(std::shared_ptr<const PreparedGeometry> geometry,
                                                                 std::size_t facetIndex, unsigned degree = 2);
+
     /**
      * @class emberfield::fem::CellIntegrationData
      * @brief 持有物理体单元的点、权重、基值与梯度。
@@ -178,6 +180,7 @@ namespace emberfield::fem {
         std::vector<double> values_; //!< q*n+a的基值。
         std::vector<double> gradients_; //!< (q*n+a)*d+k实际梯度。
     };
+
     /**
      * @class emberfield::fem::FacetIntegrationData
      * @brief 持有活动域外侧的物理积分表及母单元迹编号。

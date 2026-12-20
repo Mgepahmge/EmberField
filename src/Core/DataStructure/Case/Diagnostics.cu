@@ -8,12 +8,14 @@
 #include <Core/DataStructure/Case/Diagnostics.cuh>
 #include <stdexcept>
 #include <utility>
+
 namespace emberfield::problem {
     Diagnostics::Diagnostics(std::size_t limit) : limit_(limit) {
         if (limit == 0) {
             throw std::invalid_argument("诊断限额必须大于0");
         }
     }
+
     void Diagnostics::add(Diagnostic value) {
         hasErrors_ = hasErrors_ || value.severity_ == Severity::Error;
         if (entries_.size() < limit_) {
@@ -23,6 +25,7 @@ namespace emberfield::problem {
             ++omitted_;
         }
     }
+
     void Diagnostics::append(const Diagnostics& other) {
         if (this == &other) {
             const auto copy = other;

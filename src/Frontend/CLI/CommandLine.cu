@@ -47,6 +47,7 @@ namespace emberfield::io {
         }
 #endif
     }
+
     std::filesystem::path outputDirectory(const std::filesystem::path& input, const std::filesystem::path& root,
                                           const std::optional<std::string>& name) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::outputDirectory", emberfield::NvtxColor::Orange);

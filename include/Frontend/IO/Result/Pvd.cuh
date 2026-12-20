@@ -23,6 +23,7 @@ namespace emberfield::io {
         double time_{}; //!< 实际秒数。
         std::filesystem::path file_; //!< 相对PVD的安全路径。
     };
+
     /*!
      * @brief 验证帧表并将时间序列写入借用流。
      *

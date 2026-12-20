@@ -71,6 +71,7 @@ namespace emberfield {
         template <BufferElement U, CsrIndex J>
         friend CsrMatrix<U, J> makeDeviceCsr(std::size_t, std::size_t, CudaBuffer<J>&&, CudaBuffer<J>&&,
                                              CudaBuffer<U>&&);
+
         /*!
          * @brief 验证主机 CSR 数据并复制到三个自有缓冲区。
          *
@@ -96,6 +97,7 @@ namespace emberfield {
             columnIndices_ = CudaBuffer<Index>(columnIndices, strategy);
             values_ = CudaBuffer<T>(values, strategy);
         }
+
         /*!
          * @brief 在来源设备上深复制存储与策略。
          * @param[in] other 来源对象。
@@ -104,11 +106,13 @@ namespace emberfield {
          * @throws std::runtime_error 复制 Mapped 分配时所属设备不支持映射。
          */
         CsrMatrix(const CsrMatrix& other) = default;
+
         /*!
          * @brief 接管来源存储的所有权。
          * @param[in,out] other 来源对象，转移后恢复为默认空矩阵。
          */
         CsrMatrix(CsrMatrix&& other) noexcept { swap(other); }
+
         /*!
          * @brief 以来源副本替换当前存储。
          *
@@ -128,6 +132,7 @@ namespace emberfield {
             }
             return *this;
         }
+
         /*!
          * @brief 接管来源并释放当前存储。
          * @param[in,out] other 所有权来源，自移动时保留当前内容。
@@ -141,6 +146,7 @@ namespace emberfield {
             }
             return *this;
         }
+
         /*!
          * @brief 交换完整存储状态和所有权。
          * @param[in,out] other 参与交换的对象。
@@ -153,6 +159,7 @@ namespace emberfield {
             columnIndices_.swap(other.columnIndices_);
             values_.swap(other.values_);
         }
+
         /*!
          * @brief 迁移 CSR 的三个缓冲区并统一提交。
          *
@@ -175,6 +182,7 @@ namespace emberfield {
             temporary.values_.changeMemoryType(strategy);
             swap(temporary);
         }
+
         /*!
          * @brief 按现有 CSR 条目顺序更新全部系数。
          *
@@ -187,41 +195,49 @@ namespace emberfield {
          * @throws CudaError 设备切换或 CUDA 复制失败。
          */
         void copyValuesFromHost(std::span<const T> values) { values_.copyFromHost(values); }
+
         /*!
          * @brief 查询矩阵行数。
          * @return 逻辑行数。
          */
         [[nodiscard]] std::size_t rowCount() const noexcept { return rowCount_; }
+
         /*!
          * @brief 查询矩阵列数。
          * @return 逻辑列数。
          */
         [[nodiscard]] std::size_t columnCount() const noexcept { return columnCount_; }
+
         /*!
          * @brief 查询存储条目数。
          * @return 数值缓冲区长度，每个重复或显式零条目各计一次。
          */
         [[nodiscard]] std::size_t nonZeroCount() const noexcept { return values_.size(); }
+
         /*!
          * @brief 查询分配策略的类别。
          * @return 当前 MemoryType，空存储也保留类别。
          */
         [[nodiscard]] MemoryType memoryType() const noexcept { return values_.memoryType(); }
+
         /*!
          * @brief 借用行偏移存储。
          * @return 行起点与末端偏移的缓冲区常量引用。
          */
         [[nodiscard]] const CudaBuffer<Index>& rowOffsets() const noexcept { return rowOffsets_; }
+
         /*!
          * @brief 借用列索引存储。
          * @return 按存储条目排列的零基列索引缓冲区常量引用。
          */
         [[nodiscard]] const CudaBuffer<Index>& columnIndices() const noexcept { return columnIndices_; }
+
         /*!
          * @brief 借用系数存储。
          * @return 按存储条目排列的系数缓冲区常量引用。
          */
         [[nodiscard]] const CudaBuffer<T>& values() const noexcept { return values_; }
+
         /*!
          * @brief 借用分配所属设备可访问的地址。
          * @return 可写设备地址，空存储返回 nullptr。
@@ -229,6 +245,7 @@ namespace emberfield {
          * @throws CudaError Mapped 地址查询或设备切换失败。
          */
         [[nodiscard]] T* deviceValues() { return values_.deviceData(); }
+
         /*!
          * @brief 借用分配所属设备可访问的地址。
          * @return 只读设备地址，空存储返回 nullptr。
@@ -276,6 +293,7 @@ namespace emberfield {
                 }
             }
         }
+
         std::size_t rowCount_{}; //!< 矩阵行数。
         std::size_t columnCount_{}; //!< 矩阵列数。
         CudaBuffer<Index> rowOffsets_; //!< 每行起点及最后一行终点。

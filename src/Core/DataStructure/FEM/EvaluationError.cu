@@ -6,6 +6,7 @@
  * @details 提供可跨计算层使用的数据表示及资源约定。
  */
 #include <Core/DataStructure/FEM/EvaluationError.cuh>
+
 namespace emberfield::fem {
     const char* evaluationCodeName(EvaluationCode code) noexcept {
         switch (code) {

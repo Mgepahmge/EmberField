@@ -27,6 +27,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+
 namespace emberfield {
     /**
      * @struct emberfield::AmgLevelStatistics
@@ -43,6 +44,7 @@ namespace emberfield {
             nonzeros_{}; //!< 本层矩阵的结构非零元数。
         std::array<int, 4> aggregateSizes_{}; //!< 一到四成员聚合数。
     };
+
     /**
      * @class emberfield::Amg
      * @brief 构建并复用 GPU 聚合层次，为外层迭代提供多重网格校正。
@@ -108,6 +110,7 @@ namespace emberfield {
     class Amg final : public Preconditioner<T, I> {
     public:
         using SmootherFactory = std::function<std::unique_ptr<Smoother<T, I>>()>; //!< 独立组件工厂。
+
         /**
          * @struct emberfield::Amg::SmootherFactories
          * @brief 保存三种平滑阶段各自的组件工厂。
@@ -168,6 +171,7 @@ namespace emberfield {
                 factories_.coarse_ = [] { return std::make_unique<Jacobi<T, I>>(JacobiSmrOptions<T>{8, T(0.75)}); };
             }
         }
+
         /*!
          * @brief 将同一工厂的两份实例用于前平滑和后平滑。
          *
@@ -177,6 +181,7 @@ namespace emberfield {
          * @note 粗层回退采用默认 Jacobi。工厂为空时，前后平滑也采用各自的默认值。
          */
         Amg(AmgPreOptions<T> options, SmootherFactory factory) : Amg(options, {factory, std::move(factory), {}}) {}
+
         /*!
          * @brief 释放层次及 GPU 缓存，无参数、无返回值。
          * @pre 无并发访问。
@@ -209,6 +214,7 @@ namespace emberfield {
          * @endcode
          */
         Amg& operator=(Amg&& other) noexcept = default;
+
         /*!
          * @brief 从输入矩阵构建并提交完整的 AMG 层次。
          *
@@ -296,6 +302,7 @@ namespace emberfield {
             next->visits_.resize(next->levels_.size());
             state_ = std::move(next);
         }
+
         /*!
          * @brief 从零初值执行一次多重网格循环并写回首层校正。
          *
@@ -343,29 +350,34 @@ namespace emberfield {
             algorithms::multigrid::executeCycle(options_.cycle_, 0, adapter, true);
             x.copyDataFrom(first.x_);
         }
+
         /*!
          * @brief 查询当前已准备层次的层数。
          * @return 从输入层到末层的总层数。未成功准备时返回零。
          */
         std::size_t levelCount() const noexcept { return state_ ? state_->levels_.size() : 0; }
+
         /*!
          * @brief 取得从细到粗排列的层统计。
          * @return 当前状态中统计数组的只读引用。成功替换或销毁该状态后，引用失效。
          * @throws std::logic_error 尚无已准备状态。
          */
         const std::vector<AmgLevelStatistics>& levelStatistics() const { return state().statistics_; }
+
         /*!
          * @brief 取得末层停止粗化的原因。
          * @return 当前状态保存的原因字符串的只读引用。替换或销毁该状态后，引用失效。
          * @throws std::logic_error 尚无已准备状态。
          */
         const std::string& stopReason() const { return state().stopReason_; }
+
         /*!
          * @brief 查询当前末层选用的求解路径。
          * @return 描述直接 LU、默认 Jacobi 回退或自定义回退的只读字符串引用。替换或销毁该状态后，引用失效。
          * @throws std::logic_error 尚无已准备状态。
          */
         const std::string& coarseSolver() const { return state().coarseSolver_; }
+
         /*!
          * @brief 取得各层循环访问次数。
          * @return 按层号排列的只读引用。setup 后计数为零，后续有效的 apply 会重置并更新计数。
@@ -393,6 +405,7 @@ namespace emberfield {
             std::unique_ptr<Smoother<T, I>> pre_, //!< 前平滑器。
                 post_; //!< 后平滑器。
             std::unique_ptr<algorithms::multigrid::AggregateTransfer> transfer_; //!< 到下一层的传输。
+
             /*!
              * @brief 从层矩阵建立迭代上下文和三个等长的设备工作向量。
              * @param[in] a 当前层的有效 CSR 方阵。
@@ -403,6 +416,7 @@ namespace emberfield {
             explicit Level(const CsrMatrix<T, I>& a) :
                 context_(a), rhs_(a.rowCount()), x_(a.rowCount()), residual_(a.rowCount()) {}
         };
+
         /**
          * @struct emberfield::Amg::State
          * @brief 持有一次成功准备的完整多重网格层次。
@@ -421,6 +435,7 @@ namespace emberfield {
             std::string stopReason_, //!< 停止构造层次的原因。
                 coarseSolver_; //!< 最粗层所用求解路径。
         };
+
         /**
          * @struct emberfield::Amg::CycleAdapter
          * @brief 将 Core 的层次调度接到 Backend 持有的矩阵和向量上。
@@ -441,6 +456,7 @@ namespace emberfield {
          */
         struct CycleAdapter {
             State& state_; //!< apply 期间的有效状态。
+
             /*!
              * @brief 判断给定层号是否为末层。
              * @param[in] d 从零开始的有效层号。
@@ -448,11 +464,13 @@ namespace emberfield {
              * @retval false 当前层具有可访问的下一层。
              */
             bool isCoarsest(std::size_t d) const { return d + 1 == state_.levels_.size(); }
+
             /*!
              * @brief 为当前层累计一次调度访问。
              * @param[in] d 从零开始的有效层号。
              */
             void begin(std::size_t d) { ++state_.visits_[d]; }
+
             /*!
              * @brief 将指定层的近似解清零。
              * @param[in] d 从零开始的有效层号。
@@ -464,6 +482,7 @@ namespace emberfield {
                 auto& l = *state_.levels_[d];
                 l.context_.clear(l.x_);
             }
+
             /*!
              * @brief 用本层右端求粗层解。
              *
@@ -485,6 +504,7 @@ namespace emberfield {
                     state_.fallback_->apply(l.rhs_, l.x_);
                 }
             }
+
             /*!
              * @brief 用本层右端及当前解执行已配置的前平滑。
              * @param[in] d 具有下一层的有效层号。
@@ -498,6 +518,7 @@ namespace emberfield {
                     l.pre_->apply(l.rhs_, l.x_);
                 }
             }
+
             /*!
              * @brief 在延拓后的当前解上执行已配置的后平滑。
              * @param[in] d 具有下一层的有效层号。
@@ -511,6 +532,7 @@ namespace emberfield {
                     l.post_->apply(l.rhs_, l.x_);
                 }
             }
+
             /*!
              * @brief 限制本层原右端以构建 F 循环的嵌套初值。
              * @param[in] d 具有下一层的有效层号。
@@ -522,6 +544,7 @@ namespace emberfield {
                 auto& l = *state_.levels_[d];
                 algorithms::multigrid::restrictAggregates(*l.transfer_, l.rhs_, state_.levels_[d + 1]->rhs_);
             }
+
             /*!
              * @brief 计算本层真实残差并生成下一层的误差右端。
              *
@@ -540,6 +563,7 @@ namespace emberfield {
                 l.context_.residual(l.rhs_, l.x_, l.residual_);
                 algorithms::multigrid::restrictAggregates(*l.transfer_, l.residual_, state_.levels_[d + 1]->rhs_);
             }
+
             /*!
              * @brief 将下一层解延拓并累加至本层当前解。
              * @param[in] d 具有下一层的有效层号。
@@ -553,6 +577,7 @@ namespace emberfield {
                 algorithms::multigrid::prolongAggregates(*l.transfer_, state_.levels_[d + 1]->x_, l.x_);
             }
         };
+
         /*!
          * @brief 创建独占的平滑器并用当前层矩阵准备它。
          * @param[in] a 将交给平滑器 setup 的层矩阵。
@@ -571,6 +596,7 @@ namespace emberfield {
             smoother->setup(a);
             return smoother;
         }
+
         /*!
          * @brief 取得当前已准备状态供只读查询。
          * @return 最近成功准备的状态引用，有效期受该状态生命周期约束。
@@ -582,6 +608,7 @@ namespace emberfield {
             }
             return *state_;
         }
+
         AmgPreOptions<T> options_; //!< 固定配置。
         bool customCoarse_; //!< 粗层工厂是否由调用方指定，用于报告所用路径。
         SmootherFactories factories_; //!< 可注入平滑器工厂。

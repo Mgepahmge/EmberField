@@ -12,6 +12,7 @@
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <Core/Operators/Dense.cuh>
 #include <Core/Operators/Sparse/Spmv.cuh>
+
 namespace emberfield::operators {
     namespace detail {
         /*!
@@ -128,6 +129,7 @@ namespace emberfield::operators {
          * @param[in] execution 同设备的稀疏计划与主机标量模式 BLAS 视图。
          */
         explicit IterationOperations(execution::IterationView<T, I> execution) : execution_(execution) {}
+
         /*!
          * @brief 用绑定的稀疏计划将 y 覆盖为 A*x。
          *
@@ -145,6 +147,7 @@ namespace emberfield::operators {
                                         emberfield::NvtxColor::Cyan);
             operators::multiply(execution_.sparse_, x, y);
         }
+
         /*!
          * @brief 用当前近似解直接重算真实残差。
          *
@@ -170,6 +173,7 @@ namespace emberfield::operators {
             scale(T(-1), out);
             axpy(T(1), rhs, out);
         }
+
         /*!
          * @brief 在资源所属设备上把工作向量清零。
          *
@@ -188,6 +192,7 @@ namespace emberfield::operators {
             linalg::detail::OperationScope scope(execution_.sparse_.device_);
             detail::zero(x.deviceData(), x.size());
         }
+
         /*!
          * @brief 将向量内容复制到已分配的目标向量。
          *
@@ -233,6 +238,7 @@ namespace emberfield::operators {
             dense::blasAxpy(execution_.blas_, detail::librarySize(x.size()), alpha, x.deviceData(), y.deviceData(),
                             execution_.sparse_.stream_);
         }
+
         /*!
          * @brief 同步原位缩放设备向量。
          *
@@ -256,6 +262,7 @@ namespace emberfield::operators {
             dense::blasScale(execution_.blas_, detail::librarySize(x.size()), alpha, x.deviceData(),
                              execution_.sparse_.stream_);
         }
+
         /*!
          * @brief 返回两个连续向量的主机内积。
          *
@@ -294,6 +301,7 @@ namespace emberfield::operators {
             }
             return result;
         }
+
         /*!
          * @brief 返回设备向量的主机二范数。
          *
@@ -326,6 +334,7 @@ namespace emberfield::operators {
             }
             return result;
         }
+
         /*!
          * @brief 使用预计算乘积执行一轮加权 Jacobi 校正。
          *
@@ -428,6 +437,7 @@ namespace emberfield::operators {
                 throw std::invalid_argument("Iteration workspace requires same-device global vectors");
             }
         }
+
         execution::IterationView<T, I> execution_; //!< 关联矩阵、可重绑描述符、BLAS、设备流及 SpMV 暂存的借用视图。
     };
 } // namespace emberfield::operators

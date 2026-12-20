@@ -45,7 +45,6 @@ namespace emberfield::algorithms::thermal {
             }
         }
 
-
         /*!
          * @brief 有限性检查。
 
@@ -72,9 +71,11 @@ namespace emberfield::algorithms::thermal {
 
 
     } // namespace postprocess_detail
+
     using postprocess_detail::device;
     using postprocess_detail::finite;
     using postprocess_detail::sync;
+
     std::vector<P1CellValue> evaluateP1Gradient(std::span<const P1CellSample> cells, const Vector<double>& t) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::thermal::evaluateP1Gradient", emberfield::NvtxColor::Yellow);
         device(t);
@@ -111,6 +112,7 @@ namespace emberfield::algorithms::thermal {
         }
         return result;
     }
+
     std::vector<std::array<double, 3>> applyFourierLaw(std::span<const std::array<double, 3>> g,
                                                        std::span<const double> k) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::thermal::applyFourierLaw", emberfield::NvtxColor::Yellow);
@@ -144,6 +146,7 @@ namespace emberfield::algorithms::thermal {
         }
         return result;
     }
+
     std::vector<double> integrateBoundaryPowerBatch(std::span<const BoundaryPowerSample> s, const Vector<double>& t) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::thermal::integrateBoundaryPowerBatch", emberfield::NvtxColor::Yellow);
         device(t);
@@ -173,6 +176,7 @@ namespace emberfield::algorithms::thermal {
         }
         return result;
     }
+
     double sumValues(const Vector<double>& x, std::span<const std::uint64_t> selected) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::thermal::sumValues", emberfield::NvtxColor::Yellow);
         device(x);
@@ -196,6 +200,7 @@ namespace emberfield::algorithms::thermal {
         total.copyToHost(std::span<double>(&value, 1));
         return finite(value);
     }
+
     RegionStatistics reduceRegion(std::span<const P1CellValue> values, std::span<const double> volumes) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::thermal::reduceRegion", emberfield::NvtxColor::Yellow);
         if (values.empty() || values.size() != volumes.size()) {
@@ -222,6 +227,7 @@ namespace emberfield::algorithms::thermal {
         finite(result.volume_);
         return result;
     }
+
     std::vector<double> interpolateTemperature(std::span<const TemperatureSample> samples,
                                                const Vector<double>& temperature) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::thermal::interpolateTemperature", emberfield::NvtxColor::Yellow);
@@ -257,7 +263,6 @@ namespace emberfield::algorithms::thermal {
         return result;
     }
 
-
     void evaluateP1Device(const P1CellSample* input, std::size_t count, const double* temperature, bool flux,
                           P1CellValue* values, int* status) {
         auto code = cudaMemset(status, 0, sizeof(int));
@@ -276,6 +281,7 @@ namespace emberfield::algorithms::thermal {
             throw std::overflow_error("后处理结果非有限");
         }
     }
+
     RegionStatistics reduceP1Device(const P1CellValue* values, const P1CellSample* input, std::size_t count,
                                     RegionStatistics* statistics) {
         operators::fields::regionDeviceKernel(values, input, count, statistics);

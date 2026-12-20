@@ -17,10 +17,8 @@
 #include <gtest/gtest.h>
 #include <limits>
 
-
 namespace {
     using namespace emberfield;
-
 
     template <linalg::Scalar T>
     class SolverTest : public ::testing::Test {
@@ -33,9 +31,9 @@ namespace {
             ASSERT_EQ(cudaSetDevice(0), cudaSuccess);
         }
     };
+
     using Precisions = ::testing::Types<float, double>;
     TYPED_TEST_SUITE(SolverTest, Precisions);
-
 
     template <linalg::Scalar T, CsrIndex I = int>
     CsrMatrix<T, I> poisson(int n, bool nonsymmetric = false) {
@@ -56,6 +54,7 @@ namespace {
         }
         return CsrMatrix<T, I>(n, n, offsets, columns, values);
     }
+
     TYPED_TEST(SolverTest, gmresRestartsOnNonsymmetricSystemsAndReusesWorkspace) {
         using T = TypeParam;
         const auto a = poisson<T, std::int64_t>(12, true);
@@ -89,6 +88,7 @@ namespace {
     }
 
     using DoubleSolverTest = SolverTest<double>;
+
     TEST_F(DoubleSolverTest, gmresUsesRightPreconditioningForOneStep) {
         const std::vector<int> offsets{0, 2, 4}, columns{0, 1, 0, 1};
         const std::vector<double> values{4, 1, 2, 3};
@@ -166,6 +166,7 @@ namespace {
         EXPECT_NEAR(values[0], 0.75, 1e-6);
         EXPECT_NEAR(values[1], 0.25, 1e-6);
     }
+
     TYPED_TEST(SolverTest, jacobiSetupValidationAndReuse) {
         using T = TypeParam;
         Jacobi<T> smoother;
@@ -187,6 +188,7 @@ namespace {
         smoother.setup(poisson<T>(3));
         EXPECT_THROW(smoother.apply(rhs, x), std::invalid_argument);
     }
+
     TYPED_TEST(SolverTest, contextOwnsSnapshotAndSupportsWideIndices) {
         using T = TypeParam;
         auto a = poisson<T, std::int64_t>(2);
@@ -201,6 +203,7 @@ namespace {
         EXPECT_NEAR(output[1], 3, 1e-6);
         EXPECT_THROW(context.multiply(x, const_cast<Vector<T>&>(x)), std::invalid_argument);
     }
+
     TYPED_TEST(SolverTest, amgCycleReducesErrorAndIsLinear) {
         using T = TypeParam;
         const auto a = poisson<T>(127);
@@ -240,6 +243,7 @@ namespace {
             EXPECT_NEAR(aliased[i], second[i], tolerance);
         }
     }
+
     TYPED_TEST(SolverTest, amgCoarsePivotAndFailurePreservesState) {
         using T = TypeParam;
         const std::vector<int> offsets{0, 2, 4}, columns{0, 1, 0, 1};
@@ -271,6 +275,7 @@ namespace {
         options.maxLevels_ = 0;
         EXPECT_THROW((Amg<T>(options)), std::invalid_argument);
     }
+
     TYPED_TEST(SolverTest, bicgstabAmgSolvesPoissonAndReportsTrueResidual) {
         using T = TypeParam;
         const int n = 63;
@@ -305,6 +310,7 @@ namespace {
         rhs.copyFromHost(b);
         EXPECT_EQ(solver.apply(rhs, rhs).status_, SolveStatus::Converged);
     }
+
     TYPED_TEST(SolverTest, bicgstabIdentitySolvesNonsymmetricWithResidualRefresh) {
         using T = TypeParam;
         const int n = 80;
@@ -329,6 +335,7 @@ namespace {
             EXPECT_NEAR(actual[i], exact[i], (std::same_as<T, float> ? 1e-4 : 1e-9));
         }
     }
+
     TYPED_TEST(SolverTest, bicgstabZeroRhsAndInitialGuess) {
         using T = TypeParam;
         BiCgStabSolverOptions<T> options;
@@ -346,6 +353,7 @@ namespace {
         EXPECT_LE(report.residualNorm_, options.absoluteTolerance_);
         EXPECT_EQ(report.relativeResidual_, report.residualNorm_);
     }
+
     TYPED_TEST(SolverTest, bicgstabReportsLimitBreakdownAndNonfinite) {
         using T = TypeParam;
         const auto a = poisson<T>(3, true);
@@ -379,6 +387,7 @@ namespace {
         rhs.copyFromHost(invalid);
         EXPECT_EQ(solver.apply(rhs, x).status_, SolveStatus::NonFinite);
     }
+
     TYPED_TEST(SolverTest, bicgstabLifecycleWideIndicesAndFailedSetup) {
         using T = TypeParam;
         BiCgStab<T, std::int64_t> solver;
@@ -397,6 +406,7 @@ namespace {
         options.relativeTolerance_ = -1;
         EXPECT_THROW((BiCgStab<T>(options)), std::invalid_argument);
     }
+
     TYPED_TEST(SolverTest, amgAcceptsIndependentSmootherFactory) {
         using T = TypeParam;
         int created{};
@@ -409,6 +419,7 @@ namespace {
         Amg<T> invalid({}, []() -> std::unique_ptr<Smoother<T>> { return {}; });
         EXPECT_THROW(invalid.setup(poisson<T>(255)), std::invalid_argument);
     }
+
     TYPED_TEST(SolverTest, solverPreservesAllSupportedMemoryPolicies) {
         using T = TypeParam;
         BiCgStab<T> solver;
@@ -437,6 +448,7 @@ namespace {
             }
         }
     }
+
     TYPED_TEST(SolverTest, emptyPatternKeepsOwnerDeviceAndRestoresCaller) {
         using T = TypeParam;
         int count{};

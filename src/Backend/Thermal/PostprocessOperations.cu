@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+
 namespace emberfield::thermal {
     using algorithms::thermal::postprocess_detail::device;
     using algorithms::thermal::postprocess_detail::finite;
@@ -46,6 +47,7 @@ namespace emberfield::thermal {
                                                const Vector<double>& temperature) {
         return algorithms::thermal::interpolateTemperature(samples, temperature);
     }
+
     namespace detail {
         /**
          * @brief 固定样本和批工作区；设备缓存受构造预算限制。
@@ -62,6 +64,7 @@ namespace emberfield::thermal {
             CudaBuffer<P1CellValue> values_; //!< 设备中间结果。
             CudaBuffer<RegionStatistics> statistics_; //!< 单个统计结果。
             CudaBuffer<int> status_; //!< 每批重置状态。
+
             /*!
              * @brief 建立有界资源。
              * @param[in] samples 来源。
@@ -85,6 +88,7 @@ namespace emberfield::thermal {
                     resident_ = CudaBuffer<P1CellSample>(samples);
                 }
             }
+
             /*!
              * @brief 准备并验证本批，结果留在设备。
              * @param[in] first 起点。
@@ -137,6 +141,7 @@ namespace emberfield::thermal {
                 return input;
             }
         };
+
         P1PostprocessWorkspace::P1PostprocessWorkspace(std::span<const P1CellSample> cells, std::size_t capacity,
                                                        std::size_t cacheBytes) {
             if (!capacity) {
@@ -144,7 +149,9 @@ namespace emberfield::thermal {
             }
             impl_ = std::make_unique<Impl>(cells, capacity, cacheBytes);
         }
+
         P1PostprocessWorkspace::~P1PostprocessWorkspace() noexcept = default;
+
         std::vector<P1CellValue> P1PostprocessWorkspace::fields(std::size_t first, std::size_t count,
                                                                 const Vector<double>& t) {
             EMBERFIELD_NVTX_SCOPE("emberfield::thermal::P1PostprocessWorkspace::fields");
@@ -157,6 +164,7 @@ namespace emberfield::thermal {
             }
             return result;
         }
+
         RegionStatistics P1PostprocessWorkspace::region(std::size_t first, std::size_t count, const Vector<double>& t) {
             EMBERFIELD_NVTX_SCOPE("emberfield::thermal::P1PostprocessWorkspace::region");
             const auto* input = impl_->run(first, count, t, false);

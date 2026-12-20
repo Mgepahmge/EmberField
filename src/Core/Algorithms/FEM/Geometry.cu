@@ -8,6 +8,7 @@
 #include <Core/Algorithms/FEM/Geometry.cuh>
 #include <algorithm>
 #include <cmath>
+
 namespace emberfield::fem {
     void validateGeometryOptions(const GeometryOptions& o, unsigned d) {
         if ((d != 2 && d != 3) || (o.frame_ != GeometryFrame::PlanarXY && o.frame_ != GeometryFrame::SolidXYZ) ||
@@ -20,12 +21,15 @@ namespace emberfield::fem {
         }
     }
 } // namespace emberfield::fem
+
 namespace emberfield::algorithms::fem {
     using emberfield::fem::EvaluationCode;
     using emberfield::fem::EvaluationError;
     using emberfield::fem::EvaluationStage;
+
     namespace {
         using Point = std::array<double, 3>;
+
         /*!
          * @brief 统一抛出几何失败。
          * @param[in] code 代码。
@@ -42,6 +46,7 @@ namespace emberfield::algorithms::fem {
                                std::optional<std::size_t> side = {}) {
             throw EvaluationError(code, EvaluationStage::Geometry, message, cell, side);
         }
+
         /*!
          * @brief 向量差。
          * @param[in] a 被减数。
@@ -53,6 +58,7 @@ namespace emberfield::algorithms::fem {
          * @endcode
          */
         Point difference(const Point& a, const Point& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
+
         /*!
          * @brief 稳定长度。
          * @param[in] p 向量。
@@ -63,6 +69,7 @@ namespace emberfield::algorithms::fem {
          * @endcode
          */
         double norm(const Point& p) { return std::hypot(p[0], p[1], p[2]); }
+
         /*!
          * @brief 内积。
          * @param[in] a 向量。
@@ -74,6 +81,7 @@ namespace emberfield::algorithms::fem {
          * @endcode
          */
         double dot(const Point& a, const Point& b) { return std::fma(a[0], b[0], std::fma(a[1], b[1], a[2] * b[2])); }
+
         /*!
          * @brief 从扩展精度恢复正double测度，避免非必要的中间范围问题。
          * @param[in] value 正测度。
@@ -96,6 +104,7 @@ namespace emberfield::algorithms::fem {
             return result;
         }
     } // namespace
+
     void cellGeometry(const mesh::Mesh& mesh, mesh::CellRef cell, unsigned d, const emberfield::fem::GeometryOptions& o,
                       AffineGeometryData& g) {
         g = AffineGeometryData{};
@@ -209,6 +218,7 @@ namespace emberfield::algorithms::fem {
         g.absoluteDeterminant_ = positive(physical, g.cell_);
         g.measure_ = positive(physical / (d == 2 ? 2 : 6), g.cell_);
     }
+
     void facetGeometry(mesh::CellRef cell, std::span<const std::array<double, 3>> vertices, double edgeScale,
                        std::size_t side, std::span<const std::size_t> local, const emberfield::fem::GeometryOptions& o,
                        FacetGeometryData& f) {
@@ -281,6 +291,7 @@ namespace emberfield::algorithms::fem {
         }
         f.normal_ = n;
     }
+
     bool compatibleFacetGeometry(const std::array<double, 3>& firstNormal, double firstMeasure,
                                  const std::array<double, 3>& secondNormal, double secondMeasure, double tolerance) {
         Point sum{};

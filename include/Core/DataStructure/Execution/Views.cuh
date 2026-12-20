@@ -17,11 +17,13 @@
 #include <Core/DataStructure/Storage/Vector.cuh>
 #include <cublas_v2.h>
 #include <cusparse.h>
+
 namespace emberfield::execution {
     class BlasHandle;
     template <linalg::Scalar T, CsrIndex I>
     struct SparseView;
 } // namespace emberfield::execution
+
 namespace emberfield::operators {
     template <linalg::Scalar T, CsrIndex I>
     class SpmvResources;
@@ -32,6 +34,7 @@ namespace emberfield::operators {
     template <linalg::Scalar T, CsrIndex I>
     std::size_t spmvWorkspaceSize(execution::SparseView<T, I> resource);
 } // namespace emberfield::operators
+
 namespace emberfield::execution {
     /**
      * @struct emberfield::execution::SparseView
@@ -94,6 +97,7 @@ namespace emberfield::execution {
         int device_; //!< 所属设备。
         cudaStream_t stream_{}; //!< 执行流，调用方保证句柄绑定相同流。
     };
+
     /**
      * @struct emberfield::execution::IterationView
      * @brief 为迭代原语借用同一设备上的稀疏计划及 BLAS 句柄。

@@ -12,6 +12,7 @@
 #include <atomic>
 #include <optional>
 #include <string_view>
+
 /**
  * @brief 提供算例运行与进度所需的值类型及观察接口。
  */
@@ -31,6 +32,7 @@ namespace emberfield::problem {
          * @brief 将本次运行的取消标志置为 true。
          */
         void requestCancel() noexcept { cancelled_.store(true, std::memory_order_relaxed); }
+
         /*!
          * @brief 读取当前的取消请求标志。
          * @return 已观察到取消请求时为 true。
@@ -72,6 +74,7 @@ namespace emberfield::problem {
         Message, //!< 运行消息。
         Finished //!< 运行结束。
     };
+
     /**
      * @struct emberfield::problem::CaseSummary
      * @brief 借用算例标识文本并保存运行展示所需的数值摘要。
@@ -90,6 +93,7 @@ namespace emberfield::problem {
         double relativeTolerance_{}, //!< 线性求解的相对容差。
             absoluteTolerance_{}; //!< 线性求解的绝对容差。
     };
+
     /**
      * @struct emberfield::problem::RunEvent
      * @brief 保存一次同步运行事件的类型、阶段和可选数据。
@@ -112,6 +116,7 @@ namespace emberfield::problem {
         double elapsedS_{}; //!< 运行墙钟秒数。
         int exitCode_{}; //!< 仅Finished有效，退出码与runCase一致。
     };
+
     /**
      * @class emberfield::problem::RunObserver
      * @brief 统一接收运行事件、批次进度和线性求解迭代信息。

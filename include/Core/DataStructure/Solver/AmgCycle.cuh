@@ -6,6 +6,7 @@
  * @details 循环类型描述每层如何产生粗层近似解并将其回传。各模式沿用同一层次、平滑器与最粗层求解接口。
  */
 #pragma once
+
 namespace emberfield {
     /**
      * @enum AmgCycle

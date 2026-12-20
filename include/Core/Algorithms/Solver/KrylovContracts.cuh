@@ -10,6 +10,7 @@
 #include <Core/DataStructure/Solver/IterationObserver.cuh>
 #include <Core/DataStructure/Storage/Vector.cuh>
 #include <concepts>
+
 /**
  * @namespace emberfield::algorithms
  * @brief 定义领域算法使用的编译期接口。

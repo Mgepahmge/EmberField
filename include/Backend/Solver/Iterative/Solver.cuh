@@ -10,6 +10,7 @@
 #include <Core/DataStructure/Solver/SolveResult.cuh>
 #include <Core/DataStructure/Storage/CsrMatrix.cuh>
 #include <Core/DataStructure/Storage/Vector.cuh>
+
 namespace emberfield {
     /**
      * @class emberfield::Solver
@@ -64,10 +65,15 @@ namespace emberfield {
     class Solver {
     public:
         Solver() = default; //!< 构造无观察者接口，无参数无前提无返回。
+
         Solver(const Solver&) noexcept {} //!< 复制不传播借用观察者。
+
         Solver(Solver&&) noexcept {} //!< 移动不传播借用观察者。
+
         Solver& operator=(const Solver&) noexcept { return *this; } //!< 赋值保留本实例观察者。
+
         Solver& operator=(Solver&&) noexcept { return *this; } //!< 移动赋值保留本实例观察者。
+
         /*!
          * @brief 替换当前借用的迭代观察者。
          *
@@ -83,6 +89,7 @@ namespace emberfield {
             observer_ = observer;
             return previous;
         }
+
         /*!
          * @brief 通过基类指针释放具体求解器及其独占资源。
          */

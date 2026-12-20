@@ -7,6 +7,7 @@
  */
 #include <Core/DataStructure/Case/Definition.cuh>
 #include <stdexcept>
+
 namespace emberfield::problem {
     std::string_view preconditionerName(PreconditionerKind kind) {
         switch (kind) {

@@ -29,7 +29,6 @@ namespace {
         }
     };
 
-
     template <linalg::Scalar T, CsrIndex I = int>
     CsrMatrix<T, I> matrix(const std::vector<double>& a, int n) {
         std::vector<I> rp{0}, ci;
@@ -45,7 +44,6 @@ namespace {
         }
         return CsrMatrix<T, I>(n, n, rp, ci, av);
     }
-
 
     std::vector<double> reference(const std::vector<double>& a, const std::vector<double>& b, int block, double omega,
                                   int sweeps, bool backward, std::vector<double> z = {}) {
@@ -70,6 +68,7 @@ namespace {
         }
         return z;
     }
+
     class RecordingSmoother final : public Smoother<double> {
     public:
         RecordingSmoother(double increment, int& setups, std::vector<double>& inputs) :
@@ -212,6 +211,7 @@ namespace {
         exercise.template operator()<double, std::int64_t>();
         exercise.template operator()<double, long long>();
     }
+
     TEST_F(LocalPreconditioner, FsaiOverlappingPatternMatchesReferenceAndAliases) {
         const auto exercise = []<linalg::Scalar T, CsrIndex I>() {
             const auto a = matrix<T, I>({2, -1, 0, -1, 2, -1, 0, -1, 2}, 3);
@@ -296,6 +296,7 @@ namespace {
             }
         }
     }
+
     TEST_F(LocalPreconditioner, AliasMemoryStrategiesSourceOwnershipAndSetupRollback) {
         BlockSsor<double> p;
         auto a = matrix<double>(dense, 5);
@@ -323,6 +324,7 @@ namespace {
         Vector<double> shortVector(4);
         EXPECT_THROW(moved.apply(shortVector, z), std::invalid_argument);
     }
+
     TEST_F(LocalPreconditioner, RejectsInvalidOptionsStructureSymmetryPivotsAndBudgets) {
         BlockSsorPreOptions<double> o;
         o.omega_ = 0;
@@ -356,6 +358,7 @@ namespace {
         nan[0] = std::numeric_limits<double>::quiet_NaN();
         EXPECT_THROW(p.setup(matrix<double>(nan, 5)), std::invalid_argument);
     }
+
     TEST_F(LocalPreconditioner, ExplicitBlocksDuplicateCanonicalizationAndNonfiniteOutputProtection) {
         CsrMatrix<double> a(2, 2, std::vector<int>{0, 3, 5}, std::vector<int>{1, 0, 0, 1, 0},
                             std::vector<double>{-1, 1, 1, 2, -1});
@@ -372,6 +375,7 @@ namespace {
         CsrMatrix<double> zero(1, 1, std::vector<int>{0, 2}, std::vector<int>{0, 0}, std::vector<double>{1, -1});
         EXPECT_THROW(p.setup(zero), std::invalid_argument);
     }
+
     TEST_F(LocalPreconditioner, DiagonalHasPositiveContractAliasAndIndependentStorage) {
         DiagonalPreconditioner<double, long long> p;
         Vector<double> rhs(right), z(5);
@@ -386,6 +390,7 @@ namespace {
         Vector<double> bad(std::vector<double>{1, 2, std::numeric_limits<double>::quiet_NaN(), 4, 5});
         EXPECT_THROW(p.apply(bad, z), std::runtime_error);
     }
+
     TEST_F(LocalPreconditioner, SmootherPreservesInitialGuessAndAliasAcrossOuterSweeps) {
         auto a = matrix<double>(dense, 5);
         BlockSsorSmrOptions<double> o;
@@ -419,6 +424,7 @@ namespace {
         smoother.apply(x, x);
         EXPECT_TRUE(std::isfinite(linalg::detail::hostCopy(x)[0]));
     }
+
     TEST_F(LocalPreconditioner, FullBlockCholeskySmoothingCorrectsNonzeroInitialGuess) {
         BlockCholeskySmrOptions<double> options;
         options.blockOffsets_ = {0, 5};
@@ -435,6 +441,7 @@ namespace {
             EXPECT_NEAR(value, right[i], 2e-14);
         }
     }
+
     TEST_F(LocalPreconditioner, CgAndBiCgStabConvergeWithTrueResidualAndAmgSmootherFactory) {
         auto a = matrix<double>(dense, 5);
         Vector<double> rhs(right), x(std::vector<double>(5));
@@ -465,6 +472,7 @@ namespace {
             EXPECT_EQ(multigrid.apply(rhs, x).status_, SolveStatus::Converged);
         }
     }
+
     TEST_F(LocalPreconditioner, DeviceSwitchRestorationAndWrongDeviceRejection) {
         int count{};
         ASSERT_EQ(cudaGetDeviceCount(&count), cudaSuccess);
@@ -539,6 +547,7 @@ namespace {
             }
         }
     }
+
     TEST_F(LocalPreconditioner, MaximumBlockShortTailAndMoreThanOneThreadBlock) {
         constexpr int n = 513;
         std::vector<double> d(n * n), b(n, 1);

@@ -7,6 +7,7 @@
  */
 #pragma once
 #include <cstddef>
+
 namespace emberfield::problem {
     /**
      * @struct emberfield::problem::TimeStep
@@ -26,6 +27,7 @@ namespace emberfield::problem {
         double end_{}; //!< 本步候选终点，单位为秒。
         double duration_{}; //!< 有限正步长 end_ - start_，单位为秒。
     };
+
     /**
      * @struct emberfield::problem::ThermalScheduleState
      * @brief 保存事件感知调度中已接受的时间位置与待处理节点下标。

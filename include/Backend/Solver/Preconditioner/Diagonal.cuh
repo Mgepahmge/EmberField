@@ -13,7 +13,6 @@
 #include <Backend/Solver/Shared/PreconditionerSmoothing.cuh>
 #include <Core/Algorithms/Solver/LocalBlock.cuh>
 
-
 namespace emberfield {
     /**
      * @class emberfield::DiagonalPreconditioner
@@ -72,6 +71,7 @@ namespace emberfield {
          * @param[in] factories 前后平滑配置，空工厂对应恒等平滑。
          */
         explicit DiagonalPreconditioner(SmootherFactories factories) : factories_(std::move(factories)) {}
+
         /*!
          * @brief 释放该实例持有的已准备状态。
          */
@@ -89,6 +89,7 @@ namespace emberfield {
          * @return 当前对象。
          */
         DiagonalPreconditioner& operator=(DiagonalPreconditioner&& other) noexcept = default;
+
         /*!
          * @brief 为给定 CSR 方阵准备可复用的预条件动作。
          *
@@ -117,6 +118,7 @@ namespace emberfield {
             state_ = std::move(next);
             stages_ = std::move(stages);
         }
+
         /*!
          * @brief 将已准备的预条件动作作用到输入向量。
          *
@@ -172,6 +174,7 @@ namespace emberfield {
                 result_; //!< 写回前的预条件结果。
             CudaBuffer<int> status_; //!< 单元素校验状态。
             int device_; //!< 所属设备。
+
             /*!
              * @brief 在当前设备分配三个同长向量与一个状态项。
              * @param[in] n 矩阵阶数。
@@ -180,6 +183,7 @@ namespace emberfield {
              */
             State(std::size_t n, int device) : inverse_(n), rhs_(n), result_(n), status_(1), device_(device) {}
         };
+
         std::unique_ptr<State> state_; //!< 最近成功状态，空为未就绪。
         SmootherFactories factories_; //!< 独立前后平滑配置。
         std::unique_ptr<iteration::PreconditionerSmoothing<T, I>> stages_; //!< 当前成功准备的平滑资源。

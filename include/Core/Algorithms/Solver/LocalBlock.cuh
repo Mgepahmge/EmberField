@@ -18,6 +18,7 @@
 
 namespace emberfield::algorithms::local {
     using preconditioner::detail::BlockAction;
+
     namespace local_detail {
         /*!
          * @brief 检查 CUDA 调用状态。
@@ -30,13 +31,13 @@ namespace emberfield::algorithms::local {
             }
         }
 
-
         /*!
          * @brief 将借用的设备错误标志清零。
          * @param[out] p 当前设备上可写的单个状态字。
          * @throws CudaError CUDA 清零调用失败。
          */
         inline void reset(int* p) { check(cudaMemset(p, 0, sizeof(int))); }
+
         /*!
          * @brief 检查最近的启动状态并回读设备错误标志。
          * @param[in] p 当前设备上的单个状态字。
@@ -87,6 +88,7 @@ namespace emberfield::algorithms::local {
             throw std::invalid_argument("Preconditioner requires positive finite diagonal and reciprocal");
         }
     }
+
     /*!
      * @brief 使用预先计算的对角倒数缩放设备右端项。
      *
@@ -117,6 +119,7 @@ namespace emberfield::algorithms::local {
             throw std::runtime_error("Nonfinite diagonal preconditioner input or result");
         }
     }
+
     /**
      * @struct emberfield::algorithms::local::LocalBlockWorkspace
      * @brief 持有局部块提取、分解及重复应用所需的设备存储。

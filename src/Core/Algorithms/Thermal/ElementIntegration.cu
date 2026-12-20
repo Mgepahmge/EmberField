@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+
 namespace emberfield::algorithms::thermal {
     namespace {
         /*!
@@ -33,6 +34,7 @@ namespace emberfield::algorithms::thermal {
                 throw std::invalid_argument("二维厚度必须正有限，三维sectionScale必须为1");
             }
         }
+
         /*!
          * @brief 校验系数采样。
          * @param[in] v 样本。
@@ -54,6 +56,7 @@ namespace emberfield::algorithms::thermal {
                 }
             }
         }
+
         /*!
          * @brief 检查并恢复局部数值。
          * @param[in] x 扩展精度候选。
@@ -77,6 +80,7 @@ namespace emberfield::algorithms::thermal {
             }
             return result;
         }
+
         /*!
          * @brief 镜像上三角。
          * @param[in] m 矩阵。
@@ -95,6 +99,7 @@ namespace emberfield::algorithms::thermal {
             }
         }
     } // namespace
+
     void integrateConductivity(emberfield::thermal::IntegrationView t, std::span<const double> k, double s,
                                std::span<double> out) {
         section(t.dimension_, s);
@@ -128,6 +133,7 @@ namespace emberfield::algorithms::thermal {
         }
         mirror(out, n);
     }
+
     void integrateCapacity(emberfield::thermal::IntegrationView t, std::span<const double> c, double s,
                            std::span<double> out) {
         section(t.dimension_, s);
@@ -158,6 +164,7 @@ namespace emberfield::algorithms::thermal {
         }
         mirror(out, n);
     }
+
     void integrateVolumeSource(emberfield::thermal::IntegrationView t, std::span<const double> source, double s,
                                std::span<double> out) {
         section(t.dimension_, s);
@@ -178,6 +185,7 @@ namespace emberfield::algorithms::thermal {
             }
         }
     }
+
     void integrateOutwardFlux(emberfield::thermal::IntegrationView t, std::span<const double> flux, double s,
                               std::span<double> out) {
         section(t.dimension_, s);
@@ -198,6 +206,7 @@ namespace emberfield::algorithms::thermal {
             }
         }
     }
+
     void integrateConvection(emberfield::thermal::IntegrationView t, std::span<const double> h,
                              std::span<const double> ambient, double s, std::span<double> matrix,
                              std::span<double> load) {

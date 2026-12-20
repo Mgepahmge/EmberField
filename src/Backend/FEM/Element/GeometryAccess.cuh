@@ -8,6 +8,7 @@
  */
 #pragma once
 #include <Backend/FEM/Element/Geometry.cuh>
+
 /**
  * @brief 受限几何构造与共享拓扑访问。 */
 namespace emberfield::fem::detail {

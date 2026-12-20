@@ -4,6 +4,7 @@
 #include <exception>
 #include <iostream>
 #include <memory>
+
 namespace {
 
 
@@ -24,7 +25,6 @@ namespace {
         }
     }
 } // namespace
-
 
 int main(int argc, char** argv) {
     if (argc != 2) {

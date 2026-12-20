@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+
 namespace emberfield::operators::assembly {
     using Index = std::int64_t;
     /*!

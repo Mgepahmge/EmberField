@@ -33,6 +33,7 @@ namespace emberfield::problem {
         std::optional<std::size_t> maxFrames_; //!< 保存帧数上限。
         std::optional<std::size_t> maxMonitors_; //!< 监测条目上限。
         std::optional<std::uint64_t> maxOutputBytes_; //!< 输出文件总字节上限。
+
         /*!
          * @brief 在目标预算原位应用显式覆盖项。
          *
@@ -51,6 +52,7 @@ namespace emberfield::problem {
             limits.maxOutputBytes_ = maxOutputBytes_.value_or(limits.maxOutputBytes_);
         }
     };
+
     /**
      * @struct emberfield::problem::ResourceLimits
      * @brief 汇总从读入算例到发布结果所需的各阶段限额。

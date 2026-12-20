@@ -25,6 +25,7 @@ namespace emberfield::problem {
         std::vector<mesh::CellRef> cells_; //!< 去重排序结果。
         Diagnostics diagnostics_; //!< 未知组、名称歧义、空结果或限额错误。
     };
+
     /*!
      * @brief 为网格建立按维数和标签定位的物理组成员索引。
      *

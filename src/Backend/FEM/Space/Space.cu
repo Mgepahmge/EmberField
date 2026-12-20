@@ -50,6 +50,7 @@ namespace emberfield::fem {
         }
         return "SPACE_UNKNOWN";
     }
+
     namespace {
         /*!
          * @brief 限长记录诊断，同时保留截断错误状态。
@@ -207,6 +208,7 @@ namespace emberfield::fem {
         return std::span<const DofIndex>(cellDofs_).subspan(cellOffsets_[cell],
                                                             cellOffsets_[cell + 1] - cellOffsets_[cell]);
     }
+
     std::optional<std::size_t> FiniteElementSpace::cellPosition(mesh::CellRef cell) const noexcept {
         const auto found = std::lower_bound(
             cellLookup_.begin(), cellLookup_.end(), cell,
@@ -216,12 +218,14 @@ namespace emberfield::fem {
         }
         return found->second;
     }
+
     const DofInfo& FiniteElementSpace::dofInfo(DofIndex dof) const {
         if (std::cmp_greater_equal(dof, dofInfo_.size())) {
             throw std::out_of_range("全局DOF越界");
         }
         return dofInfo_[static_cast<std::size_t>(dof)];
     }
+
     std::optional<DofIndex> FiniteElementSpace::nodeDof(mesh::Index node) const {
         if (node >= mesh_->data().nodes_.size()) {
             throw std::out_of_range("Mesh节点位置越界");
@@ -233,6 +237,7 @@ namespace emberfield::fem {
         }
         return static_cast<DofIndex>(found - dofInfo_.begin());
     }
+
     std::vector<DofIndex> facetDofs(const FiniteElementSpace& space, mesh::FacetUse use) {
         const auto e = space.cellPosition(use.cell_);
         if (!e) {

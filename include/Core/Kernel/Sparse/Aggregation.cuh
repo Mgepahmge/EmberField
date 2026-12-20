@@ -18,8 +18,10 @@
 #include <Core/DataStructure/Thermal/Samples.cuh>
 #include <cmath>
 #include <cstdint>
+
 namespace emberfield::kernels::aggregation {
     using Key = unsigned long long;
+
     /*!
      * @brief 将一对非负 32 位编号编码成行在高位的键。
      *

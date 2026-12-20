@@ -4,7 +4,6 @@
 #include <Core/Algorithms/Solver/Diagonal.cuh>
 #include <gtest/gtest.h>
 
-
 namespace {
     using namespace emberfield;
     namespace multigrid = algorithms::multigrid;
@@ -20,8 +19,10 @@ namespace {
             ASSERT_EQ(cudaSetDevice(0), cudaSuccess);
         }
     };
+
     using Precisions = ::testing::Types<float, double>;
     TYPED_TEST_SUITE(MultigridOperationTest, Precisions);
+
     TYPED_TEST(MultigridOperationTest, diagonalResidualAndGalerkinMatchHandCalculation) {
         using T = TypeParam;
         const std::vector<int> offsets{0, 2, 5, 8, 10}, columns{0, 1, 0, 1, 2, 1, 2, 3, 2, 3};
@@ -57,6 +58,7 @@ namespace {
         EXPECT_THROW(context.residual(rhs, x, rhs), std::invalid_argument);
         EXPECT_THROW(multigrid::buildStrengthGraph(native, -1, setup), std::invalid_argument);
     }
+
     TYPED_TEST(MultigridOperationTest, coarseLuPivotAndDuplicateDiagonal) {
         using T = TypeParam;
         const std::vector<int> offsets{0, 2, 4}, columns{0, 0, 0, 1};
@@ -78,6 +80,7 @@ namespace {
         EXPECT_THROW(linalg::inverseDiagonal(bad), std::invalid_argument);
         EXPECT_THROW((linalg::CoarseLu<T>(bad)), std::invalid_argument);
     }
+
     TYPED_TEST(MultigridOperationTest, prolongationKeepsOwnerAndRestoresCallerDevice) {
         using T = TypeParam;
         int count{};

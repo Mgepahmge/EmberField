@@ -11,8 +11,10 @@
 #include <limits>
 #include <numeric>
 #include <stdexcept>
+
 namespace emberfield::algorithms::fem {
     using assembly::Index;
+
     AssemblyCounts countAssembly(std::size_t n, std::span<const assembly::DofList> stencils,
                                  assembly::AssemblyLimits limits) {
         if (!n || !limits.maxDofs_ || !limits.maxStencils_ || !limits.maxLocalEntries_ || !limits.maxNonzeros_) {
@@ -48,6 +50,7 @@ namespace emberfield::algorithms::fem {
         }
         return {entries, locals};
     }
+
     void validateStencilUniqueness(std::span<const assembly::DofList> stencils, std::span<std::uint64_t> scratch) {
         for (const auto& row : stencils) {
             auto sorted = scratch.first(row.size());
@@ -58,6 +61,7 @@ namespace emberfield::algorithms::fem {
             }
         }
     }
+
     /*!
      * @brief 枚举全局矩阵的对角和局部模板贡献，并生成排序去重的坐标前缀。
      *
@@ -91,6 +95,7 @@ namespace emberfield::algorithms::fem {
         std::sort(coordinates.begin(), coordinates.end());
         return static_cast<std::size_t>(std::unique(coordinates.begin(), coordinates.end()) - coordinates.begin());
     }
+
     /*!
      * @brief 从规范坐标填充全局 CSR、局部条目映射和自由度连通分量。
      *

@@ -176,6 +176,7 @@ namespace emberfield {
                 x_, //!< 本次应用的近似解。
                 product_, //!< 更新前的矩阵向量乘积。
                 direction_; //!< 多项式递推的校正方向。
+
             /*!
              * @brief 在矩阵设备构造上下文及五个独立向量。
              * @param[in] a 本次准备所依据的系数矩阵。
@@ -186,6 +187,7 @@ namespace emberfield {
                 context_(a), inverse_(a.rowCount()), rhs_(a.rowCount()), x_(a.rowCount()), product_(a.rowCount()),
                 direction_(a.rowCount()) {}
         };
+
         ChebyshevSmrOptions<T> options_; //!< 固定配置。
         std::unique_ptr<State> state_; //!< 最近成功准备的状态。
     };

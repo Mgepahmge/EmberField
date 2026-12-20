@@ -15,6 +15,7 @@
 #include <Backend/Solver/Preconditioner/Diagonal.cuh>
 #include <algorithm>
 #include <climits>
+
 namespace emberfield::problem {
     namespace {
         std::unique_ptr<Solver<double, assembly::Index>> solver(const LinearOptions& o) {
@@ -79,6 +80,7 @@ namespace emberfield::problem {
             return std::make_unique<BiCgStab<double, assembly::Index>>(p, std::move(preconditioner));
         }
     } // namespace
+
     /**
      * @struct SolveSession::Impl
      * @brief 持有求解器、当前候选解和接受残差检查资源。
@@ -93,6 +95,7 @@ namespace emberfield::problem {
         std::optional<double> dt_; //!< 成功绑定的实际步长。
         Vector<double> candidate_, //!< 候选温度解。
             residual_; //!< 真实残差复核工作向量。
+
         /*!
          * @brief 根据固定配置创建会话内部的求解器。
          * @param[in] options 用于选择算法、预条件器和容差的配置。
@@ -105,9 +108,12 @@ namespace emberfield::problem {
             solver_->setObserver(observer);
         }
     };
+
     SolveSession::SolveSession(LinearOptions options, IterationObserver<double>* observer) :
         impl_(std::make_unique<Impl>(options, observer)) {}
+
     SolveSession::~SolveSession() noexcept = default;
+
     void SolveSession::prepare(const systems::LinearSystem& system, std::size_t revision, std::optional<double> dt,
                                const Vector<double>* previous) {
         auto& s = *impl_;
@@ -133,6 +139,7 @@ namespace emberfield::problem {
         }
         s.ready_ = true;
     }
+
     SolveResult<double> SolveSession::solve(const Vector<double>& rhs) {
         auto& s = *impl_;
         if (!s.ready_) {
@@ -143,6 +150,7 @@ namespace emberfield::problem {
         s.solved_ = result.status_ == SolveStatus::Converged;
         return result;
     }
+
     double SolveSession::projectAndCheck(const Vector<double>& rhs, std::span<const std::uint64_t> dofs,
                                          std::span<const double> values) {
         auto& s = *impl_;
@@ -153,6 +161,7 @@ namespace emberfield::problem {
         s.acceptance_->residual(rhs, s.candidate_, s.residual_);
         return s.acceptance_->norm(s.residual_);
     }
+
     double SolveSession::tolerance(const Vector<double>& rhs) {
         if (!impl_->ready_) {
             throw std::logic_error("SolveSession requires successful prepare");
@@ -160,5 +169,6 @@ namespace emberfield::problem {
         return std::max(impl_->options_.absoluteTolerance_,
                         impl_->options_.relativeTolerance_ * impl_->acceptance_->norm(rhs));
     }
+
     const Vector<double>& SolveSession::candidate() const noexcept { return impl_->candidate_; }
 } // namespace emberfield::problem

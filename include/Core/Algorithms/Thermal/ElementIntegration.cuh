@@ -9,6 +9,7 @@
 #pragma once
 #include <Core/DataStructure/Thermal/IntegrationView.cuh>
 #include <string>
+
 namespace emberfield::algorithms::thermal {
     /*!
      * @brief 计算单元导热刚度矩阵。

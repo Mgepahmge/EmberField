@@ -41,6 +41,7 @@ namespace emberfield::algorithms::fem {
      * @endcode
      */
     std::array<double, 3> interpolateSimplexPoint(SimplexVertices vertices, const std::array<double, 4>& weights);
+
     /**
      * @struct emberfield::algorithms::fem::SimplexBox
      * @brief 描述包围盒树的一个节点及其候选行段。

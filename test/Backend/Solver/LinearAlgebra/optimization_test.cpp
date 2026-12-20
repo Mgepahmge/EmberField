@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 #include <limits>
 #include "support/AssemblyFixture.cuh"
+
 namespace {
     using namespace emberfield;
 
@@ -19,6 +20,7 @@ namespace {
             ASSERT_EQ(cudaSetDevice(0), cudaSuccess);
         }
     };
+
     TEST_F(OptimizationGpu, SnapshotSurvivesRetainedWritablePointerAndSourceDestruction) {
         const std::vector<int> rp{0, 2, 3}, ci{0, 2, 1};
         const std::vector<double> v{2, 3, 4};
@@ -43,6 +45,7 @@ namespace {
         EXPECT_EQ(linalg::detail::hostCopy(out), (std::vector<double>{16, 12}));
         EXPECT_THROW(plan->multiply(y, y), std::invalid_argument);
     }
+
     TEST_F(OptimizationGpu, DuplicateFallbackWideIndexAndMutableFiniteChecks) {
         const std::vector<std::int64_t> rp{0, 3, 4}, ci{1, 0, 1, 1};
         CsrMatrix<double, std::int64_t> a(2, 2, rp, ci, std::vector<double>{1, 2, 3, 0});
@@ -57,6 +60,7 @@ namespace {
         EXPECT_THROW(linalg::detail::freezeCanonical(canonical), std::invalid_argument);
         EXPECT_EQ(linalg::detail::hostCopy(first.matrix().values()), (std::vector<double>{1}));
     }
+
     TEST_F(OptimizationGpu, CanonicalAcceptsOtherSignedIndexTypes) {
         CsrMatrix<double, long long> input(1, 2, std::vector<long long>{0, 3}, std::vector<long long>{1, 0, 1},
                                            std::vector<double>{2, 3, 4});
@@ -66,6 +70,7 @@ namespace {
         auto second = linalg::detail::canonical<long long>(canonical);
         EXPECT_EQ(linalg::detail::hostCopy(second.values()), (std::vector<double>{3, 6}));
     }
+
     TEST_F(OptimizationGpu, EmptyAndZeroNonzeros) {
         CsrMatrix<double, int> empty;
         linalg::detail::SpmvPlan<double, int> plan(linalg::detail::freezeCanonical(empty));
@@ -77,6 +82,7 @@ namespace {
         zeroPlan.multiply(input, output);
         EXPECT_EQ(linalg::detail::hostCopy(output), (std::vector<float>{0, 0}));
     }
+
     TEST_F(OptimizationGpu, DeviceFieldsAndRegionMatchIndependentInterfacesAndStreaming) {
         std::vector<thermal::P1CellSample> cells(517);
         for (std::size_t i = 0; i < cells.size(); ++i) {
@@ -122,6 +128,7 @@ namespace {
         thermal::detail::P1PostprocessWorkspace work(cells, cells.size(), 0);
         EXPECT_THROW(work.region(0, cells.size(), t), std::overflow_error);
     }
+
     TEST_F(OptimizationGpu, StepPlanPreservesOriginalDivisionOrderAndOldSystems) {
         auto spatial = assemblyfixture::matrix(3, {4, -1, -2, -1, 5, -1, -2, -1, 6});
         auto mass = assemblyfixture::matrix(3, {2, 1, .5, 1, 3, 1, .5, 1, 4});
@@ -149,6 +156,7 @@ namespace {
                          std::invalid_argument);
         }
     }
+
     TEST_F(OptimizationGpu, AssemblyMappingCacheReusesExactSlicesAndNeverCommitsFailedCandidates) {
         auto source = assembly::buildAssemblyPlan(3, std::vector<assembly::DofList>{{0, 1}, {1, 2}, {0, 1}});
         for (auto budget : {std::size_t{0}, std::size_t{128}, std::size_t{1024 * 1024}}) {

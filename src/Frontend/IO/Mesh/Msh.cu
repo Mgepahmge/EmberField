@@ -26,9 +26,9 @@ namespace emberfield::io {
     using msh_detail::Reader;
     using msh_detail::values;
     using msh_detail::Writer;
+
     namespace {
         using namespace mesh;
-
 
         /*!
          * @brief 读取原始或分区实体。
@@ -109,6 +109,7 @@ namespace emberfield::io {
             }
             r.end(partitioned ? "PartitionedEntities" : "Entities");
         }
+
         /*!
          * @brief 读取完整物理组命名段。
          * @param[in] r 读取器。
@@ -151,6 +152,7 @@ namespace emberfield::io {
                 fail("missing physical names end");
             }
         }
+
         /*!
          * @brief 检查头部声明标签极值。
          * @param[in] actual 已读标签。
@@ -175,6 +177,7 @@ namespace emberfield::io {
                 }
             }
         }
+
         /*!
          * @brief 读取节点段并保存标签，尚不解析单元引用。
          * @param[in] r 读取器。
@@ -260,6 +263,7 @@ namespace emberfield::io {
             range(tags, minimum, maximum);
             r.end("Nodes");
         }
+
         /*!
          * @brief 根据2.2标签建立仅存在于旧格式的分类实体。
          * @param[in] d 构建数据。
@@ -290,6 +294,7 @@ namespace emberfield::io {
                 found->physicalTags_.push_back(tags[0]);
             }
         }
+
         /*!
          * @brief 单元段读取，连接暂时保存标签，末尾统一解析。
          * @param[in] r 读取器。
@@ -415,6 +420,7 @@ namespace emberfield::io {
             range(tags, minimum, maximum);
             r.end("Elements");
         }
+
         /*!
          * @brief 读取周期关系，保留节点标签直到统一解析。
          * @param[in] r 读取器。
@@ -479,6 +485,7 @@ namespace emberfield::io {
             }
             r.end("Periodic");
         }
+
         /*!
          * @brief 读取幽灵单元。
          * @param[in] r 读取器。
@@ -501,6 +508,7 @@ namespace emberfield::io {
             }
             r.end("GhostElements");
         }
+
         /*!
          * @brief 读取实体参数化采样。
          * @param[in] r 读取器。
@@ -680,6 +688,7 @@ namespace emberfield::io {
 
     mesh::ElementType mshElementType(int code) {
         using F = mesh::CellFamily;
+
         struct Entry {
             int code;
             F family;
@@ -688,6 +697,7 @@ namespace emberfield::io {
             int order;
             const char* layout;
         };
+
         static constexpr Entry entries[] = {
             {1, F::Segment, 1, 2, 1, "complete"},          {2, F::Triangle, 2, 3, 1, "complete"},
             {3, F::Quadrilateral, 2, 4, 1, "complete"},    {4, F::Tetrahedron, 3, 4, 1, "complete"},
@@ -800,6 +810,7 @@ namespace emberfield::io {
             }
             fail("reference layout has no MSH4.1 encoding");
         }
+
         /*!
          * @brief 检查写出所需的32位实体标签。
          * @param[in] value 中立整数。
@@ -815,7 +826,6 @@ namespace emberfield::io {
             }
             return static_cast<int>(value);
         }
-
 
         /*!
          * @brief 编码前检验可表示性，避免打开文件后才发现结构降级。
@@ -933,6 +943,7 @@ namespace emberfield::io {
                 }
             }
         }
+
         /*!
          * @brief 写原始或分区实体。
          * @param[in] w 编码器。
@@ -1327,6 +1338,7 @@ namespace emberfield::io {
             fail("output stream failure");
         }
     }
+
     MshDocument loadMsh(const std::filesystem::path& path, MshLimits limits) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::loadMsh", emberfield::NvtxColor::Orange);
         std::ifstream input(path, std::ios::binary);
@@ -1335,6 +1347,7 @@ namespace emberfield::io {
         }
         return readMsh(input, limits);
     }
+
     void saveMsh(const std::filesystem::path& path, const MshDocument& document, MshEncoding encoding,
                  MshVersion version) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::saveMsh", emberfield::NvtxColor::Orange);

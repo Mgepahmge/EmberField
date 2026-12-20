@@ -24,6 +24,7 @@ namespace emberfield::problem {
         Assembly, //!< 组装离散系统。
         ResultOutput //!< 输出结果。
     };
+
     /**
      * @struct emberfield::problem::PendingCheck
      * @brief 记录绑定报告中交由后续阶段核对的事项。
@@ -32,6 +33,7 @@ namespace emberfield::problem {
         PendingKind kind_; //!< 待检阶段。
         std::string message_; //!< 尚未证明的性质。
     };
+
     /**
      * @struct emberfield::problem::BoundSelection
      * @brief 保存单条定义到网格成员的映射。
@@ -45,6 +47,7 @@ namespace emberfield::problem {
         std::vector<mesh::CellRef> cells_; //!< 已解析的单元成员。
         std::vector<std::size_t> facets_; //!< 边界对应的活动拓扑侧索引，拓扑未完成时为空。
     };
+
     /**
      * @struct emberfield::problem::CapabilityReport
      * @brief 记录当前绑定快照的能力诊断和后续检查。
@@ -55,12 +58,14 @@ namespace emberfield::problem {
     struct CapabilityReport {
         Diagnostics diagnostics_; //!< 已知后端不支持的组合。
         std::vector<PendingCheck> pending_; //!< 尚未完成的检查及执行组件。
+
         /*!
          * @brief 判断当前能力报告是否已满足全部执行前提。
          * @return 无能力错误且无待检项时为 true。
          */
         [[nodiscard]] bool executable() const noexcept { return !diagnostics_.hasErrors() && pending_.empty(); }
     };
+
     /**
      * @struct emberfield::problem::BindingData
      * @brief 持有绑定所需的输入快照和按索引对应的活动域关系。
@@ -86,6 +91,7 @@ namespace emberfield::problem {
         CapabilityReport capability_; //!< 后续执行能力与前提。
     };
     struct BindResult;
+
     /**
      * @class emberfield::problem::BoundCase
      * @brief 持有通过绑定检查的算例、活动网格和物理引用。
@@ -129,6 +135,7 @@ namespace emberfield::problem {
          * @return 当前绑定对象持有的只读数据引用。
          */
         [[nodiscard]] const BindingData& data() const noexcept { return data_; }
+
         /*!
          * @brief 按连续网格节点索引读取米制坐标。
          * @param[in] node 零基节点数组索引。
@@ -143,10 +150,12 @@ namespace emberfield::problem {
          * @param[in] data 准备发布的网格所有权、定义快照和关系表。
          */
         explicit BoundCase(BindingData data) : data_(std::move(data)) {}
+
         friend BindResult bindCase(const CaseDefinition& definition, std::shared_ptr<const mesh::Mesh> mesh,
                                    CaseLimits limits);
         BindingData data_; //!< 不可变公开的拥有数据。
     };
+
     /**
      * @struct emberfield::problem::BindResult
      * @brief 保存绑定结果及本次错误和警告。
@@ -159,6 +168,7 @@ namespace emberfield::problem {
         std::shared_ptr<const BoundCase> bound_; //!< 成功对象；错误时为空。
         Diagnostics diagnostics_; //!< 身份绑定错误与警告，区别于后端能力报告。
     };
+
     /*!
      * @brief 将内存算例的活动域、材料和热条件解析到共享网格。
      *

@@ -31,6 +31,7 @@ TEST(TimeField, interpolationAndRightContinuousKnots) {
     EXPECT_DOUBLE_EQ(evaluate(previous, -1), 300);
     EXPECT_DOUBLE_EQ(evaluate(previous, 9), 200);
 }
+
 TEST(TimeField, rejectsInvalidTablesAndFiniteTime) {
     EXPECT_THROW(validateScalarField(TimeTableScalar{}), std::invalid_argument);
     EXPECT_THROW(validateScalarField(TimeTableScalar{{{0, 1}, {0, 2}}}), std::invalid_argument);
@@ -59,7 +60,6 @@ namespace {
         return c;
     }
 
-
     std::shared_ptr<const PreparedThermalCase> prepareTime(const CaseDefinition& c,
                                                            mesh::MeshData data = casefixture::meshData()) {
         auto b = casefixture::bind(c, std::move(data));
@@ -76,7 +76,6 @@ namespace {
         }
         return p.prepared();
     }
-
 
     CaseDefinition freeze(CaseDefinition c, double time) {
         for (auto& source : c.sources_) {
@@ -99,6 +98,7 @@ namespace {
         c.initialState_->defaultTemperature_ = std::get<TemperatureBoundary>(c.boundaries_[0].value_).temperature_;
         return c;
     }
+
     TEST(TimeField, JsonRoundTripAndStrictPhysicalValidation) {
         const auto c = timeCase();
         std::istringstream input(io::serializeCase(c));
@@ -135,6 +135,7 @@ namespace {
             EXPECT_FALSE(io::readCase(stream, std::filesystem::absolute("/tmp")).definition_);
         }
     }
+
     TEST(TimeField, RejectsDirichletCurvesThatOnlyAgreeInitially) {
         auto c = timeCase();
         c.boundaries_.push_back({"top", casefixture::group(1, 23), TemperatureBoundary{ConstantScalar{300}}});
@@ -149,6 +150,7 @@ namespace {
             EXPECT_TRUE(bound.diagnostics_.hasErrors());
         }
     }
+
     TEST(TimeField, CursorPreservesNominalGridAndCountsInsertedEvents) {
         auto c = timeCase();
         auto plan = buildThermalEvolutionPlan(prepareTime(c));
@@ -165,6 +167,7 @@ namespace {
         auto limited = buildThermalEvolutionPlan(prepareTime(c));
         EXPECT_THROW(ThermalTimeCursor{limited}, std::length_error);
     }
+
     TEST(TimeField, CursorHandlesNegativeTimeHoldTightBudgetsAndFloatingStagnation) {
         auto c = timeCase();
         c.boundaries_.clear();
@@ -186,6 +189,7 @@ namespace {
         auto exact = buildThermalEvolutionPlan(prepareTime(c));
         EXPECT_EQ(ThermalTimeCursor(exact).plannedSteps(), 3);
     }
+
     TEST_F(GpuAssembly, TemporalSnapshotsMatchConstantizedFullAssemblyAndCacheDependencies) {
         const auto c = timeCase();
         auto plan = buildThermalEvolutionPlan(prepareTime(c));
@@ -216,6 +220,7 @@ namespace {
         EXPECT_THROW((void)evaluateThermalState(plan, 3), std::invalid_argument);
         EXPECT_THROW((void)assembleThermalModel(plan->assemblyPlan()), std::invalid_argument);
     }
+
     TEST_F(GpuAssembly, TemporalDirichletRetainsOldConsistentMassHistory) {
         auto c = timeCase();
         auto plan = buildThermalEvolutionPlan(prepareTime(c));
@@ -261,6 +266,7 @@ namespace {
                                          &otherNumeric.parameters(), &old),
                      std::invalid_argument);
     }
+
     TEST_F(GpuAssembly, TemporalTetrahedronMatchesIndependentCpuIntegrationAndNaturalPower) {
         auto data = integrationfixture::data(3);
         data.elements_[0].physicalTags_ = std::vector<std::int64_t>{11};
@@ -333,6 +339,7 @@ namespace {
             }
         }
     }
+
     TEST_F(GpuAssembly, TemporalUniformHeatingMatchesDiscreteAnalyticSolutionAndEnergy) {
         auto c = timeCase();
         c.boundaries_.clear();
@@ -373,6 +380,7 @@ namespace {
             cursor.accept(*step);
         }
     }
+
     TEST_F(GpuAssembly, TemporalPrescribedTemperatureOnlyReusesModelAndAllConstrainedSystemIsIdentity) {
         auto c = timeCase();
         c.sources_.clear();
@@ -404,6 +412,7 @@ namespace {
         EXPECT_FALSE(initialReport.storagePowerW_);
         EXPECT_FALSE(initialReport.dirichletOutW_);
     }
+
     TEST_F(GpuAssembly, TemporalPreviousSourceUsesNewEndpointAndLinearSourceConvergesFirstOrder) {
         auto c = timeCase();
         c.boundaries_.clear();
@@ -442,6 +451,7 @@ namespace {
         EXPECT_NEAR((coarse - 304) / (fine - 304), 2, 1e-8);
     }
 } // namespace
+
 TEST(TimeField, extremeInterpolationAndWholeCurveEquality) {
     const double m = std::numeric_limits<double>::max();
     ScalarField f = TimeTableScalar{{{-m, -m}, {m, m}}};

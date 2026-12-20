@@ -24,7 +24,6 @@ namespace {
         }
     };
 
-
     io::HostCsr sample(int n) {
         io::HostCsr a;
         a.rows_ = a.columns_ = n;
@@ -51,7 +50,6 @@ namespace {
         return a;
     }
 
-
     void compare(const CsrMatrix<double>& a, const io::HostCsr& expected) {
         EXPECT_EQ(a.rowCount(), size_t(expected.rows_));
         EXPECT_EQ(linalg::detail::hostCopy(a.rowOffsets()), expected.offsets_);
@@ -62,6 +60,7 @@ namespace {
             EXPECT_NEAR(values[j], expected.values_[j], 1e-12);
         }
     }
+
     TEST_F(NativeAmgTest, gpuStagesMatchIndependentHostAlgorithm) {
         bool absorptionExercised = false;
         for (int n : {1, 2, 4, 17, 61, 128}) {
@@ -111,6 +110,7 @@ namespace {
         }
         EXPECT_TRUE(absorptionExercised);
     }
+
     TEST_F(NativeAmgTest, canonicalDuplicatesAndDeviceCsrValidation) {
         const std::vector<int> rp{0, 3, 6}, ci{1, 0, 0, 1, 0, 1};
         const std::vector<double> values{-1, 1, 1, 1, -1, 1};
@@ -129,6 +129,7 @@ namespace {
         const auto graph = multigrid::buildStrengthGraph(canonical, .25, operations);
         EXPECT_THROW(multigrid::buildAggregates(graph, 0, true, operations), std::invalid_argument);
     }
+
     TEST_F(NativeAmgTest, gpuCoarsePivotScaleAndSingularDetection) {
         const std::vector<int> rp{0, 2, 4}, ci{0, 1, 0, 1};
         for (double scale : {1e-100, 1.0, 1e100}) {
@@ -151,12 +152,10 @@ namespace {
         EXPECT_FALSE(factor.factored_);
     }
 
-
     class HostCycle {
         std::vector<io::HostCsr> matrices_;
         std::vector<testoracle::AggregateMap> maps_;
         std::vector<std::vector<double>> rhs_, x_;
-
 
         void smooth(size_t d) {
             const auto& a = matrices_[d];
@@ -173,7 +172,6 @@ namespace {
             }
             x_[d] = std::move(next);
         }
-
 
         void restrict(size_t d, bool residual) {
             auto fine = rhs_[d];
@@ -196,7 +194,6 @@ namespace {
                 x_[d][i] += x_[d + 1][maps_[d].fineToCoarse_[i]];
             }
         }
-
 
         void solve(size_t d) {
             const auto& a = matrices_[d];
@@ -235,7 +232,6 @@ namespace {
             }
         }
 
-
         void vw(size_t d, bool w, bool zero) {
             if (zero) {
                 std::fill(x_[d].begin(), x_[d].end(), 0);
@@ -253,7 +249,6 @@ namespace {
             prolong(d);
             smooth(d);
         }
-
 
         void f(size_t d) {
             std::fill(x_[d].begin(), x_[d].end(), 0);
@@ -282,7 +277,6 @@ namespace {
             }
         }
 
-
         std::vector<double> apply(AmgCycle kind, const std::vector<double>& b) {
             rhs_[0] = b;
             if (kind == AmgCycle::F) {
@@ -294,7 +288,6 @@ namespace {
             return x_[0];
         }
     };
-
 
     io::HostCsr poissonHost(int n) {
         io::HostCsr a;
@@ -315,7 +308,6 @@ namespace {
         }
         return a;
     }
-
 
     template <linalg::Scalar T, CsrIndex I>
     void checkCycles() {
@@ -390,8 +382,11 @@ namespace {
             EXPECT_LE(report.relativeResidual_, solveOptions.relativeTolerance_);
         }
     }
+
     TEST_F(NativeAmgTest, cyclesMatchIndependentHostDouble) { checkCycles<double, int>(); }
+
     TEST_F(NativeAmgTest, cyclesMatchIndependentHostFloatWide) { checkCycles<float, std::int64_t>(); }
+
     TEST_F(NativeAmgTest, fallbackMatchesFixedJacobiAndZeroSweeps) {
         const auto host = poissonHost(100);
         CsrMatrix<double> a(100, 100, host.offsets_, host.indices_, host.values_);

@@ -8,6 +8,7 @@
 #pragma once
 #include <Backend/Thermal/LinearSystem/Operations.cuh>
 #include <memory>
+
 /**
  * @brief 固定时间离散资源的内部执行组件。 */
 namespace emberfield::systems::detail {

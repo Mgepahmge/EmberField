@@ -87,7 +87,6 @@ namespace emberfield::algorithms::thermal {
         report.dirichletOutW_ = constrainedDofs.empty() ? 0 : -sumValues(residual, constrainedDofs);
     }
 
-
     void checkComponents(std::span<const std::size_t> labels, std::span<const std::uint64_t> dirichletDofs,
                          std::span<const unsigned char> convectionComponents, std::span<const double> load,
                          bool hasCapacity, double relative, double absolute,

@@ -27,6 +27,7 @@ namespace emberfield::io {
         std::size_t line_{1}; //!< 一基行号。
         std::size_t column_{1}; //!< 一基列号。
     };
+
     /**
      * @struct emberfield::io::CaseReadResult
      * @brief 保存算例文档、诊断和 JSON Pointer 来源映射。
@@ -43,6 +44,7 @@ namespace emberfield::io {
         problem::Diagnostics diagnostics_; //!< 输入诊断。
         std::map<std::string, SourceLocation> locations_; //!< JSON Pointer到来源位置。
     };
+
     /*!
      * @brief 从输入流当前位置读取完整算例 JSON，应用输出覆盖并校验。
      *

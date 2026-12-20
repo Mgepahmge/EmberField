@@ -24,8 +24,10 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+
 namespace emberfield::kernels::assembly {
     using Index = std::int64_t;
+
     /*!
      * @brief 按目标槽归约有限元局部贡献，并写入独立候选缓冲区。
      *

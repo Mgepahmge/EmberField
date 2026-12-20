@@ -28,6 +28,7 @@ namespace emberfield {
         T absoluteTolerance_{0}; //!< 与残差二范数同量纲的非负有限值，默认 0。
         int residualRefreshInterval_{50}; //!< 正整数，默认每 50 轮刷新一次真实残差。
     };
+
     /**
      * @struct emberfield::BiCgStabSolverOptions
      * @brief 配置右预条件 BiCGStab 的预算、停止阈值与递推刷新。
@@ -47,7 +48,6 @@ namespace emberfield {
         T absoluteTolerance_{0}; //!< 与残差二范数同量纲的非负有限值，默认 0。
         int residualRefreshInterval_{50}; //!< 正整数，默认每 50 轮刷新一次真实残差。
     };
-
 
     /**
      * @struct emberfield::GmresSolverOptions

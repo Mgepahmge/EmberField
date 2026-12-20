@@ -76,6 +76,7 @@ namespace emberfield::linalg {
             const std::vector<I> offsets(rows + 1, 0);
             return CsrMatrix<T, I>(rows, columns, offsets, {}, {}, strategy);
         }
+
         /*!
          * @brief 将主机库结果重建为目标索引和存储策略的 CSR。
          *
@@ -128,6 +129,7 @@ namespace emberfield::linalg {
         result.changeMemoryType(vector.memoryStrategy());
         return result;
     }
+
     /*!
      * @brief 计算 x + beta*y。
      *
@@ -161,6 +163,7 @@ namespace emberfield::linalg {
         result.changeMemoryType(x.memoryStrategy());
         return result;
     }
+
     /*!
      * @brief 计算两个同形状向量的差。
      *
@@ -180,6 +183,7 @@ namespace emberfield::linalg {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::linalg::subtract/Vector", emberfield::NvtxColor::Cyan);
         return add(x, y, T{-1});
     }
+
     /*!
      * @brief 按值计算 alpha*x + y。
      *
@@ -199,6 +203,7 @@ namespace emberfield::linalg {
     Vector<T> axpy(std::type_identity_t<T> alpha, const Vector<T>& x, const Vector<T>& y) {
         return add(y, x, alpha);
     }
+
     /*!
      * @brief 计算实数向量内积。
      *
@@ -227,6 +232,7 @@ namespace emberfield::linalg {
         auto left = detail::deviceCopy<T>(x), right = detail::deviceCopy<T>(y);
         return detail::blasDot(count, left.deviceData(), right.deviceData());
     }
+
     /*!
      * @brief 计算实数向量内积。
      *
@@ -246,6 +252,7 @@ namespace emberfield::linalg {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::linalg::multiply/Vector", emberfield::NvtxColor::Cyan);
         return dot(x, y);
     }
+
     /*!
      * @brief 求向量二范数。
      *
@@ -269,6 +276,7 @@ namespace emberfield::linalg {
         auto input = detail::deviceCopy<T>(vector);
         return detail::blasNorm(count, input.deviceData(), false);
     }
+
     /*!
      * @brief 求向量一范数。
      *
@@ -319,6 +327,7 @@ namespace emberfield::linalg {
         result.changeMemoryType(matrix.values().memoryStrategy());
         return result;
     }
+
     /*!
      * @brief 计算 a + beta*b。
      *
@@ -352,6 +361,7 @@ namespace emberfield::linalg {
         result.changeMemoryType(a.values().memoryStrategy());
         return result;
     }
+
     /*!
      * @brief 计算两个同形状稠密矩阵的差。
      *
@@ -371,6 +381,7 @@ namespace emberfield::linalg {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::linalg::subtract/DenseMatrix", emberfield::NvtxColor::Cyan);
         return add(a, b, T{-1});
     }
+
     /*!
      * @brief 转置稠密矩阵。
      *
@@ -397,6 +408,7 @@ namespace emberfield::linalg {
         result.changeMemoryType(matrix.values().memoryStrategy());
         return result;
     }
+
     /*!
      * @brief 计算稠密矩阵与向量的乘积。
      *
@@ -431,6 +443,7 @@ namespace emberfield::linalg {
         result.changeMemoryType(matrix.values().memoryStrategy());
         return result;
     }
+
     /*!
      * @brief 计算两个稠密矩阵的代数乘积。
      *
@@ -466,6 +479,7 @@ namespace emberfield::linalg {
         result.changeMemoryType(a.values().memoryStrategy());
         return result;
     }
+
     /*!
      * @brief 求稠密矩阵的 Frobenius 范数。
      *
@@ -517,6 +531,7 @@ namespace emberfield::linalg {
         }
         return result;
     }
+
     /*!
      * @brief 计算CSR矩阵与向量的乘积。
      *
@@ -551,6 +566,7 @@ namespace emberfield::linalg {
         result.changeMemoryType(matrix.values().memoryStrategy());
         return result;
     }
+
     /*!
      * @brief 计算 CSR 与稠密矩阵的乘积。
      *
@@ -585,6 +601,7 @@ namespace emberfield::linalg {
         result.changeMemoryType(matrix.values().memoryStrategy());
         return result;
     }
+
     /*!
      * @brief 计算 a + beta*b。
      *
@@ -620,6 +637,7 @@ namespace emberfield::linalg {
         const auto output = detail::sparseAdd(left, right, beta);
         return detail::restoreSparse<T, I>(a.rowCount(), a.columnCount(), output, a.values().memoryStrategy());
     }
+
     /*!
      * @brief 计算两个同形状CSR 矩阵的差。
      *
@@ -640,6 +658,7 @@ namespace emberfield::linalg {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::linalg::subtract/CsrMatrix", emberfield::NvtxColor::Cyan);
         return add(a, b, T{-1});
     }
+
     /*!
      * @brief 转置CSR矩阵。
      *
@@ -667,6 +686,7 @@ namespace emberfield::linalg {
         return detail::restoreSparse<T, I>(matrix.columnCount(), matrix.rowCount(), detail::sparseTranspose(input),
                                            matrix.values().memoryStrategy());
     }
+
     /*!
      * @brief 计算两个CSR矩阵的代数乘积。
      *
@@ -702,6 +722,7 @@ namespace emberfield::linalg {
         return detail::restoreSparse<T, I>(a.rowCount(), b.columnCount(), detail::sparseGemm(left, right),
                                            a.values().memoryStrategy());
     }
+
     /*!
      * @brief 求CSR矩阵的 Frobenius 范数。
      *

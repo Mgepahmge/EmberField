@@ -3,13 +3,14 @@
 #include <gtest/gtest.h>
 #include <numeric>
 #include "support/IntegrationFixture.cuh"
+
 namespace {
     using namespace emberfield;
     using namespace thermal;
     using namespace integrationfixture;
 
-
     std::vector<double> sample(std::size_t q, double v) { return std::vector<double>(q, v); }
+
     TEST(ThermalElement, TriangleAnalyticMatricesAndSource) {
         const auto t = fem::evaluateCellIntegration(geometry(data()), 0);
         auto k = integrateConductivity(t, sample(t.pointCount(), 6), 2);
@@ -29,6 +30,7 @@ namespace {
             EXPECT_NEAR(sum, 0, 1e-13);
         }
     }
+
     TEST(ThermalElement, TetrahedronAnalyticMatricesAndSource) {
         fem::GeometryOptions o;
         o.frame_ = fem::GeometryFrame::SolidXYZ;
@@ -45,6 +47,7 @@ namespace {
             }
         }
     }
+
     TEST(ThermalElement, BoundaryFluxSignAndConvectionEquilibrium) {
         auto p = geometry(data());
         for (std::size_t side = 0; side < p->topology().facets_.size(); ++side) {
@@ -64,6 +67,7 @@ namespace {
             }
         }
     }
+
     TEST(ThermalElement, TetrahedronFaceUsesAreaOnce) {
         fem::GeometryOptions o;
         o.frame_ = fem::GeometryFrame::SolidXYZ;
@@ -80,6 +84,7 @@ namespace {
             }
         }
     }
+
     TEST(ThermalElement, UnderintegratedMassAndConvectionAreRejected) {
         auto p = geometry(data());
         auto t = fem::evaluateCellIntegration(p, 0, 1);
@@ -89,6 +94,7 @@ namespace {
                      std::invalid_argument);
         EXPECT_NO_THROW((void)integrateConductivity(t, sample(t.pointCount(), 1), 1));
     }
+
     TEST(ThermalElement, InvalidSamplesAndSectionAreRejected) {
         auto p = geometry(data());
         auto t = fem::evaluateCellIntegration(p, 0);
@@ -109,6 +115,7 @@ namespace {
         auto tet = fem::evaluateCellIntegration(geometry(data(3), o), 0);
         EXPECT_THROW((void)integrateConductivity(tet, sample(tet.pointCount(), 1), 2), std::invalid_argument);
     }
+
     TEST(ThermalElement, ZeroAndSignedSourcesAreLegalAndOutputIndicesChecked) {
         auto p = geometry(data());
         auto t = fem::evaluateCellIntegration(p, 0);
@@ -123,6 +130,7 @@ namespace {
         EXPECT_THROW((void)f[99], std::out_of_range);
         EXPECT_THROW((void)zero.matrix()(0, 2), std::out_of_range);
     }
+
     TEST(ThermalElement, ThicknessAndSpatialScaleHaveCorrectPowers) {
         auto m = data();
         auto original = fem::evaluateCellIntegration(geometry(m), 0);
@@ -142,6 +150,7 @@ namespace {
             EXPECT_NEAR(kd.entries()[i], 2 * k.entries()[i], 1e-13);
         }
     }
+
     TEST(ThermalElement, VariableSamplesFollowQuadratureOrder) {
         auto t = fem::evaluateCellIntegration(geometry(data()), 0);
         std::vector<double> source{1, 2, 4};
@@ -154,6 +163,7 @@ namespace {
             EXPECT_NEAR(f[a], expected, 1e-14);
         }
     }
+
     TEST(ThermalElement, OverflowAndPositiveMatrixUnderflowAreReported) {
         auto t = fem::evaluateCellIntegration(geometry(data()), 0);
         EXPECT_THROW((void)integrateConductivity(t, sample(3, 1e308), 1e308), fem::EvaluationError);

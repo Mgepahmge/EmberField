@@ -20,6 +20,7 @@
 
 namespace emberfield::io::msh_detail {
     using namespace mesh;
+
     /*!
      * @brief 报告带格式上下文的错误。
      * @param[in] message 具体原因。
@@ -45,6 +46,7 @@ namespace emberfield::io::msh_detail {
         bool swap_{}; //!< 源字节序是否与本机相反。
         int width_{8}; //!< size_t编码宽度，支持4或8。
         std::string version_; //!< 仅支持2.2或4.1。
+
         /*!
          * @brief 创建读取器。
          * @param[in] bytes 输入副本。
@@ -57,6 +59,7 @@ namespace emberfield::io::msh_detail {
          */
         Reader(const std::string& bytes, MshLimits limits) :
             stream_(bytes, std::ios::in | std::ios::binary), limits_(limits) {}
+
         /**
          * @brief 读取并去除CR的完整文本行，无参数。
          * @pre 流有效。
@@ -75,6 +78,7 @@ namespace emberfield::io::msh_detail {
             }
             return s;
         }
+
         /**
          * @brief 跳过段间空白并读取标记。
          * @pre 段外调用。
@@ -95,6 +99,7 @@ namespace emberfield::io::msh_detail {
             }
             return {};
         }
+
         /**
          * @brief 消费数值区后的唯一换行。
          * @pre 数值区刚结束。
@@ -123,6 +128,7 @@ namespace emberfield::io::msh_detail {
                 }
             }
         }
+
         /**
          * @brief 读取可选换字节序的原始数值。
          * @tparam T 平凡算术类型。
@@ -146,6 +152,7 @@ namespace emberfield::io::msh_detail {
             std::memcpy(&value, bytes.data(), sizeof(T));
             return value;
         }
+
         /**
          * @brief 读取文本token或二进制数值。
          * @tparam T 算术类型。
@@ -189,6 +196,7 @@ namespace emberfield::io::msh_detail {
             }
             return value;
         }
+
         /**
          * @brief 读取文件size_t宽度的无符号数。
          * @pre header已读。
@@ -203,6 +211,7 @@ namespace emberfield::io::msh_detail {
             }
             return width_ == 8 ? raw<std::uint64_t>() : raw<std::uint32_t>();
         }
+
         /*!
          * @brief 限制一个记录数量。
          * @param[in] n 待检查数量。
@@ -218,6 +227,7 @@ namespace emberfield::io::msh_detail {
             }
             return static_cast<Index>(n);
         }
+
         /**
          * @brief 读取size_t列表长度。
          * @pre header已读。
@@ -227,6 +237,7 @@ namespace emberfield::io::msh_detail {
          * @endcode
          */
         Index count() { return count(size()); }
+
         /*!
          * @brief 检查段末标记。
          * @param[in] name 段名。
@@ -281,6 +292,7 @@ namespace emberfield::io::msh_detail {
     public:
         std::ostream& stream_; //!< 借用目标流。
         bool binary_; //!< 数值编码。
+
         /*!
          * @brief 创建写出器。
          * @param[in] stream 流。
@@ -293,6 +305,7 @@ namespace emberfield::io::msh_detail {
          */
         Writer(std::ostream& stream, MshEncoding encoding) :
             stream_(stream), binary_(encoding == MshEncoding::Binary) {}
+
         /*!
          * @brief 写一个算术值。
          * @tparam T 算术类型。
@@ -313,6 +326,7 @@ namespace emberfield::io::msh_detail {
                 stream_ << value << ' ';
             }
         }
+
         /*!
          * @brief 写64位无符号字段。
          * @param[in] value 数量或标签。
@@ -323,6 +337,7 @@ namespace emberfield::io::msh_detail {
          * @endcode
          */
         void size(Tag value) { number<std::uint64_t>(value); }
+
         /**
          * @brief 结束ASCII记录；二进制不插入字节。无参数、无前提、无返回值。
          * @code
@@ -334,6 +349,7 @@ namespace emberfield::io::msh_detail {
                 stream_ << '\n';
             }
         }
+
         /*!
          * @brief 写段开始。
          * @param[in] name 段名。
@@ -344,6 +360,7 @@ namespace emberfield::io::msh_detail {
          * @endcode
          */
         void begin(const char* name) { stream_ << '$' << name << '\n'; }
+
         /*!
          * @brief 写段结束。
          * @param[in] name 段名。

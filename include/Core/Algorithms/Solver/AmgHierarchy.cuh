@@ -77,6 +77,7 @@ namespace emberfield::algorithms::multigrid {
             coarseRows_{}; //!< 粗层矩阵行数。
         std::array<int, 4> histogram_{}; //!< 一到四点聚合数。
     };
+
     /**
      * @struct emberfield::algorithms::multigrid::CoarseFactor
      * @brief 持有至多 64 阶粗层的设备 LU 因子与主元表。
@@ -477,6 +478,7 @@ namespace emberfield::algorithms::multigrid {
             throw std::invalid_argument("Invalid aggregate transfer vectors");
         }
     }
+
     /*!
      * @brief 按聚合对细层向量求和，覆盖粗层向量。
      *
@@ -507,6 +509,7 @@ namespace emberfield::algorithms::multigrid {
         hierarchy_detail::checkCuda(cudaGetLastError(), "AMG restriction");
         hierarchy_detail::checkCuda(cudaDeviceSynchronize(), "AMG restriction completion");
     }
+
     /*!
      * @brief 将粗层校正延拓并累加到现有细层近似解。
      *
@@ -536,6 +539,7 @@ namespace emberfield::algorithms::multigrid {
         hierarchy_detail::checkCuda(cudaGetLastError(), "AMG prolongation");
         hierarchy_detail::checkCuda(cudaDeviceSynchronize(), "AMG prolongation completion");
     }
+
     /*!
      * @brief 借用可用的 GPU 粗层 LU 因子求解一个右端。
      *
@@ -571,6 +575,7 @@ namespace emberfield::algorithms::multigrid {
         hierarchy_detail::checkCuda(cudaGetLastError(), "AMG coarse solve");
         hierarchy_detail::checkCuda(cudaDeviceSynchronize(), "AMG coarse completion");
     }
+
     /*!
      * @brief 将 CSR 的行偏移、列编号及系数转换为目标类型。
      *
@@ -607,6 +612,7 @@ namespace emberfield::algorithms::multigrid {
         return emberfield::makeDeviceCsr(a.rowCount(), a.columnCount(), std::move(rowOffsets), std::move(columnIndices),
                                          std::move(entries));
     }
+
     /*!
      * @brief 将输入转换为 AMG 粗化使用的 double 系数和 int 索引。
      * @tparam T 源系数精度。
@@ -619,6 +625,7 @@ namespace emberfield::algorithms::multigrid {
     CsrMatrix<double> toNativeMatrix(const CsrMatrix<T, I>& a) {
         return convertMatrix<double, int>(a);
     }
+
     /*!
      * @brief 将原生粗化矩阵转换为调用方应用层的精度和索引类型。
      * @tparam T 目标系数精度。

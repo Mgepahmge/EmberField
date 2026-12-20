@@ -8,6 +8,7 @@
 #pragma once
 #include <Core/DataStructure/Mesh/FacetTopology.cuh>
 #include <span>
+
 namespace emberfield::thermal {
     /**
      * @struct emberfield::thermal::IntegrationView

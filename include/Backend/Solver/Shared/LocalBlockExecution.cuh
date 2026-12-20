@@ -94,12 +94,14 @@ namespace emberfield::iteration {
             state.solution_ = Vector<T>(rows);
             state.auxiliary_ = Vector<T>(rows);
         }
+
         /*!
          * @brief 释放此动作关联的设备数据及工作向量。
          */
         ~LocalBlockExecution() = default;
         LocalBlockExecution(const LocalBlockExecution&) = delete; //!< 独占工作区，禁止复制。
         LocalBlockExecution& operator=(const LocalBlockExecution&) = delete; //!< 禁止复制赋值。
+
         /*!
          * @brief 从零计算当前右端的分块校正并覆盖输出。
          *

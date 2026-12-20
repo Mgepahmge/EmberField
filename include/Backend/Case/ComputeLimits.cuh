@@ -9,6 +9,7 @@
 #pragma once
 #include <Backend/Case/Assembly.cuh>
 #include <Backend/Case/PreparationOptions.cuh>
+
 namespace emberfield::problem {
     /**
      * @struct emberfield::problem::CaseComputeLimits

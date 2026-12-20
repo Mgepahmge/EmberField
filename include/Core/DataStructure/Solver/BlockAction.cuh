@@ -6,6 +6,7 @@
  * @details 局部块准备和设备求解共用该枚举。准备阶段据此选择对角项或分解数据，设备阶段据此选择块内更新规则。
  */
 #pragma once
+
 namespace emberfield::preconditioner::detail {
     /**
      * @enum BlockAction

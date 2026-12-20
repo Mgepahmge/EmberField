@@ -13,10 +13,12 @@
 
 #include <Core/Algorithms/FEM/Integration.cuh>
 #include <cmath>
+
 namespace emberfield::algorithms::fem {
     using emberfield::fem::EvaluationCode;
     using emberfield::fem::EvaluationError;
     using emberfield::fem::EvaluationStage;
+
     namespace {
         /*!
          * @brief 校验实际量有限且正权不消失。
@@ -42,6 +44,7 @@ namespace emberfield::algorithms::fem {
             return v;
         }
     } // namespace
+
     void mapCellIntegration(unsigned d, std::size_t n, AffineMapView g,
                             std::span<const std::array<double, 3>> referencePoints,
                             std::span<const double> referenceWeights, std::span<const double> referenceGradients,
@@ -69,6 +72,7 @@ namespace emberfield::algorithms::fem {
             }
         }
     }
+
     void mapFacetIntegration(unsigned dimension, mesh::FacetUse use, std::span<const std::array<double, 3>> vertices,
                              double surfaceJacobian, std::span<const std::array<double, 3>> referencePoints,
                              std::span<const double> referenceWeights, PhysicalIntegrationOutput output) {

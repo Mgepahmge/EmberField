@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include "StepSystemCache.cuh"
+
 namespace emberfield::problem {
     CasePreparation prepareCase(const CaseDefinition& definition, std::shared_ptr<const mesh::Mesh> mesh,
                                 const CaseComputeLimits& limits) {
@@ -32,6 +33,7 @@ namespace emberfield::problem {
         }
         return result;
     }
+
     /**
      * @struct CaseSession::Impl
      * @brief 持有热模型、时间游标、已提交状态和未提交的候选资源。
@@ -60,6 +62,7 @@ namespace emberfield::problem {
             solved_{}, //!< 是否已执行候选求解。
             postprocessed_{}; //!< 是否已完成候选后处理。
         bool checked_{}; //!< 候选是否已通过真实残差检查。
+
         /*!
          * @brief 持有准备上下文并初始化后处理与线性求解会话。
          * @param[in] prepared 已验证的非空准备上下文，移入内部共享指针。
@@ -73,6 +76,7 @@ namespace emberfield::problem {
              ProgressObserver* progress, IterationObserver<double>* iteration) :
             prepared_(std::move(prepared)), options_(options), progress_(progress), postprocess_(prepared_),
             solve_(prepared_->bound()->data().definition_.linearSolver_, iteration) {}
+
         /*!
          * @brief 读取与准备上下文绑定的算例定义。
          * @return 只读引用，其有效期受绑定对象的生命周期限制。
@@ -80,6 +84,7 @@ namespace emberfield::problem {
          */
         const CaseDefinition& definition() const { return prepared_->bound()->data().definition_; }
     };
+
     CaseSession::CaseSession(std::shared_ptr<const PreparedThermalCase> prepared, ThermalAssemblyOptions options,
                              ProgressObserver* progress, IterationObserver<double>* iteration) {
         if (!prepared) {
@@ -87,7 +92,9 @@ namespace emberfield::problem {
         }
         impl_ = std::make_unique<Impl>(std::move(prepared), options, progress, iteration);
     }
+
     CaseSession::~CaseSession() noexcept = default;
+
     void CaseSession::assemble() {
         auto& s = *impl_;
         if (s.model_) {
@@ -110,6 +117,7 @@ namespace emberfield::problem {
         s.model_ = s.numeric_->model();
         s.previous_ = Vector<double>(std::span<const double>(*s.prepared_->conditions()->initialTemperature()));
     }
+
     bool CaseSession::beginStep() {
         auto& s = *impl_;
         if (!s.model_ || s.pending_) {
@@ -135,12 +143,14 @@ namespace emberfield::problem {
         s.checked_ = false;
         return true;
     }
+
     std::optional<TimeStep> CaseSession::nextStep() const {
         if (!impl_->cursor_) {
             throw std::logic_error("Transient schedule is unavailable");
         }
         return impl_->cursor_->peek();
     }
+
     void CaseSession::buildSystem() {
         auto& s = *impl_;
         if (!s.pending_ || s.systemBuilt_) {
@@ -154,6 +164,7 @@ namespace emberfield::problem {
         }
         s.systemBuilt_ = true;
     }
+
     void CaseSession::setupSolve() {
         auto& s = *impl_;
         if (!s.pending_ || !s.systemBuilt_ || s.solvePrepared_) {
@@ -164,6 +175,7 @@ namespace emberfield::problem {
                          s.cursor_ ? &s.previous_ : nullptr);
         s.solvePrepared_ = true;
     }
+
     SolveResult<double> CaseSession::solve() {
         auto& s = *impl_;
         if (!s.pending_ || !s.solvePrepared_ || s.solved_) {
@@ -173,6 +185,7 @@ namespace emberfield::problem {
         s.solved_ = result.status_ == SolveStatus::Converged;
         return result;
     }
+
     std::pair<double, double> CaseSession::check() {
         auto& s = *impl_;
         if (!s.pending_ || !s.solved_) {
@@ -186,6 +199,7 @@ namespace emberfield::problem {
         s.checked_ = std::isfinite(residual) && residual <= tolerance;
         return {residual, tolerance};
     }
+
     ThermalFields CaseSession::fields(bool includeFrame, bool initial) {
         auto& s = *impl_;
         if (initial) {
@@ -204,6 +218,7 @@ namespace emberfield::problem {
         s.postprocessed_ = true;
         return result;
     }
+
     void CaseSession::commitStep() {
         auto& s = *impl_;
         if (!s.pending_ || !s.checked_ || !s.postprocessed_) {
@@ -219,9 +234,11 @@ namespace emberfield::problem {
         s.pending_ = false;
         s.checked_ = false;
     }
+
     std::size_t CaseSession::plannedSteps() const noexcept {
         return impl_->cursor_ ? impl_->cursor_->plannedSteps() : 1;
     }
+
     std::size_t CaseSession::eventCount() const noexcept {
         const auto& s = *impl_;
         if (!s.evolutionPlan_) {
@@ -232,7 +249,10 @@ namespace emberfield::problem {
                                                       s.evolutionPlan_->events().end(),
                                                       [&](double t) { return t > time.start_ && t < time.end_; }));
     }
+
     const std::optional<TimeStep>& CaseSession::step() const noexcept { return impl_->step_; }
+
     const AssembledThermalModel& CaseSession::model() const noexcept { return *impl_->model_; }
+
     const ThermalPostprocessPlan& CaseSession::postprocess() const noexcept { return impl_->postprocess_; }
 } // namespace emberfield::problem

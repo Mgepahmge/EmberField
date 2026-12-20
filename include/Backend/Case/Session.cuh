@@ -11,6 +11,7 @@
 #include <Backend/Case/Postprocess.cuh>
 #include <Backend/Case/SolveSession.cuh>
 #include <Backend/Case/Temporal.cuh>
+
 namespace emberfield::problem {
     /**
      * @struct emberfield::problem::CaseStageDiagnostics
@@ -23,6 +24,7 @@ namespace emberfield::problem {
         std::string stage_; //!< binding、space或preparation。
         Diagnostics diagnostics_; //!< 对应阶段的有界诊断。
     };
+
     /**
      * @struct emberfield::problem::CasePreparation
      * @brief 保存成功的联合准备对象和已执行阶段的报告。
@@ -35,6 +37,7 @@ namespace emberfield::problem {
         std::shared_ptr<const PreparedThermalCase> prepared_; //!< 成功准备上下文或空。
         std::vector<CaseStageDiagnostics> diagnostics_; //!< 已运行阶段的诊断，保留阶段顺序。
     };
+
     /*!
      * @brief 从内存定义和网格准备后续计算共用的热上下文。
      *
@@ -59,6 +62,7 @@ namespace emberfield::problem {
      */
     CasePreparation prepareCase(const CaseDefinition& definition, std::shared_ptr<const mesh::Mesh> mesh,
                                 const CaseComputeLimits& limits = {});
+
     /**
      * @class emberfield::problem::CaseScheduleError
      * @brief 报告会话构造瞬态时间游标时的调度失败。
@@ -70,6 +74,7 @@ namespace emberfield::problem {
     public:
         using std::runtime_error::runtime_error;
     };
+
     /**
      * @class emberfield::problem::CaseSession
      * @brief 管理一次热算例运行的设备资源、候选与已接受历史。

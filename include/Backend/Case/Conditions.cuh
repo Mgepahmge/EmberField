@@ -9,6 +9,7 @@
 #pragma once
 #include <Backend/Case/PreparationOptions.cuh>
 #include <Backend/Case/TemperatureSpace.cuh>
+
 namespace emberfield::problem {
     class DirichletConstraints;
     class PreparedConditions;
@@ -95,6 +96,7 @@ namespace emberfield::problem {
     [[nodiscard]] ConditionPreparationResult prepareConditions(std::shared_ptr<const BoundCase> bound,
                                                                std::shared_ptr<const fem::FiniteElementSpace> space,
                                                                const PreparationOptions& options = {});
+
     /**
      * @class emberfield::problem::DirichletConstraints
      * @brief 按全局编号保存规定温度、起点值和边界定义来源。
@@ -169,6 +171,7 @@ namespace emberfield::problem {
         std::vector<std::size_t> sourceOffsets_{0}; //!< 每个DOF来源段。
         std::vector<std::size_t> sourceIndices_; //!< 唯一边界定义索引。
     };
+
     /**
      * @class emberfield::problem::NaturalBoundaryTerm
      * @brief 描述一条热流或对流定义在一个活动外侧上的迹关联。
@@ -222,6 +225,7 @@ namespace emberfield::problem {
         std::vector<std::size_t> parentLocalDofs_; //!< 侧到母局部顺序。
         std::vector<fem::DofIndex> globalDofs_; //!< 全局侧顺序。
     };
+
     /**
      * @class emberfield::problem::PreparedConditions
      * @brief 持有同一活动温度空间上的全部热物理关联。
@@ -334,6 +338,7 @@ namespace emberfield::problem {
         DirichletConstraints constraints_; //!< 规定温度。
         std::optional<std::vector<double>> initialTemperature_; //!< 瞬态初态。
     };
+
     /**
      * @class emberfield::problem::ConditionPreparationResult
      * @brief 返回条件准备候选与限额内保存的诊断。
@@ -349,6 +354,7 @@ namespace emberfield::problem {
          * @param[in] limit 大于零的诊断容量。
          */
         explicit ConditionPreparationResult(std::size_t limit) : diagnostics_(limit) {}
+
         /*!
          * @brief 查询条件对象的共享指针，准备失败时为空。
          * @return 条件对象的共享指针，准备失败时为空。
@@ -356,11 +362,13 @@ namespace emberfield::problem {
         [[nodiscard]] const std::shared_ptr<const PreparedConditions>& conditions() const noexcept {
             return conditions_;
         }
+
         /*!
          * @brief 查询本次准备诊断。
          * @return 本次准备诊断。
          */
         [[nodiscard]] const Diagnostics& diagnostics() const noexcept { return diagnostics_; }
+
         /*!
          * @brief 判断是否已发布条件对象且没有错误诊断。
          * @return 成功时为 true。

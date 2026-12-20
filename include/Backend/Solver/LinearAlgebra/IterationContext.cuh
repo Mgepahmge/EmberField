@@ -66,6 +66,7 @@ namespace emberfield::linalg {
             detail::OperationScope scope(matrix.rowOffsets().deviceId());
             impl_ = std::make_unique<Impl>(detail::freezeCanonical(matrix));
         }
+
         /*!
          * @brief 共享已有规范快照并建立独立执行资源。
          * @details 进入快照设备，为本上下文创建描述符、乘法暂存和 BLAS 资源。
@@ -79,17 +80,20 @@ namespace emberfield::linalg {
             detail::OperationScope scope(snapshot.matrix().rowOffsets().deviceId());
             impl_ = std::make_unique<Impl>(std::move(snapshot));
         }
+
         /*!
          * @brief 释放迭代上下文所持的计划和库资源。
          */
         ~IterationContext() noexcept = default;
         IterationContext(const IterationContext&) = delete; //!< 禁止复制库资源。
         IterationContext& operator=(const IterationContext&) = delete; //!< 禁止复制库资源。
+
         /*!
          * @brief 借用绑定的规范矩阵。
          * @return 当前快照中的只读矩阵引用。
          */
         const CsrMatrix<T, I>& matrix() const noexcept { return impl_->spmv_.matrix(); }
+
         /*!
          * @brief 借出矩阵与 BLAS 运算接口。
          * @return 借用当前计划和句柄的原语对象，其使用期受上下文约束。
@@ -97,6 +101,7 @@ namespace emberfield::linalg {
         operators::IterationOperations<T, I> operations() const noexcept {
             return operators::IterationOperations<T, I>(impl_->blas_.borrow(impl_->spmv_.view()));
         }
+
         /*!
          * @brief 使用已准备的稀疏计划计算 A*x。
          * @param[in] x 全局存储的输入向量，长度等于矩阵列数。
@@ -106,6 +111,7 @@ namespace emberfield::linalg {
          * @note CUDA 或库异常向调用方传播。
          */
         void multiply(const Vector<T>& x, Vector<T>& y) { return operations().multiply(x, y); }
+
         /*!
          * @brief 计算并覆盖输出为 rhs - A*x。
          * @details 先写入矩阵乘积，再取负并累加右端。中途计算失败时，out 可能保存部分结果。
@@ -120,12 +126,14 @@ namespace emberfield::linalg {
         void residual(const Vector<T>& rhs, const Vector<T>& x, Vector<T>& out) {
             return operations().residual(rhs, x, out);
         }
+
         /*!
          * @brief 同步清零已分配的全局存储向量。
          * @param[out] x 待清零的向量，非空时须属于计划设备。
          * @note 设备或清零错误向调用方传播。
          */
         void clear(Vector<T>& x) { return operations().clear(x); }
+
         /*!
          * @brief 将源向量复制到目标已有分配。
          * @details 直接使用向量传输接口，目标保留自身策略及地址。自复制由存储层处理。
@@ -146,6 +154,7 @@ namespace emberfield::linalg {
          * @note 库、形状及执行异常向调用方传播。
          */
         void axpy(T alpha, const Vector<T>& x, Vector<T>& y) { return operations().axpy(alpha, x, y); }
+
         /*!
          * @brief 同步将 x 原位乘以 alpha。
          * @param[in] alpha 缩放系数。
@@ -153,6 +162,7 @@ namespace emberfield::linalg {
          * @note 底层执行异常向调用方传播。
          */
         void scale(T alpha, Vector<T>& x) { return operations().scale(alpha, x); }
+
         /*!
          * @brief 计算两个实数向量的内积。
          * @param[in] x 左向量。
@@ -161,12 +171,14 @@ namespace emberfield::linalg {
          * @pre 非空向量使用计划设备上的全局存储。
          */
         T dot(const Vector<T>& x, const Vector<T>& y) { return operations().dot(x, y); }
+
         /*!
          * @brief 计算向量的二范数。
          * @param[in] x 全局存储向量，非空时属于计划设备。
          * @return 已同步的主机二范数，空向量时为零。
          */
         T norm(const Vector<T>& x) { return operations().norm(x); }
+
         /*!
          * @brief 用已有矩阵乘积执行一次带权 Jacobi 更新。
          * @details 将 weight 乘以 inverse 与 rhs - product 的逐点乘积，再累加至 x。
@@ -198,6 +210,7 @@ namespace emberfield::linalg {
             detail::SpmvPlan<T, I> spmv_; //!< 持有快照及描述符和工作区。
             execution::BlasHandle blas_{true}; //!< 迭代向量原语所用的 BLAS 资源。
         };
+
         std::unique_ptr<Impl> impl_; //!< 独占矩阵及执行资源。
     };
 } // namespace emberfield::linalg

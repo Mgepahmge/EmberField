@@ -20,6 +20,7 @@ namespace emberfield::fem {
     namespace detail {
         class GeometryAccess;
     }
+
     /*!
      * @brief 验证坐标框架和几何数值阈值。
      *
@@ -131,6 +132,7 @@ namespace emberfield::fem {
     [[nodiscard]] std::shared_ptr<const PreparedGeometry>
     buildPreparedGeometry(std::shared_ptr<const FiniteElementSpace> space, const GeometryOptions& options,
                           std::size_t maxCells = 10000000, std::size_t maxFacetUses = 40000000);
+
     /**
      * @class emberfield::fem::AffineCellGeometry
      * @brief 保存单个活动单纯形的仿射映射和质量检查结果。
@@ -226,6 +228,7 @@ namespace emberfield::fem {
         int orientation_{}; //!< +1或-1。
         double conditionEstimate_{}; //!< Frobenius条件数。
     };
+
     /**
      * @class emberfield::fem::FacetGeometry
      * @brief 保存母单元一侧的有序顶点、迹编号、测度和单位外法向。
@@ -293,6 +296,7 @@ namespace emberfield::fem {
         double surfaceJacobian_{}; //!< 参考侧到物理侧测度比。
         double measure_{}; //!< 长度或面积。
     };
+
     /**
      * @class emberfield::fem::PreparedGeometry
      * @brief 共享有限元空间并持有可复用的活动域几何。

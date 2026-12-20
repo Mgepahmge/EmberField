@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+
 /**
  * @brief IO模块内部的文本编码辅助函数。 */
 namespace emberfield::io::detail {
@@ -30,6 +31,7 @@ namespace emberfield::io::detail {
     inline std::filesystem::path pathFromUtf8(std::string_view text) {
         return std::filesystem::u8path(text.begin(), text.end());
     }
+
     /*!
      * @brief 将原生路径编码为使用通用分隔符的UTF-8文本。
      * @param[in] path 原生路径。

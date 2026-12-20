@@ -9,10 +9,12 @@
 #pragma once
 #include <Core/DataStructure/Case/Results.cuh>
 #include <Frontend/IO/Case/Document.cuh>
+
 namespace emberfield::problem {
     class AssembledThermalModel;
     class ThermalPostprocessPlan;
 } // namespace emberfield::problem
+
 namespace emberfield::io {
     /**
      * @struct emberfield::io::PhysicalGroupMetadata
@@ -23,6 +25,7 @@ namespace emberfield::io {
         std::int64_t tag_; //!< 原始物理组的标签。
         std::optional<std::string> name_; //!< 维数、标签和可选名称。
     };
+
     /**
      * @struct emberfield::io::ArchiveMetadata
      * @brief 按值保存归档设置、定位字典和离散规模，并共享网格的只读所有权。
@@ -53,6 +56,7 @@ namespace emberfield::io {
         std::size_t dofCount_{}, //!< 已组装的自由度数。
             nonzeros_{}; //!< 已组装矩阵的结构非零元数。
     };
+
     /*!
      * @brief 从同源计算对象提取归档所需的独立元数据。
      *

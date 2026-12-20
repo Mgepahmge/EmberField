@@ -101,7 +101,6 @@ namespace emberfield {
         AmgCycle cycle_{AmgCycle::V}; //!< 循环类型。
     };
 
-
     /**
      * @struct emberfield::ChebyshevPreOptions
      * @brief 配置固定次数的 Chebyshev 更新与谱区间。
@@ -121,6 +120,7 @@ namespace emberfield {
         int sweeps_{2}; //!< 一次应用的固定更新次数，至少为 1，默认 2。
         T spectralLowerFraction_{T(0.1)}; //!< 自动选段时下端点与上端点的比例，取 (0, 1)，显式区间忽略。
     };
+
     /**
      * @struct emberfield::FsaiPreOptions
      * @brief 配置 FSAI 因子的每行存储上限和主体准备预算。

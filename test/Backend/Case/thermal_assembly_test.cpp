@@ -5,11 +5,11 @@
 #include <Core/Algorithms/Thermal/TimeAdvance.cuh>
 #include "support/AssemblyFixture.cuh"
 #include "support/CaseFixture.cuh"
+
 namespace {
     using namespace emberfield;
     using namespace problem;
     using namespace assemblyfixture;
-
 
     std::shared_ptr<const PreparedThermalCase> prepare(CaseDefinition c,
                                                        mesh::MeshData data = casefixture::meshData()) {
@@ -28,7 +28,6 @@ namespace {
         return r.prepared();
     }
 
-
     void scatter(std::vector<double>& global, std::size_t n, std::span<const std::uint64_t> dofs,
                  const std::vector<double>& values) {
         for (std::size_t a = 0; a < dofs.size(); ++a) {
@@ -37,6 +36,7 @@ namespace {
             }
         }
     }
+
     TEST_F(GpuAssembly, ThermalMixedTermsAndBatchSizesMatchIndependentDenseScatter) {
         auto c = casefixture::definition();
         casefixture::makeTransient(c);
@@ -94,6 +94,7 @@ namespace {
             EXPECT_TRUE(diagnostic.components_[0].hasCapacity_);
         }
     }
+
     TEST_F(GpuAssembly, SteadyLinearFieldSolvesWithCgAndBiCgStab) {
         auto c = casefixture::definition();
         c.boundaries_.push_back({"right", casefixture::group(1, 22), TemperatureBoundary{ConstantScalar{400}}});
@@ -131,6 +132,7 @@ namespace {
         EXPECT_EQ(r.status_, SolveStatus::Converged);
         expectNear(host(x.values()), values);
     }
+
     TEST_F(GpuAssembly, PureNeumannBalancedAndUnbalancedAreDistinguishedAndRejected) {
         auto c = casefixture::definition();
         c.boundaries_.clear();
@@ -148,6 +150,7 @@ namespace {
         EXPECT_THROW((void)buildThermalSteadySystem(other), std::domain_error);
         EXPECT_THROW((void)checkThermalSolvability(other, -1), std::invalid_argument);
     }
+
     TEST_F(GpuAssembly, OnlyPositiveConvectionAnchorsSteadyComponent) {
         auto c = casefixture::definition();
         c.boundaries_.clear();
@@ -160,6 +163,7 @@ namespace {
         EXPECT_TRUE(checkThermalSolvability(positive).components_[0].hasPositiveConvection_);
         EXPECT_NO_THROW((void)buildThermalSteadySystem(positive));
     }
+
     TEST_F(GpuAssembly, EveryDisconnectedComponentMustHaveItsOwnAnchor) {
         auto data = casefixture::meshData();
         const auto oldNodes = data.nodes_;
@@ -184,6 +188,7 @@ namespace {
         EXPECT_FALSE(r.canBuildSystem());
         EXPECT_THROW((void)buildThermalSteadySystem(model), std::domain_error);
     }
+
     TEST_F(GpuAssembly, TransientPureNeumannAndNonzeroDirichletPreserveConstantField) {
         for (bool constrained : {false, true}) {
             auto c = casefixture::definition();
@@ -219,6 +224,7 @@ namespace {
                          std::invalid_argument);
         }
     }
+
     TEST(ThermalTime, ClipsFinalIntervalAndRejectsExhaustedOrNonprogressingSchedule) {
         using namespace emberfield::algorithms::thermal;
         const TimeOptions options{0, 1, 0.3, 4};
@@ -246,6 +252,7 @@ namespace {
         stalled.current_ = nonprogressing.start_;
         EXPECT_THROW((void)peekTimeStep(nonprogressing, {}, stalled), std::overflow_error);
     }
+
     TEST_F(GpuAssembly, ThermalPlanBudgetsAndModelTypeAreValidated) {
         auto p = prepare(casefixture::definition());
         ThermalAssemblyOptions o;

@@ -125,10 +125,12 @@ namespace emberfield {
             nvtxRangePushEx(&attributes);
             active_ = true;
         }
+
         NvtxProfiler(const NvtxProfiler&) = delete; //!< 栈范围不可复制。
         NvtxProfiler& operator=(const NvtxProfiler&) = delete; //!< 栈范围不可复制赋值。
         NvtxProfiler(NvtxProfiler&&) = delete; //!< 禁止改变栈范围的生命周期顺序。
         NvtxProfiler& operator=(NvtxProfiler&&) = delete; //!< 禁止移动赋值。
+
         /*!
          * @brief 析构时结束仍活动的范围。
          * @pre 若范围活动，须在构造线程且位于范围栈顶。
@@ -146,6 +148,7 @@ namespace emberfield {
                 active_ = false;
             }
         }
+
         /*!
          * @brief 查询本对象记录的活动状态。
          * @return 对象仍有待弹出的范围时为 true。
@@ -161,6 +164,7 @@ namespace emberfield {
             thread_local std::unordered_map<std::string, std::uint64_t> values;
             return values;
         }
+
         /*!
          * @brief 从调色板均匀选取一种颜色。
          * @return ARGB 颜色值。
@@ -171,6 +175,7 @@ namespace emberfield {
             thread_local std::uniform_int_distribution<std::size_t> distribution(0, palette_.size() - 1);
             return palette_[distribution(generator)];
         }
+
         bool active_{}; //!< 本对象是否尚未结束范围。
         static constexpr std::array<std::uint32_t, 12> palette_{
             static_cast<std::uint32_t>(NvtxColor::Red),

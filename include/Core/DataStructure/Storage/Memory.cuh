@@ -37,16 +37,19 @@ namespace emberfield {
      * @brief 使用 cudaMalloc 分配设备全局存储。主机通过传输入口读写。
      */
     struct GlobalMemory {};
+
     /**
      * @struct emberfield::PinnedMemory
      * @brief 使用 cudaMallocHost 分配页锁定的主机暂存区。包装层仅提供主机访问。
      */
     struct PinnedMemory {};
+
     /**
      * @struct emberfield::MappedMemory
      * @brief 使用 cudaHostAlloc 建立可映射的页锁定主机存储，要求分配设备支持主机内存映射。
      */
     struct MappedMemory {};
+
     /**
      * @struct emberfield::ManagedMemory
      * @brief 使用 cudaMallocManaged 分配统一内存，两端共享地址。访问时遵循 CUDA 同步约束。

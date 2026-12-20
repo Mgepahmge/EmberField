@@ -16,6 +16,7 @@ namespace {
             std::string_view formula;
             double expected;
         };
+
         const Example examples[]{{"10 + 2 * 3", 16},
                                  {"2^3^2", 512},
                                  {"-2^2", -4},

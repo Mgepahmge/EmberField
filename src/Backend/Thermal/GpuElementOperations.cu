@@ -24,6 +24,7 @@ namespace emberfield::thermal {
             matrix ? matrix->values_.deviceData() : nullptr, vector ? vector->values_.deviceData() : nullptr);
         verify(b, errors);
     }
+
     GpuLocalVectorBatch detail::GpuBatchAccess::add(const GpuElementBatch& b, const GpuLocalVectorBatch& a,
                                                     const GpuLocalVectorBatch& c) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::thermal::detail::GpuBatchAccess::add", emberfield::NvtxColor::Yellow);
@@ -36,12 +37,15 @@ namespace emberfield::thermal {
         verify(b, errors);
         return result;
     }
+
     GpuElementBatch uploadCellBatch(std::span<const fem::CellIntegrationData> t, GpuBatchLimits limits) {
         return detail::GpuBatchAccess::upload(t, limits);
     }
+
     GpuElementBatch uploadFacetBatch(std::span<const fem::FacetIntegrationData> t, GpuBatchLimits limits) {
         return detail::GpuBatchAccess::upload(t, limits);
     }
+
     std::vector<double> GpuLocalMatrixBatch::copyToHost() const {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::thermal::GpuLocalMatrixBatch::copyToHost",
                                     emberfield::NvtxColor::Yellow);
@@ -49,6 +53,7 @@ namespace emberfield::thermal {
         values_.copyToHost(host);
         return host;
     }
+
     std::vector<double> GpuLocalVectorBatch::copyToHost() const {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::thermal::GpuLocalVectorBatch::copyToHost",
                                     emberfield::NvtxColor::Yellow);
@@ -56,6 +61,7 @@ namespace emberfield::thermal {
         values_.copyToHost(host);
         return host;
     }
+
     GpuLocalMatrixBatch integrateConductivityBatch(const GpuElementBatch& b, std::span<const double> k,
                                                    std::span<const double> s) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::thermal::integrateConductivityBatch", emberfield::NvtxColor::Yellow);
@@ -64,6 +70,7 @@ namespace emberfield::thermal {
         detail::GpuBatchAccess::run(b, 0, k, {}, s, &r, nullptr);
         return r;
     }
+
     GpuLocalMatrixBatch integrateCapacityBatch(const GpuElementBatch& b, std::span<const double> c,
                                                std::span<const double> s) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::thermal::integrateCapacityBatch", emberfield::NvtxColor::Yellow);
@@ -72,6 +79,7 @@ namespace emberfield::thermal {
         detail::GpuBatchAccess::run(b, 1, c, {}, s, &r, nullptr);
         return r;
     }
+
     GpuLocalVectorBatch integrateVolumeSourceBatch(const GpuElementBatch& b, std::span<const double> q,
                                                    std::span<const double> s) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::thermal::integrateVolumeSourceBatch", emberfield::NvtxColor::Yellow);
@@ -80,6 +88,7 @@ namespace emberfield::thermal {
         detail::GpuBatchAccess::run(b, 2, q, {}, s, nullptr, &r);
         return r;
     }
+
     GpuLocalVectorBatch integrateOutwardFluxBatch(const GpuElementBatch& b, std::span<const double> g,
                                                   std::span<const double> s) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::thermal::integrateOutwardFluxBatch", emberfield::NvtxColor::Yellow);
@@ -88,6 +97,7 @@ namespace emberfield::thermal {
         detail::GpuBatchAccess::run(b, 3, g, {}, s, nullptr, &r);
         return r;
     }
+
     GpuConvectionBatch integrateConvectionBatch(const GpuElementBatch& b, std::span<const double> h,
                                                 std::span<const double> t, std::span<const double> s) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::thermal::integrateConvectionBatch", emberfield::NvtxColor::Yellow);
@@ -98,6 +108,7 @@ namespace emberfield::thermal {
         detail::GpuBatchAccess::run(b, 4, h, t, s, &m, &f);
         return detail::GpuBatchAccess::convection(std::move(m), std::move(f));
     }
+
     GpuLocalVectorBatch addLocalVectorBatches(const GpuElementBatch& b, const GpuLocalVectorBatch& a,
                                               const GpuLocalVectorBatch& c) {
         return detail::GpuBatchAccess::add(b, a, c);

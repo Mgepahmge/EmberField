@@ -8,6 +8,7 @@
 #pragma once
 #include <Backend/Case/Preparation.cuh>
 #include <cmath>
+
 namespace emberfield::problem::detail {
     /*!
      * @brief 读取在算例加载时已解析并折叠的材料常量，或直接读取内存常量。
@@ -40,6 +41,7 @@ namespace emberfield::problem::detail {
         const auto& a = p.bound()->data().definition_.analysis_;
         return a.space_ == SpaceModel::Planar2d ? a.thickness_.value() : 1;
     }
+
     /*!
      * @brief 从常物性材料计算有效体积热容。
      *

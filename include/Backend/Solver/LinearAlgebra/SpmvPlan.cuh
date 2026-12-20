@@ -8,6 +8,7 @@
 #pragma once
 #include <Backend/Solver/LinearAlgebra/CanonicalCsrSnapshot.cuh>
 #include <Core/Operators/Sparse/SpmvResources.cuh>
+
 /**
  * @brief 线性代数内部可复用稀疏执行组件。 */
 namespace emberfield::linalg::detail {
@@ -58,22 +59,26 @@ namespace emberfield::linalg::detail {
             OperationScope scope(snapshot.matrix().rowOffsets().deviceId());
             impl_ = std::make_unique<Impl>(std::move(snapshot));
         }
+
         /*!
          * @brief 释放执行计划，然后释放所持矩阵快照。
          */
         ~SpmvPlan() noexcept = default;
         SpmvPlan(const SpmvPlan&) = delete; //!< 不复制可变执行状态。
         SpmvPlan& operator=(const SpmvPlan&) = delete; //!< 不复制可变执行状态。
+
         /*!
          * @brief 借用乘法所绑定的只读矩阵。
          * @return 规范快照内的矩阵引用。
          */
         const CsrMatrix<T, I>& matrix() const noexcept { return impl_->snapshot_.matrix(); }
+
         /*!
          * @brief 取得可供 Core 运算借用的稀疏计划。
          * @return 借用矩阵、句柄、描述符及暂存的视图，有效期受计划所有者约束。
          */
         execution::SparseView<T, I> view() const noexcept { return impl_->resources_.view(); }
+
         /*!
          * @brief 同步计算 A*x 并覆盖目标向量。
          * @details 形状与设备检查通过后，按本次向量地址重绑描述符，复用已准备的乘法暂存。
@@ -104,6 +109,7 @@ namespace emberfield::linalg::detail {
             CanonicalCsrSnapshot<T, I> snapshot_; //!< 延长描述符绑定的矩阵存储的寿命。
             operators::SpmvResources<T, I> resources_; //!< 独占设备执行资源。
         };
+
         std::unique_ptr<Impl> impl_; //!< 独占可变资源。
     };
 } // namespace emberfield::linalg::detail

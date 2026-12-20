@@ -11,6 +11,7 @@
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <algorithm>
 #include <cmath>
+
 /**
  * @namespace emberfield::algorithms
  * @brief 组织借用计算原语和工作区的领域算法。
@@ -52,6 +53,7 @@ namespace emberfield::algorithms {
         Vector<T>& preconditionedP_; //!< 第一阶段右预条件搜索方向。
         Vector<T>& preconditionedS_; //!< 第二阶段右预条件中间残差。
     };
+
     /*!
      * @brief 在借用的工作区上执行右预条件 BiCGStab 并复核最终残差。
      *

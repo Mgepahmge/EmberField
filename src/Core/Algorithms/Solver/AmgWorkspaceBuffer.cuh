@@ -12,6 +12,7 @@ namespace emberfield::algorithms::multigrid::hierarchy_detail {
     template <BufferElement T>
     struct WorkspaceBuffer {
         CudaBuffer<T> buffer_; //!< 工作存储及其生命周期。
+
         /*!
          * @brief 分配容量。
          * @param[in] n 容量。
@@ -23,6 +24,7 @@ namespace emberfield::algorithms::multigrid::hierarchy_detail {
          * @endcode
          */
         explicit WorkspaceBuffer(size_t n = 0) : buffer_(n) {}
+
         /*!
          * @brief 按需增长。
          * @param[in] n 所需容量。
@@ -39,6 +41,7 @@ namespace emberfield::algorithms::multigrid::hierarchy_detail {
                 buffer_ = CudaBuffer<T>(n);
             }
         }
+
         /**
          * @brief 获取设备地址，无参数、无额外约束。
          * @return 地址。
@@ -47,6 +50,7 @@ namespace emberfield::algorithms::multigrid::hierarchy_detail {
          * @endcode
          */
         T* data() { return buffer_.data(); }
+
         /**
          * @brief 获取只读地址，无参数、无额外约束。
          * @return 地址。
@@ -55,6 +59,7 @@ namespace emberfield::algorithms::multigrid::hierarchy_detail {
          * @endcode
          */
         const T* data() const { return buffer_.data(); }
+
         /**
          * @brief 查询容量字节数，无参数、无额外约束。
          * @return 字节数。

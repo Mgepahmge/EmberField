@@ -8,6 +8,7 @@
 #pragma once
 #include <Backend/Solver/LinearAlgebra/Operations.cuh>
 #include <memory>
+
 /**
  * @brief 线性代数内部不可变矩阵导入与拥有语义。 */
 namespace emberfield::linalg::detail {
@@ -30,6 +31,7 @@ namespace emberfield::linalg::detail {
      */
     template <Scalar T, CsrIndex I>
     CanonicalCsrSnapshot<T, I> freezeCanonical(const CsrMatrix<T, I>& matrix);
+
     /**
      * @class emberfield::linalg::detail::CanonicalCsrSnapshot
      * @brief 共同持有一份独立的只读规范矩阵。
@@ -68,6 +70,7 @@ namespace emberfield::linalg::detail {
 
     private:
         friend CanonicalCsrSnapshot<T, I> freezeCanonical<T, I>(const CsrMatrix<T, I>&);
+
         /*!
          * @brief 接管已完成校验的矩阵分配。
          * @param[in] matrix 按值接收的规范 CSR，所有权转入共享对象。
@@ -75,8 +78,10 @@ namespace emberfield::linalg::detail {
          */
         explicit CanonicalCsrSnapshot(CsrMatrix<T, I> matrix) :
             matrix_(std::make_shared<const CsrMatrix<T, I>>(std::move(matrix))) {}
+
         std::shared_ptr<const CsrMatrix<T, I>> matrix_; //!< 只读共同拥有者；无空默认状态。
     };
+
     template <Scalar T, CsrIndex I>
     CanonicalCsrSnapshot<T, I> freezeCanonical(const CsrMatrix<T, I>& matrix) {
         OperationScope scope(matrix.rowOffsets().deviceId());

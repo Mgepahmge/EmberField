@@ -26,6 +26,7 @@ namespace emberfield::io {
     namespace {
         using namespace problem;
         using Json = picojson::value;
+
         /**
          * @brief 内部输入失败，仅在IO边界转为诊断。
          * @code
@@ -38,6 +39,7 @@ namespace emberfield::io {
             std::string message_; //!< 中文解释。
             std::optional<std::size_t> offset_; //!< 可选原始字节偏移。
         };
+
         /*!
          * @brief 转义JSON Pointer成员。
          * @param[in] key 原始键。
@@ -62,6 +64,7 @@ namespace emberfield::io {
             }
             return result;
         }
+
         /*!
          * @brief 根据原文字节偏移确定来源位置。
          * @param[in] text 原文。
@@ -86,6 +89,7 @@ namespace emberfield::io {
             }
             return result;
         }
+
         /*!
          * @brief 检查UTF-8、严格数字词法与整数范围，解析语法仍交给picojson。
          * @param[in] text 原文。
@@ -200,6 +204,7 @@ namespace emberfield::io {
                 --i;
             }
         }
+
         /**
          * @brief picojson递归解析的共享预算与来源表。
          * @code
@@ -213,6 +218,7 @@ namespace emberfield::io {
             std::map<std::string, SourceLocation>& locations_; //!< 输出位置表。
             std::size_t values_{}; //!< 累计JSON值。
             std::vector<std::size_t> lineStarts_{0}; //!< 一次扫描建立的行起点，避免每个值重复扫描全文。
+
             /*!
              * @brief 借用输入并建立行索引。
              * @param[in] limits 限额。
@@ -234,6 +240,7 @@ namespace emberfield::io {
                     }
                 }
             }
+
             /*!
              * @brief 记录节点并检查预算。
              * @param[in] path 路径。
@@ -259,6 +266,7 @@ namespace emberfield::io {
                 locations_.emplace(path, SourceLocation{source_, line, offset - lineStarts_[line - 1] + 1});
             }
         };
+
         /**
          * @brief 复用picojson解析引擎的受限回调；拒绝对象重复键。
          * @details 只适配库提供的解析上下文，不实现另一套JSON语法。
@@ -282,6 +290,7 @@ namespace emberfield::io {
              */
             StrictContext(Json& output, ParseState& state, std::string path, std::size_t depth) :
                 picojson::default_parse_context(&output), state_(state), path_(std::move(path)), depth_(depth) {}
+
             /*!
              * @brief 拒绝溢出的浮点输入。
              * @param[in] value 已解析数值。
@@ -297,6 +306,7 @@ namespace emberfield::io {
                 }
                 return picojson::default_parse_context::set_number(value);
             }
+
             /*!
              * @brief 复用库的字符串/Unicode解析并限制长度。
              * @tparam Iter 输入迭代器。
@@ -314,6 +324,7 @@ namespace emberfield::io {
                 }
                 return ok;
             }
+
             /*!
              * @brief 递归解析数组元素并共享预算。
              * @tparam Iter 输入迭代器。
@@ -333,6 +344,7 @@ namespace emberfield::io {
                 StrictContext context(values.back(), state_, child, depth_ + 1);
                 return picojson::_parse(context, input);
             }
+
             /*!
              * @brief 解析对象成员并拒绝重复键。
              * @tparam Iter 输入迭代器。
@@ -377,10 +389,12 @@ namespace emberfield::io {
                 input.ungetc();
                 return offset;
             }
+
             ParseState& state_; //!< 共享限额和位置。
             std::string path_; //!< 当前逻辑位置。
             std::size_t depth_; //!< 当前嵌套深度。
         };
+
         /**
          * @brief 类型化转换器，所有对象严格限定字段。
          * @code
@@ -509,6 +523,7 @@ namespace emberfield::io {
                     *field->second = positive(entry, path + "/" + key);
                 }
             }
+
             /*!
              * @brief 保留输出预算的缺省状态。
              * @tparam T 无符号整型。
@@ -533,6 +548,7 @@ namespace emberfield::io {
                 }
                 return static_cast<std::uint64_t>(number);
             }
+
             /*!
              * @brief 检查对象类型与未知键。
              * @param[in] v JSON节点。
@@ -554,6 +570,7 @@ namespace emberfield::io {
                     }
                 }
             }
+
             /*!
              * @brief 抛出待IO边界转换的输入错误。
              * @param[in] code 错误码。
@@ -568,6 +585,7 @@ namespace emberfield::io {
             [[noreturn]] void fail(std::string code, const std::string& p, std::string message) {
                 throw InputFailure{std::move(code), p, std::move(message), {}};
             }
+
             /*!
              * @brief 查询对象键。
              * @param[in] v 节点。
@@ -579,6 +597,7 @@ namespace emberfield::io {
              * @endcode
              */
             bool has(const Json& v, const std::string& key) { return v.get<picojson::object>().contains(key); }
+
             /*!
              * @brief 读取必需成员。
              * @param[in] v 对象。
@@ -596,6 +615,7 @@ namespace emberfield::io {
                 }
                 return v.get(key);
             }
+
             /*!
              * @brief 严格读取字符串。
              * @param[in] v 节点。
@@ -612,6 +632,7 @@ namespace emberfield::io {
                 }
                 return v.get<std::string>();
             }
+
             /*!
              * @brief 严格读取布尔。
              * @param[in] v 节点。
@@ -628,6 +649,7 @@ namespace emberfield::io {
                 }
                 return v.get<bool>();
             }
+
             /*!
              * @brief 读取物理标量数值。
              * @param[in] v 节点。
@@ -647,6 +669,7 @@ namespace emberfield::io {
                 }
                 return v.get<double>();
             }
+
             /*!
              * @brief 精确读取整数字面量。
              * @param[in] v 节点。
@@ -663,6 +686,7 @@ namespace emberfield::io {
                 }
                 return v.get<std::int64_t>();
             }
+
             /*!
              * @brief 读取可表示的正计数。
              * @param[in] v 节点。
@@ -680,6 +704,7 @@ namespace emberfield::io {
                 }
                 return static_cast<std::size_t>(value);
             }
+
             /*!
              * @brief 严格借用数组。
              * @param[in] v 节点。
@@ -696,6 +721,7 @@ namespace emberfield::io {
                 }
                 return v.get<picojson::array>();
             }
+
             /*!
              * @brief 检查封闭类型名。
              * @param[in] v 节点。
@@ -712,6 +738,7 @@ namespace emberfield::io {
                     fail("UNSUPPORTED_CAPABILITY", p, "不支持的类型或选项，预期" + std::string(expected));
                 }
             }
+
             expression::PreparedFunction materialFunction(const Json& value, const std::string& path) {
                 object(value, path, {"argument", "intervals", "expressions", "default"});
                 expression::FunctionDefinition definition;
@@ -813,6 +840,7 @@ namespace emberfield::io {
                 }
                 return result;
             }
+
             /*!
              * @brief 递归解码类型化选择器。
              * @param[in] v 节点。
@@ -863,6 +891,7 @@ namespace emberfield::io {
                 return r;
             }
         };
+
         CaseDocument Decoder::decode(const Json& root) {
             EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::Decoder::decode", emberfield::NvtxColor::Orange);
             object(root, "",
@@ -1336,6 +1365,7 @@ namespace emberfield::io {
             return c;
         }
     } // namespace
+
     CaseReadResult readCase(std::istream& input, const std::filesystem::path& baseDirectory, std::string source,
                             problem::CaseLimits limits, const problem::OutputLimitOverrides& outputLimits) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::readCase", emberfield::NvtxColor::Orange);
@@ -1434,6 +1464,7 @@ namespace emberfield::io {
         }
         return result;
     }
+
     CaseReadResult loadCase(const std::filesystem::path& path, problem::CaseLimits limits,
                             const problem::OutputLimitOverrides& outputLimits) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::loadCase", emberfield::NvtxColor::Orange);
@@ -1501,6 +1532,7 @@ namespace emberfield::io {
                                      ": " + failure.code_ + " " + failure.path_ + ": " + failure.message_);
         }
     }
+
     problem::ResourceLimits loadResourceLimits(const std::filesystem::path& path) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::io::loadResourceLimits", emberfield::NvtxColor::Orange);
         std::ifstream input(path, std::ios::binary);

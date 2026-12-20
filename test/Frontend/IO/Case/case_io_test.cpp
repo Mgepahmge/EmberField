@@ -7,10 +7,10 @@
 #include <gtest/gtest.h>
 #include <sstream>
 #include "support/CaseFixture.cuh"
+
 namespace {
     using namespace emberfield;
     using namespace casefixture;
-
 
     std::string steady() {
         return R"({
@@ -33,18 +33,17 @@ namespace {
         })";
     }
 
-
     void replace(std::string& text, const std::string& from, const std::string& to) {
         const auto at = text.find(from);
         ASSERT_NE(at, std::string::npos);
         text.replace(at, from.size(), to);
     }
 
-
     io::CaseReadResult parse(const std::string& text, problem::CaseLimits limits = {}) {
         std::istringstream input(text);
         return io::readCase(input, std::filesystem::absolute("/cases/plate"), "case.json", limits);
     }
+
     TEST(CaseIO, ParsesFullSteadyWithExactLargeTagsAndBindsWithoutGpu) {
         auto r = parse(steady());
         ASSERT_TRUE(r.definition_);
@@ -59,6 +58,7 @@ namespace {
         EXPECT_TRUE(bind(c).bound_);
         EXPECT_GT(r.locations_.at("/materials/0/conductivity").line_, 1);
     }
+
     TEST(CaseIO, RoundTripsUtf8MeshAndOutputPaths) {
         auto text = steady();
         replace(text, "meshes/plate.msh", "网格/薄板.msh");
@@ -73,6 +73,7 @@ namespace {
         EXPECT_EQ(second.definition_->mesh_.path_, first.definition_->mesh_.path_);
         EXPECT_EQ(second.definition_->publication_.directory_, first.definition_->publication_.directory_);
     }
+
     TEST(CaseIO, CompilesConstantMaterialAndRoundTripsVariableMaterial) {
         auto text = steady();
         replace(text, "\"15\"", "\"3 * (2 + 3)\"");
@@ -108,6 +109,7 @@ namespace {
         EXPECT_TRUE(
             hasCode(unsupported.diagnostics_.back().diagnostics_, "TEMPERATURE_DEPENDENT_MATERIAL_UNSUPPORTED"));
     }
+
     TEST(CaseIO, ChecksMaterialFunctionConstraintsAndAnalysisSpecificHeatCapacity) {
         for (const auto& replacement :
              {R"("argument":"T2","default":"1")", R"("argument":"sin","default":"1")",
@@ -137,6 +139,7 @@ namespace {
             problem::prepareCase(*steadyWithCapacity.definition_, std::make_shared<const mesh::Mesh>(meshData()))
                 .prepared_);
     }
+
     TEST(CaseIO, ParsesFullTransientDefaultsAndOverrides) {
         auto text = steady();
         replace(text, "\"type\":\"steady\"", "\"type\":\"transient\"");
@@ -159,6 +162,7 @@ namespace {
         EXPECT_EQ(r.definition_->publication_.includeInitial_, false);
         EXPECT_EQ(r.definition_->publication_.everySteps_, 2);
     }
+
     TEST(CaseIO, RejectsDuplicateKeysIncludingEscapedAliases) {
         auto text = steady();
         replace(text, "\"schemaVersion\":1", "\"schemaVersion\":1,\"schemaVersion\":1");
@@ -169,6 +173,7 @@ namespace {
         replace(text, "\"default\": \"15\"", "\"default\": \"15\",\"d\\u0065fault\":\"16\"");
         EXPECT_TRUE(hasCode(parse(text).diagnostics_, "DUPLICATE_KEY"));
     }
+
     TEST(CaseIO, RejectsUnknownKeysAndCrossVariantParametersWithSourceLocations) {
         for (const auto& patch : std::vector<std::pair<std::string, std::string>>{
                  {"\"schemaVersion\":1", "\"typo\":1,\"schemaVersion\":1"},
@@ -185,6 +190,7 @@ namespace {
             EXPECT_EQ(r.diagnostics_.entries()[0].source_, "case.json");
         }
     }
+
     TEST(CaseIO, RejectsInvalidJsonNumericGrammarTrailingDataAndOverflow) {
         for (const auto& number :
              {"01", "1.", "-01", "1e", "1e+", "1e999", "9223372036854775808", "-9223372036854775809"}) {
@@ -198,6 +204,7 @@ namespace {
         EXPECT_FALSE(parse(steady().substr(0, 100)).definition_);
         EXPECT_FALSE(parse("// comment\n" + steady()).definition_);
     }
+
     TEST(CaseIO, RequiresActualIntegersAndRejectsBooleanOrNumericStrings) {
         for (const auto& value : {"1.0", "1e0", "true", "\"1\""}) {
             auto text = steady();
@@ -211,6 +218,7 @@ namespace {
         replace(text, R"("default": "15")", R"("default": 15)");
         EXPECT_FALSE(parse(text).definition_);
     }
+
     TEST(CaseIO, EnforcesVersionAndExplicitUnsupportedCapabilities) {
         for (const auto& patch :
              std::vector<std::pair<std::string, std::string>>{{"\"schemaVersion\":1", "\"schemaVersion\":2"},
@@ -226,6 +234,7 @@ namespace {
             EXPECT_TRUE(r.diagnostics_.hasErrors());
         }
     }
+
     TEST(CaseIO, EnforcesAllResourceLimitsAndUtf8) {
         problem::CaseLimits limits;
         limits.maxBytes_ = 10;
@@ -243,6 +252,7 @@ namespace {
         replace(text, "中文算例", std::string("\xc0\x80", 2));
         EXPECT_TRUE(hasCode(parse(text).diagnostics_, "INVALID_UTF8"));
     }
+
     TEST(CaseIO, ParsesSetSelectorsAndRejectsEmptyOrMixedSets) {
         auto text = steady();
         replace(
@@ -256,6 +266,7 @@ namespace {
                 R"({"kind":"union","items":[]})");
         EXPECT_FALSE(parse(text).definition_);
     }
+
     TEST(CaseIO, DistinguishesConfigurationSuccessFromExecutionReadiness) {
         auto text = steady();
         replace(text, "\"order\":1", "\"order\":2");
@@ -266,6 +277,7 @@ namespace {
         EXPECT_TRUE(bound.bound_->data().capability_.diagnostics_.hasErrors());
         EXPECT_FALSE(bound.bound_->data().capability_.executable());
     }
+
     TEST(CaseIO, RejectsNulPathsAndPreservesInt64Maximum) {
         auto text = steady();
         replace(text, "meshes/plate.msh", "meshes/plate\\u0000.msh");
@@ -279,15 +291,16 @@ namespace {
         replace(text, "\"name\":\"中文算例\"", "\"name\":\"\\uD800\"");
         EXPECT_FALSE(parse(text).definition_);
     }
+
     TEST(CaseIO, PreservesJsonDecimalPointUnderCommaNumericLocale) {
 
 
         struct NumericLocaleGuard {
             std::string previous_{std::setlocale(LC_NUMERIC, nullptr)};
 
-
             ~NumericLocaleGuard() { std::setlocale(LC_NUMERIC, previous_.c_str()); }
         } guard;
+
         if (!std::setlocale(LC_NUMERIC, "en_DK.utf8")) {
             GTEST_SKIP() << "逗号数值区域不可用";
         }
@@ -296,6 +309,7 @@ namespace {
         ASSERT_TRUE(result.definition_);
         EXPECT_DOUBLE_EQ(result.definition_->analysis_.thickness_.value(), 0.01);
     }
+
     TEST(ResourceLimitsIO, DecodesEveryBudgetWithoutFloatingPointConversion) {
         std::istringstream input(R"({"schemaVersion":1,
           "case":{"maxBytes":101,"maxValues":102,"maxStringBytes":103,"maxNesting":104,"maxSelectorDepth":105,"maxDiagnostics":106},
@@ -342,6 +356,7 @@ namespace {
         EXPECT_EQ(r.assembly_.batchElements_, 4096);
         EXPECT_DOUBLE_EQ(r.preparation_.maxCondition_, 1e12);
     }
+
     TEST(ResourceLimitsIO, DefaultsAndFixedParserBudgetRemainIndependent) {
         std::istringstream defaults(R"({"schemaVersion":1,"output":{}})");
         const auto r = io::readResourceLimits(defaults);
@@ -356,6 +371,7 @@ namespace {
         EXPECT_THROW(static_cast<void>(io::readResourceLimits(bad)), std::runtime_error);
         EXPECT_THROW(static_cast<void>(io::loadResourceLimits("/nonexistent/limits.json")), std::runtime_error);
     }
+
     TEST(CaseIO, ReportsMissingFilesBadStreamsAndInvalidCallLimits) {
         EXPECT_TRUE(hasCode(io::loadCase("/nonexistent/case.json").diagnostics_, "IO_ERROR"));
         std::istringstream input;
@@ -390,6 +406,7 @@ namespace {
             EXPECT_EQ(x.maxDeviceBytes_, y.maxDeviceBytes_);
         }
     }
+
     TEST(CaseIO, RejectsInvalidLocalPreconditionerVariantsAndCgOneSidedSor) {
         for (const std::string pc :
              {R"({"kind":"diagonal","omega":1})", R"({"kind":"blockSsor","localSweeps":2})",

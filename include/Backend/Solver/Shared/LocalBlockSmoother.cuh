@@ -74,6 +74,7 @@ namespace emberfield::iteration {
             auto next = std::make_unique<State>(matrix, options_);
             state_ = std::move(next);
         }
+
         /*!
          * @brief 从给定近似解执行平滑并写回更新结果。
          *
@@ -119,6 +120,7 @@ namespace emberfield::iteration {
                 x_, //!< 当前近似解。
                 residual_, //!< 当前残差。
                 correction_; //!< 局部块产生的校正。
+
             /*!
              * @brief 从输入 CSR 创建规范快照并交给状态构造流程。
              * @param[in] a 输入系数矩阵。
@@ -128,6 +130,7 @@ namespace emberfield::iteration {
              */
             State(const CsrMatrix<T, I>& a, const iteration::LocalRelaxationParameters<T>& o) :
                 State(linalg::detail::freezeCanonical(a), o) {}
+
             /*!
              * @brief 用共享的规范快照准备完整矩阵运算及局部块。
              * @param[in] a 按值接收的规范 CSR 快照。
@@ -141,6 +144,7 @@ namespace emberfield::iteration {
                 local_.setupSnapshot(std::move(a));
             }
         };
+
         iteration::LocalRelaxationParameters<T> options_; //!< 固定局部配置。
         int outerSweeps_; //!< 固定全局残差校正次数。
         T damping_; //!< 固定正缩放。

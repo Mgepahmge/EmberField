@@ -7,6 +7,7 @@
  */
 #pragma once
 #include <Core/DataStructure/Case/RunObserver.cuh>
+
 /**
  * @brief EmberField终端观察与进度接口，不持有数值资源。 */
 namespace emberfield::cli {

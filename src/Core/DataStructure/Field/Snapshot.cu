@@ -41,6 +41,7 @@ namespace emberfield::field {
             }
         }
     } // namespace
+
     void validateText(std::string_view text) {
         for (std::size_t i = 0; i < text.size();) {
             const auto first = static_cast<unsigned char>(text[i++]);
@@ -79,6 +80,7 @@ namespace emberfield::field {
             }
         }
     }
+
     std::uint64_t NumericArray::sizeBytes() const {
         return std::visit(
             []<class V>(const V& v)
@@ -91,6 +93,7 @@ namespace emberfield::field {
             },
             values_);
     }
+
     void NumericArray::validate() const {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::field::NumericArray::validate", emberfield::NvtxColor::SkyBlue);
         validateText(name_);
@@ -117,6 +120,7 @@ namespace emberfield::field {
             values_);
         (void)sizeBytes();
     }
+
     VisualizationGrid::VisualizationGrid(std::vector<std::array<double, 3>> points, std::vector<std::uint64_t> offsets,
                                          std::vector<std::uint64_t> connectivity,
                                          std::vector<mesh::ElementType> layouts,
@@ -155,6 +159,7 @@ namespace emberfield::field {
         names.clear();
         arraysChecked(metadata_, std::nullopt, names);
     }
+
     FieldSnapshot::FieldSnapshot(std::shared_ptr<const VisualizationGrid> grid, std::uint64_t step,
                                  std::optional<double> time, SampleKind kind, std::vector<NumericArray> points,
                                  std::vector<NumericArray> cells) :

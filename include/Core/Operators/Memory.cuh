@@ -8,6 +8,7 @@
  */
 #pragma once
 #include <Core/DataStructure/Storage/Memory.cuh>
+
 namespace emberfield::operators {
     /*!
      * @brief 在设备区域之间复制指定数量的字节。
@@ -27,6 +28,7 @@ namespace emberfield::operators {
             throw CudaError(status, "copyDevice");
         }
     }
+
     /*!
      * @brief 将借用的设备区域按字节填零。
      *

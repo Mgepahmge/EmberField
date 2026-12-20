@@ -32,6 +32,7 @@ namespace emberfield {
             std::vector<std::size_t> blockOffsets_; //!< 可选连续分界；使用时blockSize必须保持默认32。
             std::size_t maxDeviceBytes_{536870912}; //!< 候选状态增量预算；旧状态并存及库内部临时资源不在硬上限内。
         };
+
         /**
          * @class emberfield::iteration::LocalRelaxationResources
          * @brief 准备规范系数快照及固定分块校正计划。
@@ -177,6 +178,7 @@ namespace emberfield {
             struct State {
                 linalg::detail::CanonicalCsrSnapshot<T, I> matrix_; //!< 来源独立拥有，只读共享语义。
                 LocalBlockExecution<T> execution_; //!< 局部CSR、因子和工作区。
+
                 /*!
                  * @brief 保存规范快照并在其设备上建立执行器。
                  * @param[in] matrix 按值接收的规范 CSR 快照。
@@ -194,6 +196,7 @@ namespace emberfield {
                                sizeof(I) == 8, blocks, static_cast<preconditioner::detail::BlockAction>(o.method_),
                                o.omega_, o.localSweeps_, o.maxDeviceBytes_) {}
             };
+
             /*!
              * @brief 检查固定配置中与矩阵尺寸无关的约束。
              * @details SOR 接受正扫描数，SSOR 和 Cholesky 固定一次。Cholesky 权重固定为 1。
@@ -212,6 +215,7 @@ namespace emberfield {
                     throw std::invalid_argument("Invalid block preconditioner options");
                 }
             }
+
             LocalRelaxationParameters<T> options_; //!< 固定配置副本。
             std::unique_ptr<State> state_; //!< 最近成功状态，空表示未就绪。
         };

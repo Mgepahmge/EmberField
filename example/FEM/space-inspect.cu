@@ -19,7 +19,6 @@ namespace {
         }
     }
 
-
     std::vector<std::pair<emberfield::mesh::Tag, std::vector<emberfield::mesh::Tag>>>
     identities(const emberfield::fem::FiniteElementSpace& space) {
         std::vector<std::pair<emberfield::mesh::Tag, std::vector<emberfield::mesh::Tag>>> result;
@@ -35,7 +34,6 @@ namespace {
         return result;
     }
 } // namespace
-
 
 int main(int argc, char** argv) {
     using namespace emberfield;

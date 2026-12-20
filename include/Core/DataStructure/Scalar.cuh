@@ -7,6 +7,7 @@
  */
 #pragma once
 #include <concepts>
+
 namespace emberfield::linalg {
     /**
      * @brief 限定矩阵、向量和求解器模板的计算精度。

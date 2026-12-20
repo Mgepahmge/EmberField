@@ -21,10 +21,13 @@
 #include <list>
 #include <numeric>
 #include <optional>
+
 namespace emberfield::assembly {
     namespace {} // namespace
+
     AssemblyAccumulator::AssemblyAccumulator(std::shared_ptr<const AssemblyPlan> plan) :
         AssemblyAccumulator(plan, std::make_shared<detail::DeviceAssemblyPlan>(plan)) {}
+
     AssemblyAccumulator::AssemblyAccumulator(std::shared_ptr<const AssemblyPlan> plan,
                                              std::shared_ptr<detail::DeviceAssemblyPlan> execution) :
         plan_(std::move(plan)), execution_(std::move(execution)) {
@@ -42,12 +45,15 @@ namespace emberfield::assembly {
         load_ = Vector<double>(plan_->dofCount());
         device::check(cudaMemset(load_.deviceData(), 0, load_.size() * sizeof(double)));
     }
+
     void AssemblyAccumulator::addMatrix(std::size_t first, std::size_t count, const CudaBuffer<double>& entries) {
         add(first, count, entries, true);
     }
+
     void AssemblyAccumulator::addVector(std::size_t first, std::size_t count, const CudaBuffer<double>& entries) {
         add(first, count, entries, false);
     }
+
     void AssemblyAccumulator::add(std::size_t first, std::size_t count, const CudaBuffer<double>& entries,
                                   bool matrix) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::assembly::AssemblyAccumulator::add", emberfield::NvtxColor::Green);
@@ -92,6 +98,7 @@ namespace emberfield::assembly {
                 CudaBuffer<std::size_t> boundaries_, //!< 设备侧归并段边界。
                     order_; //!< 归并段中的稳定局部次序。
             };
+
             std::shared_ptr<const AssemblyPlan> plan_; //!< 来源身份。
             std::size_t budget_, //!< 设备映射缓存的字节预算。
                 used_{}, //!< 当前缓存字节数。
@@ -101,6 +108,7 @@ namespace emberfield::assembly {
             std::list<Entry> maps_; //!< 最近使用在前；每项只驻留设备，不重复保留主机数组。
             CudaBuffer<double> next_; //!< 有界高水位候选，超限仅本次兼容分配。
             CudaBuffer<int> status_; //!< 重用状态，每次重置。
+
             /*!
              * @brief 绑定来源。
              * @param[in] plan 来源。
@@ -118,6 +126,7 @@ namespace emberfield::assembly {
                 }
                 device::check(cudaGetDevice(&device_));
             }
+
             /*!
              * @brief 创建一次固定映射。
              * @param[in] first 起点。
@@ -168,12 +177,18 @@ namespace emberfield::assembly {
                 return result;
             }
         };
+
         DeviceAssemblyPlan::DeviceAssemblyPlan(std::shared_ptr<const AssemblyPlan> p, std::size_t budget) :
             impl_(std::make_unique<Impl>(std::move(p), budget)) {}
+
         DeviceAssemblyPlan::~DeviceAssemblyPlan() noexcept = default;
+
         const std::shared_ptr<const AssemblyPlan>& DeviceAssemblyPlan::source() const noexcept { return impl_->plan_; }
+
         std::size_t DeviceAssemblyPlan::mappingBuilds() const noexcept { return impl_->builds_; }
+
         std::size_t DeviceAssemblyPlan::cacheHits() const noexcept { return impl_->hits_; }
+
         void DeviceAssemblyPlan::accumulate(std::size_t first, std::size_t count, const CudaBuffer<double>& entries,
                                             bool matrix, double* output) {
             auto& s = *impl_;

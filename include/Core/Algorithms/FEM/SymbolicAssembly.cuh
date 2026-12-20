@@ -10,6 +10,7 @@
 #include <Core/DataStructure/FEM/Assembly.cuh>
 #include <span>
 #include <utility>
+
 namespace emberfield::algorithms::fem {
     /**
      * @struct emberfield::algorithms::fem::AssemblyCounts
@@ -23,6 +24,7 @@ namespace emberfield::algorithms::fem {
         std::size_t matrix_, //!< 全部局部矩阵条目数。
             vector_; //!< 全部局部向量条目数。
     };
+
     /*!
      * @brief 在分配符号工作区前核对自由度、模板和局部展开规模。
      *
@@ -76,6 +78,7 @@ namespace emberfield::algorithms::fem {
      */
     std::size_t assemblyCoordinates(std::size_t n, std::span<const assembly::DofList> stencils,
                                     std::span<std::pair<assembly::Index, assembly::Index>> coordinates);
+
     /**
      * @struct emberfield::algorithms::fem::AssemblyOutput
      * @brief 将 CSR 模式、局部槽、连通结果及并查集暂存借给符号填表算法。
@@ -104,6 +107,7 @@ namespace emberfield::algorithms::fem {
         std::span<std::size_t> parent_, //!< 并查集父节点数组。
             labels_; //!< 临时分量标签数组。
     };
+
     /*!
      * @brief 从规范坐标填充 CSR、局部矩阵槽表以及自由度连通分量。
      *

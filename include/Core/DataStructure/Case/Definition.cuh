@@ -33,6 +33,7 @@ namespace emberfield::problem {
         Intersection, //!< 取子区域交集。
         Difference //!< 从基区域扣除指定区域。
     };
+
     /**
      * @struct emberfield::problem::RegionSelector
      * @brief 以物理组为叶节点的区域选择树。
@@ -71,6 +72,7 @@ namespace emberfield::problem {
         Planar2d, //!< 二维平面热模型。
         Solid3d //!< 三维实体热模型。
     };
+
     /**
      * @struct emberfield::problem::Analysis
      * @brief 定义分析时域、活动区域及几何尺度。
@@ -85,6 +87,7 @@ namespace emberfield::problem {
         std::optional<double> thickness_; //!< 二维厚度，单位 m，必须为正。三维留空。
         double geometryTolerance_{1e-12}; //!< XY平面检查容差，米。
     };
+
     /**
      * @brief 表示直接给定的常量或已准备的材料温度函数。
      *
@@ -153,6 +156,7 @@ namespace emberfield::problem {
         std::optional<MaterialField> specificHeat_; //!< 可选质量比热，单位 J/(kg·K)。
         std::optional<MaterialField> volumetricHeatCapacity_; //!< 可选体热容，单位 J/(m³·K)，与密度和比热表示互斥。
     };
+
     /**
      * @struct emberfield::problem::MaterialAssignment
      * @brief 将活动域内的一个同维区域关联到既有材料标识。
@@ -164,6 +168,7 @@ namespace emberfield::problem {
         RegionSelector region_; //!< 活动域内区域。
         std::string material_; //!< 材料id。
     };
+
     /**
      * @struct emberfield::problem::VolumeSource
      * @brief 将有符号体功率密度施加到同维活动区域。
@@ -175,6 +180,7 @@ namespace emberfield::problem {
         RegionSelector region_; //!< 作用域。
         ScalarField value_{ConstantScalar{0}}; //!< 体功率密度，单位 W/m³，允许正值、零和负值。
     };
+
     /**
      * @struct emberfield::problem::TemperatureBoundary
      * @brief 保存以 K 为单位的规定绝对温度，瞬态允许时变。
@@ -182,6 +188,7 @@ namespace emberfield::problem {
     struct TemperatureBoundary {
         ScalarField temperature_{ConstantScalar{0}}; //!< 绝对温度K，不小于0。
     };
+
     /**
      * @struct emberfield::problem::FluxBoundary
      * @brief 保存有符号外向热流密度，正值表示流出活动域。
@@ -189,6 +196,7 @@ namespace emberfield::problem {
     struct FluxBoundary {
         ScalarField flux_{ConstantScalar{0}}; //!< W/m²，有符号。
     };
+
     /**
      * @struct emberfield::problem::ConvectionBoundary
      * @brief 保存对流换热系数与环境温度。
@@ -200,7 +208,9 @@ namespace emberfield::problem {
         ScalarField coefficient_{ConstantScalar{0}}; //!< 换热系数W/(m² K)，非负。
         ScalarField ambientTemperature_{ConstantScalar{0}}; //!< 环境温度K，非负。
     };
+
     using BoundaryValue = std::variant<TemperatureBoundary, FluxBoundary, ConvectionBoundary>; //!< 条件参数联合。
+
     /**
      * @struct emberfield::problem::BoundaryCondition
      * @brief 将一个类型化热边界条件关联到活动域的外侧。
@@ -222,6 +232,7 @@ namespace emberfield::problem {
         Error, //!< 检测到禁止的重叠时报告错误。
         Add //!< 对重叠区域的自然边界贡献求和。
     };
+
     /**
      * @struct emberfield::problem::InitialOverride
      * @brief 用指定常量初温覆盖一个同维活动区域。
@@ -231,6 +242,7 @@ namespace emberfield::problem {
         RegionSelector region_; //!< 不重叠的活动域选择。
         ScalarField temperature_{ConstantScalar{0}}; //!< 有限非负的常量绝对温度，单位 K。
     };
+
     /**
      * @struct emberfield::problem::InitialState
      * @brief 为瞬态物理初态提供全域温度与局部覆盖。
@@ -243,6 +255,7 @@ namespace emberfield::problem {
         ScalarField defaultTemperature_{ConstantScalar{0}}; //!< 必需全域默认绝对温度。
         std::vector<InitialOverride> overrides_; //!< 可选不重叠覆盖。
     };
+
     /**
      * @struct emberfield::problem::TimeOptions
      * @brief 保存后向 Euler 的时间区间与时间步预算。
@@ -257,6 +270,7 @@ namespace emberfield::problem {
         double step_{}; //!< 正步长，最后一步允许截短。
         std::size_t maxSteps_{1000000}; //!< 允许推进的最大步数，须严格为正。
     };
+
     /**
      * @struct emberfield::problem::Discretization
      * @brief 保存连续 Lagrange 温度空间的近似阶次。
@@ -291,6 +305,7 @@ namespace emberfield::problem {
         BlockSsor, //!< 使用块内对称 SOR。
         BlockCholesky //!< 使用局部 Cholesky 因子。
     };
+
     /**
      * @struct emberfield::problem::PreconditionerOptions
      * @brief 保存算例所选固定线性预条件动作及局部资源参数。
@@ -308,6 +323,7 @@ namespace emberfield::problem {
         bool backward_{false}; //!< 仅BlockSor可指定后扫。
         std::size_t maxDeviceBytes_{536870912}; //!< 局部计划候选设备预算。
     };
+
     /*!
      * @brief 返回固定线性预条件动作的协议标识。
      * @param[in] kind 要映射的枚举值。
@@ -315,6 +331,7 @@ namespace emberfield::problem {
      * @throws std::invalid_argument 枚举值未知。
      */
     std::string_view preconditionerName(PreconditionerKind kind);
+
     /**
      * @struct emberfield::problem::LinearOptions
      * @brief 保存线性方法、预条件子、容差和数值初猜策略。
@@ -364,6 +381,7 @@ namespace emberfield::problem {
      * @throws std::invalid_argument 枚举值未知。
      */
     std::string_view regionStatisticName(RegionStatistic value);
+
     /**
      * @struct emberfield::problem::OutputLimits
      * @brief 限制场输出、监测及输出准备所需的资源。
@@ -381,6 +399,7 @@ namespace emberfield::problem {
         std::size_t maxMonitors_{1000}; //!< 监测数。
         std::uint64_t maxOutputBytes_{107374182400ULL}; //!< 文件总字节。
     };
+
     /**
      * @struct emberfield::problem::EnergyOptions
      * @brief 控制热平衡诊断是否启用及功率误差容差。
@@ -393,6 +412,7 @@ namespace emberfield::problem {
         double absoluteToleranceW_{1e-8}; //!< 非负绝对功率容差，单位 W。
         double relativeTolerance_{1e-8}; //!< 相对容差。
     };
+
     /**
      * @struct emberfield::problem::NodeMonitor
      * @brief 通过原网格的正节点标签定位温度采样点。
@@ -400,6 +420,7 @@ namespace emberfield::problem {
     struct NodeMonitor {
         std::uint64_t nodeTag_{}; //!< 正节点标签。
     };
+
     /**
      * @struct emberfield::problem::PointMonitor
      * @brief 通过缩放后的三分量米制坐标定位温度采样点。
@@ -408,6 +429,7 @@ namespace emberfield::problem {
         std::array<double, 3> positionM_{}; //!< 米制位置。
         double toleranceM_{1e-10}; //!< 非负定位容差。
     };
+
     /**
      * @struct emberfield::problem::RegionMonitor
      * @brief 在选中活动单元的区域上计算所请求的统计量。
@@ -417,6 +439,7 @@ namespace emberfield::problem {
         std::vector<RegionStatistic> statistics_{
             RegionStatistic::TemperatureMean}; //!< 有序且唯一的统计项，储热量仅限瞬态。
     };
+
     /**
      * @struct emberfield::problem::MonitorDefinition
      * @brief 为节点、空间点或区域监测指定唯一标识和定位参数。
@@ -425,6 +448,7 @@ namespace emberfield::problem {
         std::string id_; //!< 算例内唯一的监测标识。
         std::variant<NodeMonitor, PointMonitor, RegionMonitor> value_; //!< 定位变体。
     };
+
     /**
      * @struct emberfield::problem::OutputOptions
      * @brief 组合物理场、热平衡、监测和输出资源限制。
@@ -438,6 +462,7 @@ namespace emberfield::problem {
         std::vector<MonitorDefinition> monitors_; //!< 有序监测。
         OutputLimits limits_; //!< 分配和输出上限。
     };
+
     /**
      * @struct emberfield::problem::CaseDefinition
      * @brief 持有热传导算例的完整内存定义。
@@ -495,6 +520,7 @@ namespace emberfield::problem {
         LinearOptions linearSolver_; //!< 线性求解器与预条件配置，默认 BiCGStab 和恒等预条件。
         OutputOptions output_; //!< 物理场、监测、热平衡及输出预算。
     };
+
     /*!
      * @brief 判断体源或边界中是否使用时间表。
      *

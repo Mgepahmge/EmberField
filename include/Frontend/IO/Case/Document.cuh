@@ -10,6 +10,7 @@
 #pragma once
 #include <Core/DataStructure/Case/Definition.cuh>
 #include <filesystem>
+
 namespace emberfield::io {
     /**
      * @enum OutputEncoding
@@ -19,6 +20,7 @@ namespace emberfield::io {
         AppendedRaw, //!< VTU 原始附加二进制。
         Ascii //!< VTU ASCII 文本。
     };
+
     /**
      * @struct emberfield::io::MeshSource
      * @brief 保存输入网格的文件引用和格式。
@@ -31,6 +33,7 @@ namespace emberfield::io {
         std::filesystem::path path_; //!< 按配置目录解析的路径。
         std::string format_{"msh"}; //!< 严格协议当前只支持msh。
     };
+
     /**
      * @struct emberfield::io::PublicationOptions
      * @brief 保存结果的目标目录、覆盖策略、VTU 编码与帧计划。
@@ -47,6 +50,7 @@ namespace emberfield::io {
         bool includeFinal_{true}; //!< 是否保存终态，稳态必须为true。
         OutputEncoding encoding_{OutputEncoding::AppendedRaw}; //!< VTU编码。
     };
+
     /**
      * @struct emberfield::io::CaseDocument
      * @brief 将热计算定义与前端文件引用组合为一个可读写的值对象。
@@ -74,12 +78,14 @@ namespace emberfield::io {
         MeshSource mesh_; //!< Frontend读取的网格文件来源。
         PublicationOptions publication_; //!< Frontend发布策略。
         CaseDocument() = default; //!< 构造默认值，无参数、额外约束或返回值。
+
         /*!
          * @brief 以给定物理定义初始化文档，文件设置使用成员默认值。
          * @param[in] definition 移入文档基类的物理定义。
          */
         CaseDocument(problem::CaseDefinition definition) : problem::CaseDefinition(std::move(definition)) {}
     };
+
     /*!
      * @brief 联合检查内存物理定义及文件发布设置。
      *

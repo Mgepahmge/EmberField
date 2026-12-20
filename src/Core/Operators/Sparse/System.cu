@@ -14,6 +14,7 @@
 #include <Core/Kernel/Sparse/System.cuh>
 #include <Core/Operators/Sparse/System.cuh>
 #include <algorithm>
+
 namespace emberfield::operators::system {
     namespace {
         unsigned grid(std::size_t n) { return static_cast<unsigned>(std::min<std::size_t>((n + 127) / 128, 65535)); }

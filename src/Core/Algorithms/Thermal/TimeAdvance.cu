@@ -10,8 +10,10 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+
 namespace emberfield::algorithms::thermal {
     using problem::TimeOptions;
+
     double nominalPoint(const TimeOptions& t, std::size_t index) {
         const long double value = static_cast<long double>(t.start_) + static_cast<long double>(index) * t.step_;
         double result = static_cast<double>(std::min(value, static_cast<long double>(t.end_)));
@@ -82,6 +84,7 @@ namespace emberfield::algorithms::thermal {
         }
         return problem::TimeStep{s.completed_ + 1, s.current_, end, end - s.current_};
     }
+
     void acceptTimeStep(const TimeOptions& t, std::span<const double> events, const problem::TimeStep& step,
                         problem::ThermalScheduleState& s) {
         auto expected = peekTimeStep(t, events, s);
@@ -103,6 +106,7 @@ namespace emberfield::algorithms::thermal {
         }
         s = next;
     }
+
     void sampleThermalParameters(const problem::CaseDefinition& def, double time, std::vector<double>& sources,
                                  std::vector<double>& primary, std::vector<double>& ambient,
                                  std::vector<double>& prescribed) {

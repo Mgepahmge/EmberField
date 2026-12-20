@@ -39,6 +39,7 @@ namespace emberfield::problem {
                 throw std::invalid_argument("演化上下文当前CUDA设备错配");
             }
         }
+
         /*!
          * @brief 按现有GPU预算限制批大小。
          * @param[in] p 计划。
@@ -57,6 +58,7 @@ namespace emberfield::problem {
             }
             return n;
         }
+
         /*!
          * @brief GPU计算一类完整体源向量。
          * @param[in] plan 计划。
@@ -108,6 +110,7 @@ namespace emberfield::problem {
             }
             return std::move(result).release().load_;
         }
+
         /*!
          * @brief GPU计算通量或对流类，保持自然项原顺序。
          * @param[in] plan 计划。
@@ -176,6 +179,7 @@ namespace emberfield::problem {
             return std::move(result).release();
         }
     } // namespace
+
     std::shared_ptr<const ThermalEvolutionPlan> buildThermalEvolutionPlan(std::shared_ptr<const PreparedThermalCase> p,
                                                                           ThermalAssemblyOptions options) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::problem::buildThermalEvolutionPlan", emberfield::NvtxColor::Yellow);
@@ -188,6 +192,7 @@ namespace emberfield::problem {
         algorithms::thermal::collectTimeEvents(def, *def.time_, result->events_);
         return result;
     }
+
     EvaluatedThermalState evaluateThermalState(std::shared_ptr<const ThermalEvolutionPlan> plan, double time) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::problem::evaluateThermalState", emberfield::NvtxColor::Yellow);
         if (!plan || !std::isfinite(time)) {
@@ -209,6 +214,7 @@ namespace emberfield::problem {
                                                        result.constraints_);
         return result;
     }
+
     ThermalTimeCursor::ThermalTimeCursor(std::shared_ptr<const ThermalEvolutionPlan> plan) : plan_(std::move(plan)) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::problem::ThermalTimeCursor::ThermalTimeCursor",
                                     emberfield::NvtxColor::Yellow);
@@ -219,16 +225,19 @@ namespace emberfield::problem {
         state_ = algorithms::thermal::initialScheduleState(t, plan_->events());
         planned_ = algorithms::thermal::countTimeSteps(t, plan_->events(), state_);
     }
+
     std::optional<TimeStep> ThermalTimeCursor::peek() const {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::problem::ThermalTimeCursor::peek", emberfield::NvtxColor::Yellow);
         const auto& t = *plan_->assemblyPlan()->prepared()->bound()->data().definition_.time_;
         return algorithms::thermal::peekTimeStep(t, plan_->events(), state_);
     }
+
     void ThermalTimeCursor::accept(const TimeStep& step) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::problem::ThermalTimeCursor::accept", NvtxColor::Yellow);
         const auto& t = *plan_->assemblyPlan()->prepared()->bound()->data().definition_.time_;
         algorithms::thermal::acceptTimeStep(t, plan_->events(), step, state_);
     }
+
     /**
      * @brief 独占运行缓存，所有返回资源只读共享。
      */
@@ -247,8 +256,10 @@ namespace emberfield::problem {
         std::size_t revision_{}; //!< 当前S版本。
         std::shared_ptr<assembly::detail::DeviceAssemblyPlan> assemblyExecution_; //!< 同源稳定映射缓存。
     };
+
     ThermalEvolutionContext::ThermalEvolutionContext(std::shared_ptr<const ThermalEvolutionPlan> plan) :
         ThermalEvolutionContext(std::move(plan), nullptr) {}
+
     ThermalEvolutionContext::ThermalEvolutionContext(std::shared_ptr<const ThermalEvolutionPlan> plan,
                                                      ProgressObserver* observer) : impl_(std::make_unique<Impl>()) {
         impl_->observer_ = observer;
@@ -287,9 +298,11 @@ namespace emberfield::problem {
         impl_->k_ = std::make_shared<const assembly::Matrix>(std::move(k).release().matrix_);
         impl_->mass_ = std::make_shared<const std::optional<assembly::Matrix>>(std::move(mass).release().matrix_);
     }
+
     ThermalEvolutionContext::~ThermalEvolutionContext() = default;
     ThermalEvolutionContext::ThermalEvolutionContext(ThermalEvolutionContext&&) noexcept = default;
     ThermalEvolutionContext& ThermalEvolutionContext::operator=(ThermalEvolutionContext&&) noexcept = default;
+
     ThermalNumericState ThermalEvolutionContext::assemble(const EvaluatedThermalState& state) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::problem::ThermalEvolutionContext::assemble",
                                     emberfield::NvtxColor::Yellow);
@@ -365,6 +378,7 @@ namespace emberfield::problem {
         c.last_ = result.parameters_;
         return result;
     }
+
     systems::LinearSystem buildThermalStepSystem(const ThermalNumericState& numeric, const Vector<double>& previous,
                                                  const EvaluatedThermalState& old, const TimeStep& step) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::problem::buildThermalStepSystem", emberfield::NvtxColor::Yellow);

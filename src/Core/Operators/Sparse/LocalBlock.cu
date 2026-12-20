@@ -14,11 +14,14 @@
 #include <Core/Kernel/Sparse/LocalBlock.cuh>
 #include <Core/Operators/Sparse/LocalBlock.cuh>
 #include <algorithm>
+
 namespace emberfield::operators::local {
     namespace {
         unsigned grid(std::size_t n) { return static_cast<unsigned>(std::min<std::size_t>((n + 127) / 128, 65535)); }
     } // namespace
+
     using preconditioner::detail::BlockAction;
+
     void diagonalKernel(std::size_t n, const void* rp, const void* ci, const float* av, bool wide, float* inv,
                         bool positive, int* status) {
         if (n == 0) {
@@ -26,6 +29,7 @@ namespace emberfield::operators::local {
         }
         kernels::local::diagonalKernel<<<grid(n), 128>>>(n, rp, ci, av, wide, inv, positive, status);
     }
+
     void diagonalKernel(std::size_t n, const void* rp, const void* ci, const double* av, bool wide, double* inv,
                         bool positive, int* status) {
         if (n == 0) {
@@ -40,6 +44,7 @@ namespace emberfield::operators::local {
         }
         kernels::local::scaleKernel<<<grid(n), 128>>>(n, inv, rhs, out, status);
     }
+
     void scaleKernel(std::size_t n, const double* inv, const double* rhs, double* out, int* status) {
         if (n == 0) {
             return;
@@ -53,6 +58,7 @@ namespace emberfield::operators::local {
         }
         kernels::local::symmetryKernel<<<grid(n), 128>>>(n, rp, ci, av, wide, status);
     }
+
     void symmetryKernel(std::size_t n, const void* rp, const void* ci, const double* av, bool wide, int* status) {
         if (n == 0) {
             return;
@@ -75,6 +81,7 @@ namespace emberfield::operators::local {
         }
         kernels::local::fillKernel<<<grid(q), 128>>>(q, blocks, rp, ci, av, wide, localRp, localCi, localAv);
     }
+
     void fillKernel(std::size_t q, const std::size_t* blocks, const void* rp, const void* ci, const double* av,
                     bool wide, const std::size_t* localRp, std::size_t* localCi, double* localAv) {
         if (q == 0) {
@@ -90,6 +97,7 @@ namespace emberfield::operators::local {
         }
         kernels::local::factorKernel<<<grid(q), 128>>>(q, blocks, fp, rp, ci, av, factor, status);
     }
+
     void factorKernel(std::size_t q, const std::size_t* blocks, const std::size_t* fp, const std::size_t* rp,
                       const std::size_t* ci, const double* av, double* factor, int* status) {
         if (q == 0) {
@@ -107,6 +115,7 @@ namespace emberfield::operators::local {
         kernels::local::solveKernel<<<grid(q), 128>>>(q, blocks, rp, ci, av, inv, fp, factor, action, omega, sweeps,
                                                       rhs, z, aux, status);
     }
+
     void solveKernel(std::size_t q, const std::size_t* blocks, const std::size_t* rp, const std::size_t* ci,
                      const double* av, const double* inv, const std::size_t* fp, const double* factor,
                      BlockAction action, double omega, int sweeps, const double* rhs, double* z, double* aux,

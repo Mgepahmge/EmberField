@@ -67,6 +67,7 @@ namespace emberfield {
          * @param[in] strategy 未来分配使用的内存策略，默认 Global。
          */
         explicit CudaBuffer(MemoryStrategy strategy = GlobalMemory{}) noexcept : storage_(strategy) {}
+
         /*!
          * @brief 分配指定数量的未初始化元素。
          *
@@ -81,6 +82,7 @@ namespace emberfield {
          */
         explicit CudaBuffer(std::size_t count, MemoryStrategy strategy = GlobalMemory{}) :
             storage_(detail::checkedProduct(count, sizeof(T)), strategy) {}
+
         /*!
          * @brief 用主机数据初始化独立的缓冲区。
          *
@@ -97,6 +99,7 @@ namespace emberfield {
             CudaBuffer(values.size(), strategy) {
             copyFromHost(values);
         }
+
         /*!
          * @brief 在来源设备上深复制存储与策略。
          * @param[in] other 来源对象。
@@ -135,6 +138,7 @@ namespace emberfield {
          * @pre 外部对该分配的异步使用已结束。
          */
         ~CudaBuffer() = default;
+
         /*!
          * @brief 覆盖当前缓冲区的全部元素。
          *
@@ -147,6 +151,7 @@ namespace emberfield {
          * @throws CudaError 设备切换或 CUDA 复制失败。
          */
         void copyDataFrom(const CudaBuffer& other) { storage_.copyDataFrom(other.storage_); }
+
         /*!
          * @brief 迁移缓冲区至指定内存策略。
          *
@@ -160,6 +165,7 @@ namespace emberfield {
          * @throws std::runtime_error 需要建立 Mapped 分配且目标设备不支持映射。
          */
         void changeMemoryType(MemoryStrategy strategy) { storage_.changeMemoryType(strategy); }
+
         /*!
          * @brief 导入缓冲区的全部元素。
          *
@@ -175,6 +181,7 @@ namespace emberfield {
         void copyFromHost(std::span<const T> values) {
             storage_.copyFromHost(values.data(), detail::checkedProduct(values.size(), sizeof(T)));
         }
+
         /*!
          * @brief 导出缓冲区的全部元素。
          *
@@ -190,52 +197,62 @@ namespace emberfield {
         void copyToHost(std::span<T> values) const {
             storage_.copyToHost(values.data(), detail::checkedProduct(values.size(), sizeof(T)));
         }
+
         /*!
          * @brief 交换完整存储状态和所有权。
          * @param[in,out] other 参与交换的对象。
          * @note 已借出的地址随原分配转移到另一个所有者。
          */
         void swap(CudaBuffer& other) noexcept { storage_.swap(other.storage_); }
+
         /*!
          * @brief 查询逻辑元素数。
          * @return 当前元素数，单位为个。
          */
         [[nodiscard]] std::size_t size() const noexcept { return storage_.sizeBytes() / sizeof(T); }
+
         /*!
          * @brief 判断是否没有元素。
          * @return 元素数为零时返回 true。
          */
         [[nodiscard]] bool empty() const noexcept { return size() == 0; }
+
         /*!
          * @brief 查询元素存储的字节数。
          * @return 当前载荷大小，单位为字节。
          */
         [[nodiscard]] std::size_t sizeBytes() const noexcept { return storage_.sizeBytes(); }
+
         /*!
          * @brief 查询分配所属的 CUDA 设备。
          * @return CUDA 设备编号，空存储为 -1。
          */
         [[nodiscard]] int deviceId() const noexcept { return storage_.deviceId(); }
+
         /*!
          * @brief 查询分配策略的类别。
          * @return 当前 MemoryType，空存储也保留类别。
          */
         [[nodiscard]] MemoryType memoryType() const noexcept { return storage_.memoryType(); }
+
         /*!
          * @brief 借用当前内存策略。
          * @return 对象内部的策略常量引用。
          */
         [[nodiscard]] const MemoryStrategy& memoryStrategy() const noexcept { return storage_.memoryStrategy(); }
+
         /*!
          * @brief 借用分配返回的原始地址。
          * @return 可写原始地址，空存储返回 nullptr。按当前策略解释地址。
          */
         [[nodiscard]] T* data() noexcept { return static_cast<T*>(storage_.data()); }
+
         /*!
          * @brief 借用分配返回的原始地址。
          * @return 只读原始地址，空存储返回 nullptr。按当前策略解释地址。
          */
         [[nodiscard]] const T* data() const noexcept { return static_cast<const T*>(storage_.data()); }
+
         /*!
          * @brief 借用主机可访问的地址。
          * @return 可写主机地址，空存储返回 nullptr。
@@ -243,6 +260,7 @@ namespace emberfield {
          * @throws std::logic_error 非空 Global 存储。
          */
         [[nodiscard]] T* hostData() { return static_cast<T*>(storage_.hostData()); }
+
         /*!
          * @brief 借用主机可访问的地址。
          * @return 只读主机地址，空存储返回 nullptr。
@@ -250,6 +268,7 @@ namespace emberfield {
          * @throws std::logic_error 非空 Global 存储。
          */
         [[nodiscard]] const T* hostData() const { return static_cast<const T*>(storage_.hostData()); }
+
         /*!
          * @brief 借用分配所属设备可访问的地址。
          * @return 可写设备地址，空存储返回 nullptr。
@@ -257,6 +276,7 @@ namespace emberfield {
          * @throws CudaError Mapped 地址查询或设备切换失败。
          */
         [[nodiscard]] T* deviceData() { return static_cast<T*>(storage_.deviceData()); }
+
         /*!
          * @brief 借用分配所属设备可访问的地址。
          * @return 只读设备地址，空存储返回 nullptr。

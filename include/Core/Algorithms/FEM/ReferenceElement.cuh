@@ -8,6 +8,7 @@
  */
 #pragma once
 #include <Core/DataStructure/FEM/ReferenceElement.cuh>
+
 namespace emberfield::algorithms::fem {
     /*!
      * @brief 在参考单纯形的给定点求一阶 Lagrange 基值与参考梯度。

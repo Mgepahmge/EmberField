@@ -13,11 +13,13 @@
 #include <cmath>
 #include <stdexcept>
 #include <string>
+
 namespace emberfield::problem {
     bool SolvabilityReport::canBuildSystem() const noexcept {
         return !components_.empty() &&
             std::all_of(components_.begin(), components_.end(), [](const ComponentCheck& c) { return c.anchored(); });
     }
+
     SolvabilityReport checkThermalSolvability(const AssembledThermalModel& m, double relative, double absolute) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::problem::checkThermalSolvability", emberfield::NvtxColor::Yellow);
         if (hasTimeDependentFields(m.plan()->prepared()->bound()->data().definition_)) {
@@ -46,6 +48,7 @@ namespace emberfield::problem {
                                              m.capacity().has_value(), relative, absolute, r.components_);
         return r;
     }
+
     namespace {
         /*!
          * @brief 拒绝未锚定系统并区分不唯一和不相容。
@@ -67,6 +70,7 @@ namespace emberfield::problem {
             }
         }
     } // namespace
+
     systems::LinearSystem buildThermalSteadySystem(const AssembledThermalModel& m) {
         EMBERFIELD_NVTX_SCOPE_COLOR("emberfield::problem::buildThermalSteadySystem", emberfield::NvtxColor::Yellow);
         if (m.capacity()) {

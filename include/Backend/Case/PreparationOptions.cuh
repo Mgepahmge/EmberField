@@ -9,6 +9,7 @@
 #pragma once
 #include <cstddef>
 #include <limits>
+
 namespace emberfield::problem {
     /**
      * @struct emberfield::problem::PreparationOptions
@@ -37,6 +38,7 @@ namespace emberfield::problem {
         std::size_t maxAssociations_{100000000}; //!< 所有条件展开访问合计上限。
         std::size_t maxDiagnostics_{100}; //!< 保存诊断上限，截断仍保留失败。
     };
+
     /*!
      * @brief 检查给定空间维数下的几何阈值与准备预算。
      *

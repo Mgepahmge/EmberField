@@ -17,6 +17,7 @@
 #pragma once
 #include <Core/DataStructure/FEM/EvaluationError.cuh>
 #include <Core/DataStructure/FEM/Geometry.cuh>
+
 namespace emberfield::algorithms::fem {
     /*!
      * @brief 构造线性单纯形从参考坐标到米制坐标的仿射映射。

@@ -9,6 +9,7 @@
 #pragma once
 #include <Backend/Case/Preparation.cuh>
 #include <Backend/Thermal/GpuElementOperations.cuh>
+
 namespace emberfield::problem {
     class EvaluatedThermalState;
     class GpuThermalCellTerms;
@@ -77,6 +78,7 @@ namespace emberfield::problem {
                                                                 std::span<const std::size_t> naturalTermIndices,
                                                                 thermal::GpuBatchLimits limits = {},
                                                                 const EvaluatedThermalState* state = nullptr);
+
     /**
      * @class emberfield::problem::GpuThermalCellTerms
      * @brief 拥有一批体单元的设备端积分结果。
@@ -107,16 +109,19 @@ namespace emberfield::problem {
          * @return 由批对象持有的活动行序列。
          */
         [[nodiscard]] const std::vector<std::size_t>& cellRows() const noexcept { return cellRows_; }
+
         /*!
          * @brief 查询设备导热矩阵批。
          * @return 沿请求行顺序排列的矩阵批引用。
          */
         [[nodiscard]] const thermal::GpuLocalMatrixBatch& conductivity() const noexcept { return conductivity_; }
+
         /*!
          * @brief 查询设备容量矩阵批。
          * @return 瞬态时为与导热批同序的容量批，稳态为空。
          */
         [[nodiscard]] const std::optional<thermal::GpuLocalMatrixBatch>& capacity() const noexcept { return capacity_; }
+
         /*!
          * @brief 查询设备体源载荷批。
          * @return 沿请求行顺序排列的向量批引用。
@@ -128,6 +133,7 @@ namespace emberfield::problem {
                                                      std::span<const std::size_t> cellRows,
                                                      thermal::GpuBatchLimits limits,
                                                      const EvaluatedThermalState* state);
+
         /*!
          * @brief 接管同批顺序的活动行和设备体积分贡献。
          * @param[in] rows 活动行序列。
@@ -138,11 +144,13 @@ namespace emberfield::problem {
         GpuThermalCellTerms(std::vector<std::size_t> rows, thermal::GpuLocalMatrixBatch k,
                             std::optional<thermal::GpuLocalMatrixBatch> m, thermal::GpuLocalVectorBatch f) :
             cellRows_(std::move(rows)), conductivity_(std::move(k)), capacity_(std::move(m)), load_(std::move(f)) {}
+
         std::vector<std::size_t> cellRows_; //!< 空间活动行。
         thermal::GpuLocalMatrixBatch conductivity_; //!< 设备K。
         std::optional<thermal::GpuLocalMatrixBatch> capacity_; //!< 设备M。
         thermal::GpuLocalVectorBatch load_; //!< 设备体源合计。
     };
+
     /**
      * @class emberfield::problem::GpuThermalBoundaryTerms
      * @brief 拥有同类自然项的设备端积分结果及索引。
@@ -169,6 +177,7 @@ namespace emberfield::problem {
     public:
         using Contribution =
             std::variant<thermal::GpuLocalVectorBatch, thermal::GpuConvectionBatch>; //!< 通量或对流设备结果。
+
         /*!
          * @brief 查询批下标对应的自然项索引。
          * @return 由批对象持有的自然项索引序列。
@@ -176,6 +185,7 @@ namespace emberfield::problem {
         [[nodiscard]] const std::vector<std::size_t>& naturalTermIndices() const noexcept {
             return naturalTermIndices_;
         }
+
         /*!
          * @brief 查询同类边界的设备贡献。
          * @return 热流向量批或配对的对流贡献批。
@@ -187,6 +197,7 @@ namespace emberfield::problem {
                                                              std::span<const std::size_t> naturalTermIndices,
                                                              thermal::GpuBatchLimits limits,
                                                              const EvaluatedThermalState* state);
+
         /*!
          * @brief 接管自然项索引和同序设备贡献。
          * @param[in] rows 自然项索引序列。
@@ -194,6 +205,7 @@ namespace emberfield::problem {
          */
         GpuThermalBoundaryTerms(std::vector<std::size_t> rows, Contribution c) :
             naturalTermIndices_(std::move(rows)), contribution_(std::move(c)) {}
+
         std::vector<std::size_t> naturalTermIndices_; //!< 配置自然关联行。
         Contribution contribution_; //!< 设备结果。
     };

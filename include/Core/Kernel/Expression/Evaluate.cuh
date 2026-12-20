@@ -173,6 +173,7 @@ namespace emberfield::expression {
         }
         return size == 1 ? Result{Status::ok, stack[0]} : Result{Status::invalidProgram, 0};
     }
+
     /*!
      * @brief 按分段规则选取公式并求出标量值。
      *
@@ -216,4 +217,5 @@ namespace emberfield::expression {
     }
 
 } // namespace emberfield::expression
+
 #undef EMBERFIELD_EXPRESSION_HD

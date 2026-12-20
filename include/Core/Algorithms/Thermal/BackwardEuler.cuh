@@ -59,6 +59,7 @@ namespace emberfield::algorithms::thermal {
         operators::system::addLoad(rhs.size(), load.deviceData(), rhs.deviceData(), flag);
         std::invoke(verify);
     }
+
     /*!
      * @brief 构造适用于已消元后向 Euler 矩阵的本步右端。
      *

@@ -44,6 +44,7 @@ namespace emberfield::assembly {
      */
     [[nodiscard]] std::shared_ptr<const AssemblyPlan>
     buildAssemblyPlan(std::size_t dofCount, std::span<const DofList> stencils, AssemblyLimits limits = {});
+
     /**
      * @class emberfield::assembly::AssemblyPlan
      * @brief 保存主机侧符号结构、原始模板、条目映射和连通分量。
@@ -87,41 +88,49 @@ namespace emberfield::assembly {
          * @return 全局自由度总数。
          */
         [[nodiscard]] std::size_t dofCount() const noexcept { return offsets_.size() - 1; }
+
         /*!
          * @brief 借用原始模板序列。
          * @return 按构建输入顺序保存的模板数组引用。
          */
         [[nodiscard]] const std::vector<DofList>& stencils() const noexcept { return stencils_; }
+
         /*!
          * @brief 借用 CSR 行偏移。
          * @return 长度为全局自由度数加一的数组引用，末项为列索引数组长度。
          */
         [[nodiscard]] const std::vector<Index>& rowOffsets() const noexcept { return offsets_; }
+
         /*!
          * @brief 借用规范 CSR 的列索引。
          * @return 行内唯一且升序的全局列号数组引用。
          */
         [[nodiscard]] const std::vector<Index>& columns() const noexcept { return columns_; }
+
         /*!
          * @brief 查询局部方阵的平铺偏移。
          * @return 长度为模板数加一的平方宽度前缀和数组引用。
          */
         [[nodiscard]] const std::vector<std::size_t>& matrixOffsets() const noexcept { return matrixOffsets_; }
+
         /*!
          * @brief 查询局部载荷的平铺偏移。
          * @return 长度为模板数加一的模板宽度前缀和数组引用。
          */
         [[nodiscard]] const std::vector<std::size_t>& vectorOffsets() const noexcept { return vectorOffsets_; }
+
         /*!
          * @brief 借用局部方阵条目到全局 CSR 的映射。
          * @return 与所有行主序局部方阵条目逐项对应的 CSR 数值槽引用。
          */
         [[nodiscard]] const std::vector<Index>& matrixSlots() const noexcept { return matrixSlots_; }
+
         /*!
          * @brief 查询逐自由度的分量编号。
          * @return 长度等于全局阶数的零基标签数组引用。
          */
         [[nodiscard]] const std::vector<std::size_t>& components() const noexcept { return components_; }
+
         /*!
          * @brief 查询自由度共现图的分量总数。
          * @return 包括孤立自由度在内的分量数。

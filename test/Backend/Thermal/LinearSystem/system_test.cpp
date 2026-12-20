@@ -1,10 +1,12 @@
 #include <Backend/Thermal/LinearSystem/Operations.cuh>
 #include <limits>
 #include "support/AssemblyFixture.cuh"
+
 namespace {
     using namespace emberfield;
     using namespace assemblyfixture;
     using namespace systems;
+
     TEST_F(GpuAssembly, BackwardEulerMatchesDenseHistoryBeforeNonzeroElimination) {
         auto s = matrix(3, {4, -1, -2, -1, 5, -1, -2, -1, 6});
         auto m = matrix(3, {2, 1, 0.5, 1, 3, 1, 0.5, 1, 4});
@@ -40,6 +42,7 @@ namespace {
         EXPECT_EQ(host(previous.values()), t);
         EXPECT_EQ(dense(s), (std::vector<double>{4, -1, -2, -1, 5, -1, -2, -1, 6}));
     }
+
     TEST_F(GpuAssembly, EmptyAllAndMultipleConstraintsPreserveFullGraph) {
         auto a = matrix(2, {2, -1, -1, 2});
         std::vector<double> fv{1, 2};
@@ -64,6 +67,7 @@ namespace {
         g[1] = std::numeric_limits<double>::quiet_NaN();
         EXPECT_THROW((void)applyDirichlet(raw, ids, g), std::invalid_argument);
     }
+
     TEST_F(GpuAssembly, RejectsNoncanonicalGraphsAndNonfiniteInputs) {
         using I = assembly::Index;
         const std::vector<I> r{0, 2, 4}, c{1, 0, 0, 1}, duplicate{0, 0, 0, 1}, missing{1, 1};
@@ -89,6 +93,7 @@ namespace {
         Vector<double> one(1);
         EXPECT_THROW((void)buildSteadySystem(invalid, one), std::invalid_argument);
     }
+
     TEST_F(GpuAssembly, RejectsPatternMismatchWithSameNonzeroCount) {
         using I = assembly::Index;
         Matrix a(3, 3, std::vector<I>{0, 2, 4, 5}, std::vector<I>{0, 1, 0, 1, 2}, std::vector<double>(5, 1));
@@ -96,6 +101,7 @@ namespace {
         Vector<double> v{std::span<const double>(std::vector<double>{1, 1, 1})};
         EXPECT_THROW((void)buildBackwardEulerSystem(a, b, v, v, 1), std::invalid_argument);
     }
+
     TEST_F(GpuAssembly, ReportsScalingHistoryAndEliminationOverflow) {
         const double maximum = std::numeric_limits<double>::max();
         auto a = matrix(1, {maximum}), zero = matrix(1, {0});
@@ -111,6 +117,7 @@ namespace {
         EXPECT_THROW((void)applyDirichlet(raw, std::vector<std::uint64_t>{1}, two), std::overflow_error);
         EXPECT_EQ(dense(raw.matrix()), dense(cross));
     }
+
     TEST_F(GpuAssembly, TemperatureStateValidationIsIndependent) {
         std::vector<double> data{300, 301};
         Vector<double> t{std::span<const double>(data)};

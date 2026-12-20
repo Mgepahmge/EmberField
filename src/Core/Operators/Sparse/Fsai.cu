@@ -9,6 +9,7 @@
 
 namespace emberfield::operators::fsai {
     static_assert(maxRowEntries == kernels::fsai::maxWidth);
+
     namespace {
         unsigned grid(int rows, unsigned rowsPerBlock) {
             return std::min((static_cast<unsigned>(rows) + rowsPerBlock - 1) / rowsPerBlock, 65535u);

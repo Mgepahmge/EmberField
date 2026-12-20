@@ -13,6 +13,7 @@
 #include <Core/DataStructure/Scalar.cuh>
 #include <Core/DataStructure/Storage/CsrMatrix.cuh>
 #include <cmath>
+
 namespace emberfield::linalg {
     /*!
      * @brief 在主机逐行计算逆对角，并在矩阵设备上返回独立向量。

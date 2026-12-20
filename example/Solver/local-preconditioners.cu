@@ -12,15 +12,14 @@
 #include <iomanip>
 #include <iostream>
 #include <string>
+
 namespace {
     using namespace emberfield;
     using Clock = std::chrono::steady_clock;
 
-
     double milliseconds(Clock::time_point start) {
         return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
     }
-
 
     std::unique_ptr<Preconditioner<double>> make(const std::string& kind, std::size_t block) {
         if (kind == "identity") {
@@ -49,7 +48,6 @@ namespace {
         return std::make_unique<BlockSsor<double>>(std::move(o));
     }
 } // namespace
-
 
 int main(int argc, char** argv) {
     try {

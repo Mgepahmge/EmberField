@@ -13,6 +13,7 @@
 #include <memory>
 #include <span>
 #include <vector>
+
 namespace emberfield::thermal {
 
 

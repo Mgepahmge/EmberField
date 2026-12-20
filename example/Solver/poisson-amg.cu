@@ -1,7 +1,6 @@
 #include <Backend/Solver/Iterative/BiCgStab.cuh>
 #include <iostream>
 
-
 int main() {
     using namespace emberfield;
     constexpr int side = 16, n = side * side;
