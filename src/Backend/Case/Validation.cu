@@ -98,57 +98,11 @@ namespace emberfield::problem {
                 }
             }
 
-            /*!
-             * @brief 检查标量范围。
-             * @param[in] field 场。
-             * @param[in] path 路径。
-             * @param[in] range 0有限、1正、2非负。
-             * @param[in] temporal 是否允许瞬态时间表。
-             * @pre range为0至2。
-             * @note 无返回值。
-             * @code
-             * scalar(k,"/conductivity",1);
-             * @endcode
-             */
-            void scalar(const ScalarField& field, const std::string& path, int range = 0, bool temporal = false) {
-                try {
-                    validateScalarField(field);
-                }
-                catch (const std::invalid_argument& e) {
-                    error(std::holds_alternative<ConstantScalar>(field) ? "INVALID_VALUE" : "TIME_TABLE_INVALID", path,
-                          e.what());
-                    return;
-                }
+            void scalar(const ScalarField& field, const std::string& path, int range = 0, bool temporal = false,
+                        bool material = false) {
                 const auto check = [&](double value, const std::string& p) {
                     if (!std::isfinite(value) || (range == 1 && value <= 0) || (range == 2 && value < 0)) {
                         error("INVALID_VALUE", p, "字段必须有限并满足物理范围约束");
-                    }
-                };
-                if (const auto* table = std::get_if<TimeTableScalar>(&field)) {
-                    if (!temporal || definition_->analysis_.type_ != AnalysisType::Transient) {
-                        error("TIME_FIELD_UNSUPPORTED", path, "该字段或稳态分析不允许时间表");
-                    }
-                    if (!record(path, table->points_.size())) {
-                        return;
-                    }
-                    for (std::size_t i = 0; i < table->points_.size(); ++i) {
-                        check(table->points_[i][1], path + "/points/" + std::to_string(i) + "/value");
-                    }
-                    if (definition_->time_ && table->outside_ == TimeOutside::Error &&
-                        (table->points_.front()[0] > definition_->time_->start_ ||
-                         table->points_.back()[0] < definition_->time_->end_)) {
-                        error("TIME_TABLE_COVERAGE", path, "时间表必须覆盖整个运行区间或使用hold");
-                    }
-                }
-                else {
-                    check(evaluate(field), path);
-                }
-            }
-
-            void material(const MaterialField& field, const std::string& path) {
-                const auto check = [&](double value, const std::string& p) {
-                    if (!std::isfinite(value) || value <= 0) {
-                        error("INVALID_VALUE", p, "材料物性必须有限且严格为正");
                     }
                 };
                 if (const auto* value = std::get_if<ConstantScalar>(&field)) {
@@ -157,8 +111,15 @@ namespace emberfield::problem {
                 }
                 const auto* function = std::get_if<expression::PreparedFunction>(&field);
                 if (!function || function->definition().argument.empty()) {
-                    error("INVALID_MATERIAL_FUNCTION", path, "材料函数缺少已准备的定义");
+                    error("INVALID_SCALAR_FUNCTION", path, "表达式缺少已准备的定义");
                     return;
+                }
+                if (!material && !temporal) {
+                    error("INVALID_VALUE", path, "该字段必须使用直接给定的常量");
+                    return;
+                }
+                if (temporal && definition_->analysis_.type_ == AnalysisType::Steady && !function->constantValue()) {
+                    error("TIME_FIELD_UNSUPPORTED", path, "稳态工况必须为全域常量");
                 }
                 const auto& source = function->definition();
                 const auto& program = function->program();
@@ -317,7 +278,7 @@ namespace emberfield::problem {
             const auto p = "/materials/" + std::to_string(i);
             v.id(m.id_, p + "/id", materials);
             v.text(m.displayName_, p + "/displayName");
-            v.material(m.conductivity_, p + "/conductivity");
+            v.scalar(m.conductivity_, p + "/conductivity", 1, false, true);
             if (m.density_.has_value() != m.specificHeat_.has_value() || (m.density_ && m.volumetricHeatCapacity_)) {
                 v.error("INVALID_VALUE", p, "热容量两种表示互斥，密度与比热必须成对");
             }
@@ -325,10 +286,10 @@ namespace emberfield::problem {
                 v.scalar(*m.density_, p + "/density", 1);
             }
             if (m.specificHeat_) {
-                v.material(*m.specificHeat_, p + "/specificHeat");
+                v.scalar(*m.specificHeat_, p + "/specificHeat", 1, false, true);
             }
             if (m.volumetricHeatCapacity_) {
-                v.material(*m.volumetricHeatCapacity_, p + "/volumetricHeatCapacity");
+                v.scalar(*m.volumetricHeatCapacity_, p + "/volumetricHeatCapacity", 1, false, true);
             }
             if (m.density_ && m.specificHeat_) {
                 const auto* density = std::get_if<ConstantScalar>(&*m.density_);

@@ -67,6 +67,95 @@ def check_directory(directory, transient, vtk_enabled):
     return summary
 
 
+def check_continuous_boundaries(binary, cases, root, vtk_enabled):
+    base = json.loads((cases / "continuous-heating.json").read_text(encoding="utf-8"))
+    base["mesh"]["path"] = str((cases / "plate.msh").resolve())
+    base["sources"] = []
+    variations = [
+        ("temperature", "temperature", "300 + 20*sin(pi*t/2)"),
+        ("outwardFlux", "flux", "-200000*(1 + t^2)"),
+        ("convection", "coefficient", "100000*(1 + t^2)"),
+        ("convection", "ambientTemperature", "300 + 20*sin(pi*t/2)"),
+    ]
+
+    # Unit square split along the bottom-left to top-right diagonal.
+    # Assembled P1 mass is C_v*thickness/24 times this stencil. Stiffness
+    # is k*thickness/2 times the four-edge cycle Laplacian.
+    node_tags = (5000000001, 8, 42, 7)
+    mass = ((4, 1, 2, 1), (1, 2, 1, 0), (2, 1, 4, 1), (1, 0, 1, 2))
+    mass_scale = 3900000 * .01 / 24
+    stiffness_scale = 15 * .01 / 2
+    for kind, parameter, formula in variations:
+        definition = copy.deepcopy(base)
+        boundary = {
+            "id": "right", "kind": kind,
+            "region": {"kind": "physicalGroup", "dimension": 1, "tag": 22},
+        }
+        if kind == "convection":
+            boundary["coefficient"] = {"argument": "t", "default": "100000"}
+            boundary["ambientTemperature"] = {"argument": "t", "default": "285"}
+        boundary[parameter] = {"argument": "t", "default": formula}
+        definition["boundaries"] = [boundary]
+        name = f"continuous-{parameter}"
+        case = root / f"{name}.json"
+        case.write_text(json.dumps(definition), encoding="utf-8")
+        run([binary, case, "--output-root", root / "results", "--output", name], root)
+        directory = root / "results" / name
+        summary = check_directory(directory, True, vtk_enabled)
+        info = summary["input"]["timeEvaluation"]
+        assert info["eventCount"] == "0" and info["plannedStepCount"] == "4", parameter
+        effective = summary["input"]["effectiveCase"]["boundaries"][0][parameter]
+        assert effective == boundary[parameter], parameter
+        assert [frame["timeS"] for frame in summary["frames"]] == [0., .25, .5, .75, 1.], parameter
+
+        previous = [300.] * 4
+        max_residual = 0.
+        max_prescribed_error = 0.
+        for frame in summary["frames"]:
+            t = frame["timeS"]
+            tree = ET.parse(directory / frame["path"])
+            point_data = tree.find("./UnstructuredGrid/Piece/PointData")
+            tags = map(int, point_data.find("DataArray[@Name='sourceNodeTag']").text.split())
+            values = map(float, point_data.find("DataArray[@Name='temperature']").text.split())
+            by_tag = dict(zip(tags, values, strict=True))
+            assert set(by_tag) == set(node_tags), parameter
+            temperature = [by_tag[tag] for tag in node_tags]
+            if t == 0:
+                assert temperature == previous, parameter
+                continue
+
+            rate = [(value - old) / .25 for value, old in zip(temperature, previous, strict=True)]
+            residual = [
+                mass_scale * sum(weight * value for weight, value in zip(row, rate, strict=True))
+                + stiffness_scale * ((temperature[i] - temperature[i - 1])
+                                     + (temperature[i] - temperature[(i + 1) % 4]))
+                for i, row in enumerate(mass)
+            ]
+            ramp = 300 + 20 * math.sin(math.pi * t / 2)
+            if kind == "temperature":
+                max_prescribed_error = max(max_prescribed_error, *(abs(temperature[i] - ramp) for i in (1, 2)))
+                free_residual = [residual[i] for i in (0, 3)]
+            elif kind == "outwardFlux":
+                flux = -200000 * (1 + t*t)
+                for i in (1, 2):
+                    residual[i] += .01 * flux / 2
+                free_residual = residual
+            else:
+                h = 100000 * (1 + t*t) if parameter == "coefficient" else 100000
+                ambient = ramp if parameter == "ambientTemperature" else 285
+                for i, j in ((1, 2), (2, 1)):
+                    residual[i] += h * .01 / 6 * (2 * (temperature[i] - ambient) + temperature[j] - ambient)
+                free_residual = residual
+            max_residual = max(max_residual, *(abs(value) for value in free_residual))
+            previous = temperature
+
+        # The solver's relative tolerance is scaled by the full Kelvin history RHS.
+        assert max_residual < 2e-5, (parameter, max_residual)
+        assert max_prescribed_error < 1e-10, (parameter, max_prescribed_error)
+        print(f"{parameter}: max nodal balance residual {max_residual:.3g} W, "
+              f"max prescribed error {max_prescribed_error:.3g} K")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("executable", type=Path)
@@ -175,9 +264,8 @@ def main():
         temporal["boundaries"] = []
         temporal["time"]["maxSteps"] = 4
         temporal["sources"][0]["value"] = {
-            "kind": "timeTable", "interpolation": "linear",
-            "points": [{"time": 0, "value": 0}, {"time": .15, "value": 1170000},
-                       {"time": .25, "value": 1950000}]
+            "argument": "t", "intervals": [[0, .15]], "expressions": ["7800000*t"],
+            "default": "7800000*t"
         }
         temporal["output"].update({"encoding": "ascii", "includeInitial": True,
                                     "schedule": {"kind": "everySteps", "interval": 1}})
@@ -189,7 +277,7 @@ def main():
         info = time_summary["input"]["timeEvaluation"]
         assert info["eventCount"] == "1" and info["plannedStepCount"] == "4"
         assert info["sampling"] == "backwardEulerRightEndpoint"
-        assert time_summary["input"]["effectiveCase"]["sources"][0]["value"]["kind"] == "timeTable"
+        assert time_summary["input"]["effectiveCase"]["sources"][0]["value"]["default"] == "7800000*t"
         expected, previous_time = 300., 0.
         for frame in time_summary["frames"]:
             t = frame["timeS"]
@@ -199,6 +287,23 @@ def main():
             assert values is not None
             assert all(math.isclose(float(v), expected, abs_tol=1e-8) for v in values.text.split())
             previous_time = t
+        continuous = args.cases.resolve() / "continuous-heating.json"
+        run([binary, continuous, "--output-root", root / "results", "--output", "continuous"], root)
+        directory = root / "results/continuous"
+        summary = check_directory(directory, True, args.vtk)
+        assert summary["input"]["timeEvaluation"]["eventCount"] == "0"
+        expected = 300.
+        previous_time = 0.
+        assert [frame["timeS"] for frame in summary["frames"]] == [0., .25, .5, .75, 1.]
+        for frame in summary["frames"]:
+            t = frame["timeS"]
+            expected += (2 + math.sin(math.pi * t)) * (t - previous_time)
+            tree = ET.parse(directory / frame["path"])
+            values = tree.find("./UnstructuredGrid/Piece/PointData/DataArray[@Name='temperature']")
+            assert values is not None
+            assert all(math.isclose(float(v), expected, rel_tol=0, abs_tol=1e-8) for v in values.text.split())
+            previous_time = t
+        check_continuous_boundaries(binary, args.cases.resolve(), root, args.vtk)
         temporal["time"]["maxSteps"] = 3
         time_case.write_text(json.dumps(temporal), encoding="utf-8")
         rejection = run([binary, time_case, "--output-root", root / "results", "--output", "event-budget"],
@@ -207,9 +312,8 @@ def main():
         assert not (root / "results/event-budget").exists()
         temporal["time"]["maxSteps"] = 4
         temporal["boundaries"] = [{"id": "overflow", "region": {"kind": "physicalGroup", "dimension": 1, "tag": 22},
-            "kind": "convection", "coefficient": {"kind": "timeTable", "interpolation": "linear",
-                "points": [{"time": 0, "value": 0}, {"time": .25, "value": 1e308}]},
-            "ambientTemperature": {"kind": "constant", "value": 1e308}}]
+            "kind": "convection", "coefficient": {"argument": "t", "default": "1e308*(t/.25)"},
+            "ambientTemperature": {"argument": "t", "default": "1e308"}}]
         time_case.write_text(json.dumps(temporal), encoding="utf-8")
         run([binary, time_case, "--output-root", root / "results", "--output", "time-overflow"], root, expected=1)
         overflow = json.loads((root / "results/time-overflow/run-summary.json").read_text(encoding="utf-8"))

@@ -7,6 +7,7 @@
  */
 #include <Backend/Case/Conditions.cuh>
 #include <Core/Algorithms/Thermal/Conditions.cuh>
+#include <Core/Algorithms/Thermal/ScalarField.cuh>
 #include <Core/DataStructure/Instrumentation/NVTXProfiler.cuh>
 #include <cmath>
 #include <map>
@@ -72,8 +73,16 @@ namespace emberfield::problem {
             if (!prescribed) {
                 continue;
             }
-            const double value =
-                evaluate(prescribed->temperature_, data.definition_.time_ ? data.definition_.time_->start_ : 0);
+            double value;
+            try {
+                value = sampleTimeField(prescribed->temperature_,
+                                        data.definition_.time_ ? data.definition_.time_->start_ : 0, boundary.id_,
+                                        "temperature", true);
+            }
+            catch (const std::domain_error& error) {
+                detail::issue(diagnostics, "INVALID_BOUNDARY_SAMPLE", error.what(), boundary.id_);
+                return {};
+            }
             for (auto facet : selection.facets_) {
                 if (!unique.emplace(selection.definitionIndex_, facet).second) {
                     continue;
@@ -86,8 +95,8 @@ namespace emberfield::problem {
         }
         DirichletConstraints result;
         const bool consistent = algorithms::thermal::mergePrescribedTemperatures(
-            proposals, data.definition_, result.dofs_, result.temperatures_, result.sourceOffsets_,
-            result.sourceIndices_, [&](const auto& first, const auto& p) {
+            proposals, result.dofs_, result.temperatures_, result.sourceOffsets_, result.sourceIndices_,
+            [&](const auto& first, const auto& p) {
                 const auto& a = data.definition_.boundaries_[first.definition_].id_;
                 const auto& id = data.definition_.boundaries_[p.definition_].id_;
                 std::ostringstream text;

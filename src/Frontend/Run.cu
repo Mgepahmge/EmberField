@@ -295,46 +295,9 @@ namespace emberfield::problem {
             observer.onEvent({.kind_ = RunEventKind::Metadata, .summary_ = summary, .totalSteps_ = totalSteps});
             const auto stride = c.time_ ? std::max<std::size_t>(1, (totalSteps + 23) / 24) : 1;
             if (c.time_ && hasTimeDependentFields(c)) {
-                std::size_t linear = 0, previous = 0;
-                const auto count = [&](const ScalarField& f) {
-                    if (const auto* table = std::get_if<TimeTableScalar>(&f)) {
-                        if (table->interpolation_ == TimeInterpolation::Linear) {
-                            ++linear;
-                        }
-                        else {
-                            ++previous;
-                        }
-                    }
-                };
-                for (const auto& source : c.sources_) {
-                    count(source.value_);
-                }
-                for (const auto& boundary : c.boundaries_) {
-                    if (const auto* g = std::get_if<TemperatureBoundary>(&boundary.value_)) {
-                        count(g->temperature_);
-                    }
-                    else if (const auto* q = std::get_if<FluxBoundary>(&boundary.value_)) {
-                        count(q->flux_);
-                    }
-                    else {
-                        const auto& h = std::get<ConvectionBoundary>(boundary.value_);
-                        count(h.coefficient_);
-                        count(h.ambientTemperature_);
-                    }
-                }
-                {
-                    std::ostringstream text;
-                    text << "  时变条件     " << linear << " 线性 / " << previous << " 分段保持\n"
-                         << "  时间采样     步末右连续 / 时间表节点对齐 / " << totalSteps << " 实际步\n";
-                    message(text.str());
-                }
-                if (previous) {
-                    {
-                        std::ostringstream text;
-                        text << "  提示         跳变处仍存在时间离散误差；事件对齐不等于精确积分\n";
-                        message(text.str());
-                    }
-                }
+                std::ostringstream text;
+                text << "  时间采样     步末表达式求值 / 区间端点对齐 / " << totalSteps << " 实际步\n";
+                message(text.str());
             }
             std::size_t completedSteps = 0;
             // 候选经规定值投影和真实残差复核后才接受；历史状态保留至后处理完成。

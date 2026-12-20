@@ -51,30 +51,8 @@
 
 ## 标量值
 
-密度、体热源、边界参数和初始温度的常量写作 `{"kind": "constant", "value": 300}`，两个字段均必填。温度使用绝对温度 K，数值非负。体源和外向通量允许负值。
-
-瞬态体源、规定温度、外向通量、换热系数和环境温度也接受时间表。密度和初始温度只接受常量。
-
-| 时间表字段 | 要求与含义 |
-| --- | --- |
-| `kind` | 必填 `timeTable`。 |
-| `interpolation` | 必填。`linear` 在相邻点之间线性取值，至少两点。`previous` 保持上一节点的值，到达新节点时立即使用新值，至少一点。 |
-| `outside` | 默认 `error`，表须覆盖整个计算区间。`hold` 在表两侧延续首末值。 |
-| `points` | 必填数组，每项含数值 `time` 和 `value`。时间以绝对秒数表示，按严格递增顺序填写，值沿用父字段单位和范围。 |
-
-区间内的表节点成为时间步端点，重合时刻只计一次。各步按步末时刻取得源和边界值。输出步号及 `time.maxSteps` 以实际执行的步数为准。
-
-~~~json
-{
-  "kind": "timeTable",
-  "interpolation": "linear",
-  "outside": "error",
-  "points": [
-    {"time": 0, "value": 300},
-    {"time": 2, "value": 304}
-  ]
-}
-~~~
+密度和初始温度的常量写作 `{"kind": "constant", "value": 300}`，两个字段均必填。
+导热系数、质量比热、体积热容、体热源和边界参数使用下述表达式对象。
 
 ## 材料、体源与边界
 
@@ -88,9 +66,9 @@
 | `sources[]` | `id`、`region`、`kind`、`value` | 均必填。`kind` 为 `volumetric`。体源值为单位体积热功率 W/m³，重叠体源相加。 |
 | `boundaries[]` | `id`、`region`、`kind` | 均必填。同一列表内 ID 唯一，专有字段按类型填写。 |
 
-### 材料函数
+### 材料及工况表达式
 
-`conductivity`、`specificHeat` 和 `volumetricHeatCapacity` 使用表达式对象。形参代表局部绝对温度，单位 K，返回数值采用该材料字段的单位。常物性也使用这一格式，例如 `{"argument": "T", "default": "12 + 2 * 3"}` 表示常量 18。
+`conductivity`、`specificHeat` 和 `volumetricHeatCapacity` 使用表达式对象，形参表示局部绝对温度，单位 K。体热源 `value`、规定温度 `temperature`、外向热流 `flux`、换热系数 `coefficient` 和环境温度 `ambientTemperature` 使用同一结构，形参表示绝对物理时间，单位 s。返回数值采用对应字段的单位。常物性也使用这一格式，例如 `{"argument": "T", "default": "12 + 2 * 3"}` 表示常量 18。
 
 | 字段 | 类型 | 要求 |
 | --- | --- | --- |
@@ -112,6 +90,20 @@
 
 示例在 400 K 取 17，在右端点 500 K 使用默认公式取 15。加载时会解析并校验全部材料公式。无分段且默认公式可折叠为常量时，求解直接使用该数值。若活动材料在本次分析用到的参数包含分段或引用温度，算例仍可加载和写回，准备求解时会报告 `TEMPERATURE_DEPENDENT_MATERIAL_UNSUPPORTED`。稳态只按导热率分派，瞬态还检查实际使用的热容量。
 
+### 瞬态工况取样
+
+稳态工况使用无分段的可折叠常量。瞬态在起点取初值，此后在每个候选步的末时刻取样。
+落在运行区间内的有限分段端点参与时间步切分。相邻区间的公共端点采用后一段公式。
+区间空隙和区间外使用 `default`。连续公式可直接写在 `default` 中，此时不会额外插入事件。
+
+~~~json
+{"argument": "t", "default": "3900000 * (2 + sin(pi*t))"}
+~~~
+
+上例可作为体热源的 `value`。完整连续工况见 `example/cases/continuous-heating.json`。
+从旧时间表迁移时，可用分段的常数公式表达保持前值，用分段的一次式表达线性插值。
+需要在末节点切换到不同数值时，应通过相邻区间或 `default` 显式给出该值。
+
 ### 边界条件
 
 | 边界 `kind` | 必填专有字段 | 值与单位 |
@@ -120,7 +112,7 @@
 | `outwardFlux` | `flux` | 外向热流密度，W/m²。正值流出，负值流入。 |
 | `convection` | `coefficient`、`ambientTemperature` | 换热系数为非负 W/(m² K)，环境温度为非负 K。 |
 
-`boundaryPolicy.defaultBoundary` 仅接受 `adiabatic`，未指定的外侧默认绝热。`boundaryPolicy.naturalOverlap` 默认为 `error`，也可选 `add`，使同侧的通量和对流贡献可以叠加。同侧的规定温度与自然边界互斥。共享温度自由度上的规定温度必须在整个运行区间相容。
+`boundaryPolicy.defaultBoundary` 仅接受 `adiabatic`，未指定的外侧默认绝热。`boundaryPolicy.naturalOverlap` 默认为 `error`，也可选 `add`，使同侧的通量和对流贡献可以叠加。同侧的规定温度与自然边界互斥。共享温度自由度上的规定温度在同一次取样中必须一致。准备阶段校验起始值，瞬态在每个候选步末再次检查。
 
 ## 初态、时间与求解选项
 
@@ -207,11 +199,7 @@
       "id": "left",
       "kind": "temperature",
       "region": {"kind": "physicalGroup", "dimension": 1, "tag": 24},
-      "temperature": {
-        "kind": "timeTable",
-        "interpolation": "linear",
-        "points": [{"time": 0, "value": 300}, {"time": 2, "value": 304}]
-      }
+      "temperature": {"argument": "t", "default": "300 + 2*t"}
     }
   ],
   "initialState": {"defaultTemperature": {"kind": "constant", "value": 300}},
@@ -233,4 +221,4 @@
 }
 ~~~
 
-仓库还提供可直接读取的 `example/cases/steady.json`、`example/cases/transient.json` 和 `example/cases/time-varying.json`。运行方式见 [用户手册](user_guide.md)。
+仓库还提供可直接读取的 `example/cases/steady.json`、`example/cases/transient.json` 、`example/cases/time-varying.json` 和 `example/cases/continuous-heating.json`。运行方式见 [用户手册](user_guide.md)。

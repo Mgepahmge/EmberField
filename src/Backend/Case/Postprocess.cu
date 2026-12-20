@@ -102,7 +102,7 @@ namespace emberfield::problem {
         std::vector<std::size_t> boundaryDefinitions_; //!< 功率项定义行。
         std::vector<Resolved> monitors_; //!< 静态定位。
         double sourcePower_{}; //!< 体源积分总功率。
-        bool requiresTime_{}; //!< 物理定义含时间表，禁止省略快照。
+        bool requiresTime_{}; //!< 物理定义含时变表达式，禁止省略快照。
 
         /*!
          * @brief 校验快照并借用对应约束。
@@ -210,7 +210,7 @@ namespace emberfield::problem {
             const auto sourceRows = std::span<const std::size_t>(p.conditions()->sourceIndices())
                                         .subspan(sourceOffsets[row], sourceOffsets[row + 1] - sourceOffsets[row]);
             for (const auto index : sourceRows) {
-                s.requiresTime_ |= std::holds_alternative<TimeTableScalar>(def.sources_[index].value_);
+                s.requiresTime_ |= !scalarConstant(def.sources_[index].value_);
             }
             sample.source_ =
                 algorithms::thermal::sampleCellSource(def.sources_, sourceRows, def.time_ ? def.time_->start_ : 0);
@@ -257,12 +257,12 @@ namespace emberfield::problem {
             const auto table = fem::evaluateFacetIntegration(p.geometry(), term.facetIndex(), 2);
             const auto& boundary = def.boundaries_[term.definitionIndex()];
             if (const auto* flux = std::get_if<FluxBoundary>(&boundary.value_)) {
-                s.requiresTime_ |= std::holds_alternative<TimeTableScalar>(flux->flux_);
+                s.requiresTime_ |= !scalarConstant(flux->flux_);
             }
             else {
                 const auto& convection = std::get<ConvectionBoundary>(boundary.value_);
-                s.requiresTime_ |= std::holds_alternative<TimeTableScalar>(convection.coefficient_) ||
-                    std::holds_alternative<TimeTableScalar>(convection.ambientTemperature_);
+                s.requiresTime_ |=
+                    !scalarConstant(convection.coefficient_) || !scalarConstant(convection.ambientTemperature_);
             }
             const auto sample = algorithms::thermal::integrateBoundaryPowerSample(
                 term.globalDofs(), table.physicalWeights(), table.traceValues(), scale, boundary,
@@ -274,7 +274,7 @@ namespace emberfield::problem {
         }
         for (const auto& boundary : def.boundaries_) {
             if (const auto* g = std::get_if<TemperatureBoundary>(&boundary.value_)) {
-                s.requiresTime_ |= std::holds_alternative<TimeTableScalar>(g->temperature_);
+                s.requiresTime_ |= !scalarConstant(g->temperature_);
             }
         }
         std::vector<algorithms::fem::SimplexVertices> vertices;

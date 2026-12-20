@@ -73,8 +73,9 @@ namespace emberfield::algorithms::thermal {
      * @param[in] time 当前采样时刻。
      * @return 同一侧的固定样本、单位样本和物理测度。
      * @pre 迹自由度数为 2 或 3，迹值数量等于积分点数乘以迹自由度数。权重、迹值和尺度
-     * 来自同一侧，尺度为有限正值。边界是通量或对流，时刻在各用到的标量场求值域内。
-     * @throws std::out_of_range 时间表采用 Error 策略且时刻不在定义域内。
+     * 来自同一侧，尺度为有限正值。边界是通量或对流，取样时刻有限。
+     * @throws std::invalid_argument 取样时刻或直接给定的常量非有限。
+     * @throws std::domain_error 时间表达式求值失败。
      * @note 自由度、积分权和迹值只在调用期间借用。返回样本独立持有积分结果，有限性由评估和汇总阶段检查。
      *
      * @code{.cpp}
@@ -98,9 +99,9 @@ namespace emberfield::algorithms::thermal {
      * @param[in] sourceRows 当前单元关联的定义下标。
      * @param[in] time 求值时刻。
      * @return 当前单元的体源密度合计。
-     * @pre 关联下标均小于 sources.size()，时刻在各来源的求值域内。
-     * @throws std::out_of_range 时间表采用 Error 策略且时刻不在定义域内。
-     * @throws std::overflow_error 标量场插值结果非有限。
+     * @pre 关联下标均小于 sources.size()，取样时刻有限。
+     * @throws std::invalid_argument 需要求值的时刻或直接给定的常量非有限。
+     * @throws std::domain_error 时间表达式求值失败。
      */
     double sampleCellSource(std::span<const problem::VolumeSource> sources, std::span<const std::size_t> sourceRows,
                             double time);

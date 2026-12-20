@@ -772,7 +772,7 @@ namespace emberfield::io {
         info["eventCount"] = J(std::to_string(eventCount));
         info["plannedStepCount"] = J(std::to_string(plannedStepCount));
         s.log("INFO", "TIME_EVALUATION",
-              "步末右连续采样，时间表节点对齐；内部事件=" + std::to_string(eventCount) +
+              "步末右连续采样，表达式区间端点对齐；内部事件=" + std::to_string(eventCount) +
                   "，预计实际步数=" + std::to_string(plannedStepCount),
               {});
         s.commit();

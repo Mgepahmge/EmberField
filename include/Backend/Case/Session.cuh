@@ -97,7 +97,7 @@ namespace emberfield::problem {
      *
      * 稳态的一次候选使用空时间槽。瞬态 start_ 对应的初始状态来自已验证初温，可用 fields(includeFrame, true)
      * 在开始第一步前取得。每个瞬态候选在步末冻结物理参数。下一时间候选可以用 nextStep()
-     * 预览，时间表由游标管理。事件可能缩短实际跨度，组装与求解应使用同一个 TimeStep。
+     * 预览，表达式分段事件由游标管理。事件可能缩短实际跨度，组装与求解应使用同一个 TimeStep。
      *
      * 停止迭代时，调用方可以结束当前会话。迭代失败、残差复核失败或后处理抛出异常的候选都无法通过完整提交前置条件。组装模型和候选系统属于运行资源，fields()
      * 返回的场、监测及热平衡供上层保存或发布。热平衡的 warning 状态由调用方处理，提交契约检查的是残差和后处理是否完成。
@@ -171,6 +171,7 @@ namespace emberfield::problem {
          * @throws std::logic_error 已存在组装模型。
          * @throws CaseScheduleError 初始化瞬态时间游标失败。
          * @throws std::invalid_argument 组装选项或参数快照无效。
+         * @throws std::domain_error 瞬态起点的公式求值失败、工况值违反物理约束或规定温度冲突。
          * @throws std::length_error 组装预算不足。
          * @throws fem::EvaluationError 局部积分失败。
          * @throws CudaError 设备操作失败。
@@ -189,6 +190,7 @@ namespace emberfield::problem {
          * @retval true 已开始候选。
          * @retval false 稳态已提交或瞬态已到终点。
          * @throws std::logic_error 尚未组装或已有待提交候选。
+         * @throws std::domain_error 候选步末的公式求值失败、工况值违反物理约束或规定温度冲突。
          * @throws std::overflow_error 时间跨度或组装值不可表示。
          * @throws CudaError 候选组装设备操作失败。
          */

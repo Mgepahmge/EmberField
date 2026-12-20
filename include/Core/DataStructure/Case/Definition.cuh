@@ -95,26 +95,15 @@ namespace emberfield::problem {
      * 函数形参表示局部绝对温度，单位 K。返回值采用所在材料字段的单位。
      * 两种形式都可通过 materialConstant 查询全域常量。
      */
-    using MaterialField = std::variant<ConstantScalar, expression::PreparedFunction>;
+    using MaterialField = ScalarField; //!< 以绝对温度为形参的材料标量场。
 
     /*!
      * @brief 提取热材料的全域常量。
-     *
-     * @details 直接读取 ConstantScalar 的值，或查询已编译程序中零指令的默认公式。
-     * 查询不执行公式和区间查找。材料数值的有限性与正值范围由定义校验保证。
-     *
      * @param[in] field 内存常量或已编译的温度函数。
-     * @return 按值返回给定常量或无分段的折叠常量。存在分段、默认式仍需执行，
-     * 或变体当前没有有效成员时返回空。
+     * @return 按值返回给定常量或无分段的折叠常量，其余情况返回空。
      */
     [[nodiscard]] inline std::optional<double> materialConstant(const MaterialField& field) noexcept {
-        if (const auto* constant = std::get_if<ConstantScalar>(&field)) {
-            return constant->value_;
-        }
-        if (const auto* function = std::get_if<expression::PreparedFunction>(&field)) {
-            return function->constantValue();
-        }
-        return std::nullopt;
+        return scalarConstant(field);
     }
 
     /**
@@ -173,7 +162,9 @@ namespace emberfield::problem {
      * @struct emberfield::problem::VolumeSource
      * @brief 将有符号体功率密度施加到同维活动区域。
      *
-     * @details 正值向模型输入热量。多个源覆盖同一单元时累加，瞬态允许时间表。
+     * @details 正值向模型输入热量，负值表示移除热量。多个源覆盖同一单元时累加。
+     * 稳态体源须具有全域常量。瞬态体源的表达式形参为绝对物理时间，单位 s，
+     * 初始状态取起始时刻的样本，候选步使用步末取样所得的功率密度。
      */
     struct VolumeSource {
         std::string id_; //!< 源唯一id。
@@ -184,6 +175,9 @@ namespace emberfield::problem {
     /**
      * @struct emberfield::problem::TemperatureBoundary
      * @brief 保存以 K 为单位的规定绝对温度，瞬态允许时变。
+     *
+     * @details 稳态使用全域常量。瞬态在起点和各候选步末读取公式。
+     * 同一自由度来自多个边界时，各来源在本次取样的值须一致。每次取样须有限且非负。
      */
     struct TemperatureBoundary {
         ScalarField temperature_{ConstantScalar{0}}; //!< 绝对温度K，不小于0。
@@ -192,6 +186,9 @@ namespace emberfield::problem {
     /**
      * @struct emberfield::problem::FluxBoundary
      * @brief 保存有符号外向热流密度，正值表示流出活动域。
+     *
+     * @details 稳态使用全域常量，瞬态允许以绝对物理时间表示热流密度。
+     * 负值对应向活动域输入热量，零值对该侧的热量收支无贡献。
      */
     struct FluxBoundary {
         ScalarField flux_{ConstantScalar{0}}; //!< W/m²，有符号。
@@ -201,8 +198,9 @@ namespace emberfield::problem {
      * @struct emberfield::problem::ConvectionBoundary
      * @brief 保存对流换热系数与环境温度。
      *
-     * @details 外向功率密度为 h(T−T∞)。瞬态的两个字段各自可以是时间表，
-     * 在同一个物理时刻采样。零换热系数允许产生零贡献。
+     * @details 外向功率密度为 h(T−T∞)。瞬态的两个字段各自可以是时间表达式，
+     * 在同一个物理时刻采样。换热系数和环境绝对温度均须有限且非负，
+     * 两者乘积须可表示。零换热系数允许产生零贡献。稳态要求两个字段均具有全域常量。
      */
     struct ConvectionBoundary {
         ScalarField coefficient_{ConstantScalar{0}}; //!< 换热系数W/(m² K)，非负。
@@ -522,34 +520,33 @@ namespace emberfield::problem {
     };
 
     /*!
-     * @brief 判断体源或边界中是否使用时间表。
+     * @brief 判断体源或边界中是否存在需要按时刻求值的表达式。
      *
      * @details 按定义顺序检查体源、规定温度、外向通量，以及对流的换热系数和环境温度。
-     * 遇到任一 TimeTableScalar 就返回 true，即使各节点取值相同。规模随源及边界数线性增长。
+     * 遇到任一无法提取全域常量的字段就返回 true。规模随源及边界数线性增长。
      *
      * @param[in] definition 待检查的内存算例。
-     * @return 任一受检查字段采用时间表时为 true。
+     * @return 任一受检查字段需要按时刻求值时为 true。
      */
     inline bool hasTimeDependentFields(const CaseDefinition& definition) noexcept {
         for (const auto& source : definition.sources_) {
-            if (std::holds_alternative<TimeTableScalar>(source.value_)) {
+            if (!scalarConstant(source.value_)) {
                 return true;
             }
         }
         for (const auto& boundary : definition.boundaries_) {
             if (const auto* g = std::get_if<TemperatureBoundary>(&boundary.value_)) {
-                if (std::holds_alternative<TimeTableScalar>(g->temperature_)) {
+                if (!scalarConstant(g->temperature_)) {
                     return true;
                 }
             }
             else if (const auto* q = std::get_if<FluxBoundary>(&boundary.value_)) {
-                if (std::holds_alternative<TimeTableScalar>(q->flux_)) {
+                if (!scalarConstant(q->flux_)) {
                     return true;
                 }
             }
             else if (const auto* h = std::get_if<ConvectionBoundary>(&boundary.value_)) {
-                if (std::holds_alternative<TimeTableScalar>(h->coefficient_) ||
-                    std::holds_alternative<TimeTableScalar>(h->ambientTemperature_)) {
+                if (!scalarConstant(h->coefficient_) || !scalarConstant(h->ambientTemperature_)) {
                     return true;
                 }
             }

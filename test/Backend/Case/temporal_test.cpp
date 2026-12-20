@@ -3,7 +3,8 @@
 #include <Backend/Case/Postprocess.cuh>
 #include <Backend/Case/Temporal.cuh>
 #include <Backend/Solver/Iterative/Pcg.cuh>
-#include <Core/DataStructure/Case/ScalarField.cuh>
+#include <Core/Algorithms/Expression/Compile.cuh>
+#include <Core/Algorithms/Thermal/ScalarField.cuh>
 #include <Frontend/IO/Case/Case.cuh>
 #include <Frontend/IO/Case/Write.cuh>
 #include <cmath>
@@ -16,32 +17,23 @@
 #include "support/IntegrationFixture.cuh"
 using namespace emberfield::problem;
 
-TEST(TimeField, interpolationAndRightContinuousKnots) {
-    ScalarField linear = TimeTableScalar{{{0, 300}, {2, 400}, {4, 200}}, TimeInterpolation::Linear};
-    validateScalarField(linear);
-    EXPECT_DOUBLE_EQ(evaluate(linear, 1), 350);
-    EXPECT_DOUBLE_EQ(evaluate(linear, 2), 400);
-    EXPECT_THROW((void)evaluate(linear), std::invalid_argument);
-    EXPECT_THROW((void)evaluate(linear, -1), std::out_of_range);
-    auto previous = std::get<TimeTableScalar>(linear);
-    previous.interpolation_ = TimeInterpolation::Previous;
-    previous.outside_ = TimeOutside::Hold;
-    EXPECT_DOUBLE_EQ(evaluate(previous, std::nextafter(2.0, 0.0)), 300);
-    EXPECT_DOUBLE_EQ(evaluate(previous, 2), 400);
-    EXPECT_DOUBLE_EQ(evaluate(previous, -1), 300);
-    EXPECT_DOUBLE_EQ(evaluate(previous, 9), 200);
-}
-
-TEST(TimeField, rejectsInvalidTablesAndFiniteTime) {
-    EXPECT_THROW(validateScalarField(TimeTableScalar{}), std::invalid_argument);
-    EXPECT_THROW(validateScalarField(TimeTableScalar{{{0, 1}, {0, 2}}}), std::invalid_argument);
-    EXPECT_THROW(validateScalarField(TimeTableScalar{{{1, 1}, {0, 2}}}), std::invalid_argument);
-    EXPECT_THROW((void)evaluate(ConstantScalar{3}, std::numeric_limits<double>::infinity()), std::invalid_argument);
-    EXPECT_THROW(validateScalarField(ConstantScalar{std::numeric_limits<double>::quiet_NaN()}), std::invalid_argument);
-}
-
 namespace {
     using namespace emberfield;
+
+    expression::PreparedFunction timeFunction(std::string fallback,
+                                              std::vector<expression::OwnedSegmentDefinition> segments = {}) {
+        return expression::compileFunction({"t", std::move(fallback), std::move(segments)});
+    }
+
+    TEST(TimeField, UsesHalfOpenIntervalsAndDefault) {
+        const ScalarField field = timeFunction("300 + 50*t", {{2, 4, "400"}});
+        EXPECT_DOUBLE_EQ(evaluate(field, 1), 350);
+        EXPECT_DOUBLE_EQ(evaluate(field, 2), 400);
+        EXPECT_DOUBLE_EQ(evaluate(field, 4), 500);
+        EXPECT_THROW((void)evaluate(field), std::invalid_argument);
+        EXPECT_THROW((void)evaluate(field, std::numeric_limits<double>::infinity()), std::invalid_argument);
+    }
+
     using namespace assemblyfixture;
 
     io::CaseDocument timeCase() {
@@ -49,14 +41,12 @@ namespace {
         c.mesh_.path_ = std::filesystem::absolute("/tmp/plate.msh");
         casefixture::makeTransient(c);
         c.time_ = TimeOptions{0, 2, .75, 100};
-        std::get<TemperatureBoundary>(c.boundaries_[0].value_).temperature_ = TimeTableScalar{{{0, 300}, {2, 320}}};
-        c.sources_ = {{"q", casefixture::group(2, 11),
-                       TimeTableScalar{{{0, 10}, {.5, 20}, {2, 30}}, TimeInterpolation::Previous}}};
-        c.boundaries_.push_back({"flux", casefixture::group(1, 21), FluxBoundary{TimeTableScalar{{{0, 1}, {2, 3}}}}});
+        std::get<TemperatureBoundary>(c.boundaries_[0].value_).temperature_ = timeFunction("300 + 10*t");
+        c.sources_ = {{"q", casefixture::group(2, 11), timeFunction("30", {{0, .5, "10"}, {.5, 2, "20"}})}};
+        c.boundaries_.push_back({"flux", casefixture::group(1, 21), FluxBoundary{timeFunction("1 + t")}});
         c.boundaries_.push_back(
             {"convection", casefixture::group(1, 22),
-             ConvectionBoundary{TimeTableScalar{{{0, 2}, {1, 4}, {2, 4}}, TimeInterpolation::Previous},
-                                TimeTableScalar{{{0, 300}, {2, 340}}}}});
+             ConvectionBoundary{timeFunction("2", {{1, 2, "4"}, {2, 3, "4"}}), timeFunction("300 + 20*t")}});
         return c;
     }
 
@@ -95,7 +85,8 @@ namespace {
             }
         }
         // 参考模型只用于积分；保持独立初态与规定温度相容。
-        c.initialState_->defaultTemperature_ = std::get<TemperatureBoundary>(c.boundaries_[0].value_).temperature_;
+        c.initialState_->defaultTemperature_ =
+            ConstantScalar{evaluate(std::get<TemperatureBoundary>(c.boundaries_[0].value_).temperature_)};
         return c;
     }
 
@@ -104,23 +95,20 @@ namespace {
         std::istringstream input(io::serializeCase(c));
         auto r = io::readCase(input, std::filesystem::absolute("/tmp"), "time.json");
         ASSERT_TRUE(r.definition_);
-        EXPECT_EQ(std::get<TimeTableScalar>(r.definition_->sources_[0].value_).points_,
-                  std::get<TimeTableScalar>(c.sources_[0].value_).points_);
+        EXPECT_EQ(std::get<expression::PreparedFunction>(r.definition_->sources_[0].value_).program().events,
+                  std::get<expression::PreparedFunction>(c.sources_[0].value_).program().events);
         EXPECT_DOUBLE_EQ(evaluate(r.definition_->sources_[0].value_, .5), 20);
         auto invalid = c;
         invalid.analysis_.type_ = AnalysisType::Steady;
         EXPECT_TRUE(validateCase(invalid).hasErrors());
         invalid = c;
         invalid.materials_[0].volumetricHeatCapacity_.reset();
-        invalid.materials_[0].density_ = TimeTableScalar{{{0, 1}, {2, 2}}};
+        invalid.materials_[0].density_ = timeFunction("1 + t");
         invalid.materials_[0].specificHeat_ = ConstantScalar{1};
         EXPECT_TRUE(validateCase(invalid).hasErrors());
         invalid = c;
-        std::get<TimeTableScalar>(invalid.sources_[0].value_).points_.back()[0] = 1;
-        EXPECT_TRUE(casefixture::hasCode(validateCase(invalid), "TIME_TABLE_COVERAGE"));
-        invalid = c;
-        std::get<TimeTableScalar>(std::get<ConvectionBoundary>(invalid.boundaries_.back().value_).coefficient_)
-            .points_[1][1] = -1;
+        std::get<ConvectionBoundary>(invalid.boundaries_.back().value_).coefficient_ =
+            timeFunction("2", {{1, 2, "-1"}});
         EXPECT_TRUE(validateCase(invalid).hasErrors());
         for (
             const std::string replacement :
@@ -128,7 +116,7 @@ namespace {
              R"({"kind":"timeTable","interpolation":"linear","points":[{"time":0,"value":1},{"time":0,"value":2}]})",
              R"({"kind":"timeTable","interpolation":"previous","outside":"linear","points":[{"time":0,"value":1}]})"}) {
             auto text = io::serializeCase(c);
-            const auto start = text.find("\"conductivity\"");
+            const auto start = text.find("\"value\"", text.find("\"sources\""));
             const auto open = text.find('{', start), close = text.find('}', open);
             text.replace(open, close - open + 1, replacement);
             std::istringstream stream(text);
@@ -139,16 +127,9 @@ namespace {
     TEST(TimeField, RejectsDirichletCurvesThatOnlyAgreeInitially) {
         auto c = timeCase();
         c.boundaries_.push_back({"top", casefixture::group(1, 23), TemperatureBoundary{ConstantScalar{300}}});
-        auto bound = casefixture::bind(c);
-        if (bound.bound_) {
-            auto space = buildTemperatureSpace(*bound.bound_);
-            auto p = prepareThermalCase(bound.bound_, space.space_);
-            EXPECT_FALSE(p.ok());
-            EXPECT_TRUE(casefixture::hasCode(p.diagnostics(), "DIRICHLET_CONFLICT"));
-        }
-        else {
-            EXPECT_TRUE(bound.diagnostics_.hasErrors());
-        }
+        auto plan = buildThermalEvolutionPlan(prepareTime(c));
+        EXPECT_NO_THROW((void)evaluateThermalState(plan, 0));
+        EXPECT_THROW((void)evaluateThermalState(plan, .5), std::domain_error);
     }
 
     TEST(TimeField, CursorPreservesNominalGridAndCountsInsertedEvents) {
@@ -172,7 +153,7 @@ namespace {
         auto c = timeCase();
         c.boundaries_.clear();
         c.time_ = TimeOptions{-2, 0, .75, 5};
-        c.sources_[0].value_ = TimeTableScalar{{{-1.5, 10}, {-1, 20}}, TimeInterpolation::Previous, TimeOutside::Hold};
+        c.sources_[0].value_ = timeFunction("20", {{-2, -1.5, "10"}, {-1.5, -1, "10"}});
         auto plan = buildThermalEvolutionPlan(prepareTime(c));
         ThermalTimeCursor cursor(plan);
         std::vector<double> ends;
@@ -286,10 +267,10 @@ namespace {
         c.boundaries_.clear();
         c.naturalOverlap_ = NaturalOverlap::Add;
         c.output_.energy_.enabled_ = true;
-        c.boundaries_.push_back({"flux", casefixture::group(2, 21), FluxBoundary{TimeTableScalar{{{0, 1}, {2, 3}}}}});
+        c.boundaries_.push_back({"flux", casefixture::group(2, 21), FluxBoundary{timeFunction("1 + t")}});
         c.boundaries_.push_back(
             {"a", casefixture::group(2, 21),
-             ConvectionBoundary{TimeTableScalar{{{0, 0}, {1, 4}, {2, 0}}}, TimeTableScalar{{{0, 300}, {2, 340}}}}});
+             ConvectionBoundary{timeFunction("4*(2-t)", {{0, 1, "4*t"}}), timeFunction("300 + 20*t")}});
         c.boundaries_.push_back(
             {"b", casefixture::group(2, 21), ConvectionBoundary{ConstantScalar{2}, ConstantScalar{280}}});
         auto prepared = prepareTime(c, data);
@@ -344,7 +325,7 @@ namespace {
         auto c = timeCase();
         c.boundaries_.clear();
         c.time_ = TimeOptions{0, 2, .75, 100};
-        c.sources_[0].value_ = TimeTableScalar{{{0, 0}, {.5, 3900000}, {2, 15600000}}};
+        c.sources_[0].value_ = timeFunction("7800000*t", {{0, .5, "7800000*t"}});
         c.output_.energy_.enabled_ = true;
         auto prepared = prepareTime(c);
         auto plan = buildThermalEvolutionPlan(prepared);
@@ -388,7 +369,7 @@ namespace {
         c.output_.energy_.enabled_ = true;
         for (int tag = 21; tag <= 24; ++tag) {
             c.boundaries_.push_back({"side" + std::to_string(tag), casefixture::group(1, tag),
-                                     TemperatureBoundary{TimeTableScalar{{{0, 300}, {2, 320}}}}});
+                                     TemperatureBoundary{timeFunction("300 + 10*t")}});
         }
         auto prepared = prepareTime(c);
         auto plan = buildThermalEvolutionPlan(prepared);
@@ -417,7 +398,7 @@ namespace {
         auto c = timeCase();
         c.boundaries_.clear();
         c.time_ = TimeOptions{0, 2, 1, 100};
-        c.sources_[0].value_ = TimeTableScalar{{{0, 0}, {1, 3900000}, {2, 0}}, TimeInterpolation::Previous};
+        c.sources_[0].value_ = timeFunction("0", {{1, 2, "3900000"}});
         const auto solve = [&](const CaseDefinition& definition) {
             auto prepared = prepareTime(definition);
             auto plan = buildThermalEvolutionPlan(prepared);
@@ -442,7 +423,7 @@ namespace {
             return host(temperature.values())[0];
         };
         EXPECT_NEAR(solve(c), 301, 1e-9);
-        c.sources_[0].value_ = TimeTableScalar{{{0, 0}, {2, 15600000}}};
+        c.sources_[0].value_ = timeFunction("7800000*t");
         const auto coarse = solve(c);
         c.time_->step_ = .5;
         const auto fine = solve(c);
@@ -452,15 +433,11 @@ namespace {
     }
 } // namespace
 
-TEST(TimeField, extremeInterpolationAndWholeCurveEquality) {
-    const double m = std::numeric_limits<double>::max();
-    ScalarField f = TimeTableScalar{{{-m, -m}, {m, m}}};
-    EXPECT_DOUBLE_EQ(evaluate(f, 0), 0);
-    ScalarField a = TimeTableScalar{{{0, 300}, {2, 400}}};
-    ScalarField b = TimeTableScalar{{{0, 300}, {1, 350}, {2, 400}}};
-    EXPECT_TRUE(equivalentFields(a, b, 0, 2));
-    ScalarField c = TimeTableScalar{{{0, 300}, {1, 300}, {2, 400}}};
-    EXPECT_FALSE(equivalentFields(a, c, 0, 2));
+TEST(TimeField, RejectsInvalidContinuousSamplesAtRuntime) {
+    const ScalarField temperature = timeFunction("300 - 400*t");
+    EXPECT_DOUBLE_EQ(sampleTimeField(temperature, 0, "left", "temperature", true), 300);
+    EXPECT_THROW((void)sampleTimeField(temperature, 1, "left", "temperature", true), std::domain_error);
+    EXPECT_THROW((void)sampleTimeField(timeFunction("1/(1-t)"), 1, "body", "value"), std::domain_error);
 }
 
 TEST_F(GpuAssembly, CachedStepSystemTracksEventsHChangesAndSourceIdentity) {

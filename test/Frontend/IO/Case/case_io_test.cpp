@@ -20,11 +20,11 @@ namespace {
             "domain":{"kind":"physicalGroup","dimension":2,"tag":9007199254740993}},
           "materials":[{"id":"solid","displayName":"钢","conductivity":{"argument": "T", "default": "15"}}],
           "materialAssignments":[{"id":"all","region":{"kind":"physicalGroup","dimension":2,"name":"body"},"material":"solid"}],
-          "sources":[{"id":"heating","region":{"kind":"physicalGroup","dimension":2,"tag":11},"kind":"volumetric","value":{"kind":"constant","value":100000}}],
+          "sources":[{"id":"heating","region":{"kind":"physicalGroup","dimension":2,"tag":11},"kind":"volumetric","value":{"argument":"t","default":"100000"}}],
           "boundaries":[
-            {"id":"cold","region":{"kind":"physicalGroup","dimension":1,"tag":24},"kind":"temperature","temperature":{"kind":"constant","value":300}},
-            {"id":"cool","region":{"kind":"physicalGroup","dimension":1,"tag":22},"kind":"convection","coefficient":{"kind":"constant","value":20},"ambientTemperature":{"kind":"constant","value":293.15}},
-            {"id":"flux","region":{"kind":"physicalGroup","dimension":1,"tag":23},"kind":"outwardFlux","flux":{"kind":"constant","value":-10}}
+            {"id":"cold","region":{"kind":"physicalGroup","dimension":1,"tag":24},"kind":"temperature","temperature":{"argument":"t","default":"300"}},
+            {"id":"cool","region":{"kind":"physicalGroup","dimension":1,"tag":22},"kind":"convection","coefficient":{"argument":"t","default":"20"},"ambientTemperature":{"argument":"t","default":"293.15"}},
+            {"id":"flux","region":{"kind":"physicalGroup","dimension":1,"tag":23},"kind":"outwardFlux","flux":{"argument":"t","default":"-10"}}
           ],
           "boundaryPolicy":{"defaultBoundary":"adiabatic","naturalOverlap":"error"},
           "discretization":{"family":"lagrangeContinuous","order":1,"quadrature":"auto"},
@@ -220,13 +220,14 @@ namespace {
     }
 
     TEST(CaseIO, EnforcesVersionAndExplicitUnsupportedCapabilities) {
-        for (const auto& patch :
-             std::vector<std::pair<std::string, std::string>>{{"\"schemaVersion\":1", "\"schemaVersion\":2"},
-                                                              {"\"planar2d\"", "\"axisymmetric2d\""},
-                                                              {"\"kind\":\"constant\"", "\"kind\":\"timeTable\""},
-                                                              {"\"kind\":\"identity\"", "\"kind\":\"amg\""},
-                                                              {"\"vtu\"", "\"csv\""},
-                                                              {"\"auto\"", "\"onePoint\""}}) {
+        for (const auto& patch : std::vector<std::pair<std::string, std::string>>{
+                 {"\"schemaVersion\":1", "\"schemaVersion\":2"},
+                 {"\"planar2d\"", "\"axisymmetric2d\""},
+                 {"\"temperature\":{\"argument\":\"t\",\"default\":\"300\"}",
+                  "\"temperature\":{\"kind\":\"constant\",\"value\":300}"},
+                 {"\"kind\":\"identity\"", "\"kind\":\"amg\""},
+                 {"\"vtu\"", "\"csv\""},
+                 {"\"auto\"", "\"onePoint\""}}) {
             auto text = steady();
             replace(text, patch.first, patch.second);
             auto r = parse(text);

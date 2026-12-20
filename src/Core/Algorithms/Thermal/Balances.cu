@@ -1,4 +1,5 @@
 #include <Core/Algorithms/Thermal/Balances.cuh>
+#include <Core/Algorithms/Thermal/ScalarField.cuh>
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>

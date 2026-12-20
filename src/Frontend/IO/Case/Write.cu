@@ -47,29 +47,16 @@ namespace emberfield::io {
          * auto j=scalar(s);
          * @endcode
          */
-        J scalar(const ScalarField& s) {
-            if (std::holds_alternative<ConstantScalar>(s)) {
-                return J(O{{"kind", J("constant")}, {"value", J(evaluate(s))}});
-            }
-            const auto& t = std::get<TimeTableScalar>(s);
-            picojson::array points;
-            for (const auto& p : t.points_) {
-                points.emplace_back(O{{"time", J(p[0])}, {"value", J(p[1])}});
-            }
-            return J(O{{"kind", J("timeTable")},
-                       {"interpolation", J(t.interpolation_ == TimeInterpolation::Linear ? "linear" : "previous")},
-                       {"outside", J(t.outside_ == TimeOutside::Error ? "error" : "hold")},
-                       {"points", J(points)}});
-        }
+        J scalar(const ScalarField& s) { return J(O{{"kind", J("constant")}, {"value", J(evaluate(s))}}); }
 
-        J materialFunction(const MaterialField& field) {
+        J scalarFunction(const ScalarField& field, const char* argument) {
             if (const auto* constant = std::get_if<ConstantScalar>(&field)) {
                 char digits[64];
                 const auto [end, error] = std::to_chars(digits, digits + sizeof(digits), constant->value_);
                 if (error != std::errc{}) {
                     throw std::logic_error("无法将材料常量序列化为表达式");
                 }
-                return J(O{{"argument", J("T")}, {"default", J(std::string(digits, end))}});
+                return J(O{{"argument", J(argument)}, {"default", J(std::string(digits, end))}});
             }
             const auto& definition = std::get<expression::PreparedFunction>(field).definition();
             O object{{"argument", J(definition.argument)}, {"default", J(definition.fallback)}};
@@ -147,15 +134,15 @@ namespace emberfield::io {
         for (const auto& m : c.materials_) {
             O o{{"id", J(m.id_)},
                 {"displayName", J(m.displayName_)},
-                {"conductivity", materialFunction(m.conductivity_)}};
+                {"conductivity", scalarFunction(m.conductivity_, "T")}};
             if (m.density_) {
                 o["density"] = scalar(*m.density_);
             }
             if (m.specificHeat_) {
-                o["specificHeat"] = materialFunction(*m.specificHeat_);
+                o["specificHeat"] = scalarFunction(*m.specificHeat_, "T");
             }
             if (m.volumetricHeatCapacity_) {
-                o["volumetricHeatCapacity"] = materialFunction(*m.volumetricHeatCapacity_);
+                o["volumetricHeatCapacity"] = scalarFunction(*m.volumetricHeatCapacity_, "T");
             }
             materials.emplace_back(o);
         }
@@ -166,23 +153,23 @@ namespace emberfield::io {
             sources.emplace_back(O{{"id", J(s.id_)},
                                    {"kind", J("volumetric")},
                                    {"region", region(s.region_)},
-                                   {"value", scalar(s.value_)}});
+                                   {"value", scalarFunction(s.value_, "t")}});
         }
         for (const auto& b : c.boundaries_) {
             O o{{"id", J(b.id_)}, {"region", region(b.region_)}};
             if (const auto* t = std::get_if<TemperatureBoundary>(&b.value_)) {
                 o["kind"] = J("temperature");
-                o["temperature"] = scalar(t->temperature_);
+                o["temperature"] = scalarFunction(t->temperature_, "t");
             }
             else if (const auto* f = std::get_if<FluxBoundary>(&b.value_)) {
                 o["kind"] = J("outwardFlux");
-                o["flux"] = scalar(f->flux_);
+                o["flux"] = scalarFunction(f->flux_, "t");
             }
             else {
                 const auto& h = std::get<ConvectionBoundary>(b.value_);
                 o["kind"] = J("convection");
-                o["coefficient"] = scalar(h.coefficient_);
-                o["ambientTemperature"] = scalar(h.ambientTemperature_);
+                o["coefficient"] = scalarFunction(h.coefficient_, "t");
+                o["ambientTemperature"] = scalarFunction(h.ambientTemperature_, "t");
             }
             boundaries.emplace_back(o);
         }

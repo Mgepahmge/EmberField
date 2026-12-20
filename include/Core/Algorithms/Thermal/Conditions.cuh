@@ -35,11 +35,12 @@ namespace emberfield::algorithms::thermal {
      * @brief 归并活动空间的规定温度候选并检查来源场等价。
      *
      * @details
-     * 先按全局自由度、边界定义编号、母单元引用及局部侧编号排序。每个连续自由度组以第一项为参考，追加唯一自由度和参考温度。逐项取得规定温度标量场，使用
-     * equivalentFields 在瞬态起止区间或稳态零时刻进行比较，发现冲突时调用 conflict 并继续。
+     * 先按全局自由度、边界定义编号、母单元引用及局部侧编号排序。每个连续自由度组以第一项
+     * 为参考，追加唯一自由度和参考温度，再比较同一准备时刻的数值。发现冲突时调用 conflict
+     * 并继续。瞬态步末使用保留的来源逐时刻检查。
      *
      * 来源编号随组内顺序去重后追加至 sourceIndices，每组结束追加当前索引总长度到 sourceOffsets。排序成本 O(P log
-     * P)，另有各场的比较成本。返回 false 时仍可能形成完整的候选关联，但温度值不能视为一致；调用者负责后续发布判断。
+     * P)，随后线性扫描提案。返回 false 时仍可能形成完整的候选关联，调用者应依据返回值决定是否发布。
      *
      * @par 候选的来源身份
      * 同一活动自由度可能由于共享边、共享面或边界定义重叠而出现多个候选。
@@ -49,10 +50,8 @@ namespace emberfield::algorithms::thermal {
      *
      * @par 逐组验证与输出
      * 1. 找出当前连续组的结束位置，以排序后首项作为参考并追加 dof_ 和 value_。
-     * 2. 从 definition 中读取参考场及当前候选对应的 TemperatureBoundary 字段。
-     *    若定义含 time_，比较整个起止区间。稳态则比较 0 s。
-     *    equivalentFields 检查双方定义节点形成的联合分段，并兼顾保持前值曲线的左极限。
-     *    因此初始值相同而后续曲线不同的两个来源仍会被报告为冲突。
+     * 2. 直接比较参考提案与当前提案的 value_。初始值一致的多个来源可建立同一约束，
+     *    各自的定义索引保留下来，以供后续快照核对步末的实际值。
      * 3. 每发现一次不等价就将 consistent置为 false 并调用 conflict(first,p)，
      *    后续候选仍继续检查，回调可以利用双方的母元侧身份记录诊断。
      * 4. 当前组内沿定义编号去重，追加唯一来源至 sourceIndices。
@@ -67,7 +66,6 @@ namespace emberfield::algorithms::thermal {
      *
      * @tparam Conflict 接收同一自由度两个候选的冲突处理类型。
      * @param[in,out] proposals 将按自由度和边界来源重新排序的候选表。
-     * @param[in] definition 保存规定温度场和时间窗口的定义。
      * @param[in,out] dofs 追加的有序唯一自由度。
      * @param[in,out] temperatures 与自由度对齐的 K 值。
      * @param[in,out] sourceOffsets 追加的分段边界，空结果起始处应已有 0。
@@ -86,7 +84,7 @@ namespace emberfield::algorithms::thermal {
      *     // 利用 first 和 other 的来源身份记录诊断。
      * };
      * const bool valid =
-     *     mergePrescribedTemperatures(proposals, definition, dofs, values, offsets, sources, onConflict);
+     *     mergePrescribedTemperatures(proposals, dofs, values, offsets, sources, onConflict);
      * if (valid) {
      *     // dofs 和 values 可用于建立本阶段的约束布局，offsets 和 sources 保留运行期关联。
      * }
@@ -94,11 +92,9 @@ namespace emberfield::algorithms::thermal {
      */
     template <class Conflict>
         requires std::invocable<Conflict&, const PrescribedTemperature&, const PrescribedTemperature&>
-    bool mergePrescribedTemperatures(std::span<PrescribedTemperature> proposals,
-                                     const problem::CaseDefinition& definition, std::vector<std::uint64_t>& dofs,
+    bool mergePrescribedTemperatures(std::span<PrescribedTemperature> proposals, std::vector<std::uint64_t>& dofs,
                                      std::vector<double>& temperatures, std::vector<std::size_t>& sourceOffsets,
                                      std::vector<std::size_t>& sourceIndices, Conflict conflict) {
-        using problem::TemperatureBoundary;
         bool consistent = true;
         std::sort(proposals.begin(), proposals.end(),
                   [](const PrescribedTemperature& a, const PrescribedTemperature& b) {
@@ -116,12 +112,7 @@ namespace emberfield::algorithms::thermal {
             std::optional<std::size_t> last;
             for (auto i = begin; i < end; ++i) {
                 const auto& p = proposals[i];
-                const auto& firstField =
-                    std::get<TemperatureBoundary>(definition.boundaries_[first.definition_].value_).temperature_;
-                const auto& otherField =
-                    std::get<TemperatureBoundary>(definition.boundaries_[p.definition_].value_).temperature_;
-                if (!equivalentFields(firstField, otherField, definition.time_ ? definition.time_->start_ : 0,
-                                      definition.time_ ? definition.time_->end_ : 0)) {
+                if (first.value_ != p.value_) {
                     consistent = false;
                     conflict(first, p);
                 }

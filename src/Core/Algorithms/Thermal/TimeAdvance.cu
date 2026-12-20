@@ -5,6 +5,7 @@
  *
  * @details 按计算步骤组织操作，并显式接收输入与可写工作区。
  */
+#include <Core/Algorithms/Thermal/ScalarField.cuh>
 #include <Core/Algorithms/Thermal/TimeAdvance.cuh>
 #include <algorithm>
 #include <cmath>
@@ -29,10 +30,10 @@ namespace emberfield::algorithms::thermal {
 
     void collectTimeEvents(const problem::CaseDefinition& def, const TimeOptions& time, std::vector<double>& events) {
         const auto appendEvents = [&](const problem::ScalarField& field) {
-            if (const auto* table = std::get_if<problem::TimeTableScalar>(&field)) {
-                for (const auto& point : table->points_) {
-                    if (point[0] >= time.start_ && point[0] <= time.end_) {
-                        events.push_back(point[0]);
+            if (const auto* function = std::get_if<expression::PreparedFunction>(&field)) {
+                for (const double point : function->program().events) {
+                    if (point >= time.start_ && point <= time.end_) {
+                        events.push_back(point);
                     }
                 }
             }
@@ -115,7 +116,8 @@ namespace emberfield::algorithms::thermal {
         using problem::TemperatureBoundary;
         sources.resize(def.sources_.size());
         for (std::size_t i = 0; i < sources.size(); ++i) {
-            sources[i] = evaluate(def.sources_[i].value_, time);
+            const auto& source = def.sources_[i];
+            sources[i] = sampleTimeField(source.value_, time, source.id_, "value");
         }
         primary.assign(def.boundaries_.size(), 0);
         ambient.assign(def.boundaries_.size(), 0);
@@ -123,15 +125,15 @@ namespace emberfield::algorithms::thermal {
         for (std::size_t i = 0; i < def.boundaries_.size(); ++i) {
             const auto& boundary = def.boundaries_[i];
             if (const auto* g = std::get_if<TemperatureBoundary>(&boundary.value_)) {
-                prescribed[i] = evaluate(g->temperature_, time);
+                prescribed[i] = sampleTimeField(g->temperature_, time, boundary.id_, "temperature", true);
             }
             else if (const auto* q = std::get_if<FluxBoundary>(&boundary.value_)) {
-                primary[i] = evaluate(q->flux_, time);
+                primary[i] = sampleTimeField(q->flux_, time, boundary.id_, "flux");
             }
             else {
                 const auto& h = std::get<ConvectionBoundary>(boundary.value_);
-                primary[i] = evaluate(h.coefficient_, time);
-                ambient[i] = evaluate(h.ambientTemperature_, time);
+                primary[i] = sampleTimeField(h.coefficient_, time, boundary.id_, "coefficient", true);
+                ambient[i] = sampleTimeField(h.ambientTemperature_, time, boundary.id_, "ambientTemperature", true);
                 if (!std::isfinite(primary[i] * ambient[i])) {
                     throw std::overflow_error("对流h*T∞溢出: " + boundary.id_);
                 }

@@ -739,7 +739,7 @@ namespace emberfield::io {
                 }
             }
 
-            expression::PreparedFunction materialFunction(const Json& value, const std::string& path) {
+            expression::PreparedFunction scalarFunction(const Json& value, const std::string& path) {
                 object(value, path, {"argument", "intervals", "expressions", "default"});
                 expression::FunctionDefinition definition;
                 definition.argument = text(required(value, "argument", path), path + "/argument");
@@ -750,7 +750,7 @@ namespace emberfield::io {
                 const auto& formulas =
                     has(value, "expressions") ? array(value.get("expressions"), path + "/expressions") : empty;
                 if (intervals.size() != formulas.size()) {
-                    fail("INVALID_MATERIAL_FUNCTION", path + "/expressions", "公式数量必须与区间数量一致");
+                    fail("INVALID_SCALAR_FUNCTION", path + "/expressions", "公式数量必须与区间数量一致");
                 }
                 const auto endpoint = [&](const Json& item, const std::string& p, bool left, bool outer) {
                     if (!item.is<std::string>()) {
@@ -761,7 +761,7 @@ namespace emberfield::io {
                         const double infinity = std::numeric_limits<double>::infinity();
                         return left ? -infinity : infinity;
                     }
-                    fail("INVALID_MATERIAL_FUNCTION", p, "仅首段左端和末段右端可分别使用 -inf 和 +inf");
+                    fail("INVALID_SCALAR_FUNCTION", p, "仅首段左端和末段右端可分别使用 -inf 和 +inf");
                 };
                 definition.segments.reserve(intervals.size());
                 for (std::size_t i = 0; i < intervals.size(); ++i) {
@@ -769,7 +769,7 @@ namespace emberfield::io {
                     const auto p = path + "/intervals/" + index;
                     const auto& interval = array(intervals[i], p);
                     if (interval.size() != 2) {
-                        fail("INVALID_MATERIAL_FUNCTION", p, "区间必须有且只有两个端点");
+                        fail("INVALID_SCALAR_FUNCTION", p, "区间必须有且只有两个端点");
                     }
                     definition.segments.push_back({endpoint(interval[0], p + "/0", true, i == 0),
                                                    endpoint(interval[1], p + "/1", false, i + 1 == intervals.size()),
@@ -779,66 +779,17 @@ namespace emberfield::io {
                     return expression::compileFunction(std::move(definition));
                 }
                 catch (const std::invalid_argument& error) {
-                    fail("INVALID_MATERIAL_FUNCTION", path, error.what());
+                    fail("INVALID_SCALAR_FUNCTION", path, error.what());
                 }
                 catch (const std::domain_error& error) {
-                    fail("INVALID_MATERIAL_FUNCTION", path + "/default", error.what());
+                    fail("INVALID_SCALAR_FUNCTION", path + "/default", error.what());
                 }
             }
 
-            /*!
-             * @brief 解码常量场。
-             * @param[in] v 节点。
-             * @param[in] p 路径。
-             * @pre 无。
-             * @return 独立场值；非法抛InputFailure。
-             * @code
-             * auto f=field(v,p);
-             * @endcode
-             */
-            ScalarField field(const Json& v, const std::string& p) {
-                const auto kind = text(required(v, "kind", p), p + "/kind");
-                if (kind == "constant") {
-                    object(v, p, {"kind", "value"});
-                    return ConstantScalar{number(required(v, "value", p), p + "/value")};
-                }
-                if (kind != "timeTable") {
-                    fail("UNSUPPORTED_CAPABILITY", p + "/kind", "场类型必须为constant或timeTable");
-                }
-                object(v, p, {"kind", "interpolation", "outside", "points"});
-                TimeTableScalar result;
-                const auto interpolation = text(required(v, "interpolation", p), p + "/interpolation");
-                if (interpolation != "linear" && interpolation != "previous") {
-                    fail("TIME_TABLE_INVALID", p + "/interpolation", "插值必须为linear或previous");
-                }
-                result.interpolation_ =
-                    interpolation == "linear" ? TimeInterpolation::Linear : TimeInterpolation::Previous;
-                if (has(v, "outside")) {
-                    const auto outside = text(v.get("outside"), p + "/outside");
-                    if (outside != "error" && outside != "hold") {
-                        fail("TIME_TABLE_INVALID", p + "/outside", "区间外策略必须为error或hold");
-                    }
-                    result.outside_ = outside == "error" ? TimeOutside::Error : TimeOutside::Hold;
-                }
-                const auto& points = array(required(v, "points", p), p + "/points");
-                for (std::size_t i = 0; i < points.size(); ++i) {
-                    const auto path = p + "/points/" + std::to_string(i);
-                    object(points[i], path, {"time", "value"});
-                    const double time = number(required(points[i], "time", path), path + "/time");
-                    const double value = number(required(points[i], "value", path), path + "/value");
-                    if (!std::isfinite(time) || !std::isfinite(value) ||
-                        (!result.points_.empty() && time <= result.points_.back()[0])) {
-                        fail("TIME_TABLE_INVALID", path, "节点必须有限且时间严格递增");
-                    }
-                    result.points_.push_back({time, value});
-                }
-                try {
-                    validateScalarField(result);
-                }
-                catch (const std::invalid_argument& e) {
-                    fail("TIME_TABLE_INVALID", p, e.what());
-                }
-                return result;
+            ConstantScalar constantField(const Json& value, const std::string& path) {
+                object(value, path, {"kind", "value"});
+                literal(required(value, "kind", path), path + "/kind", "constant");
+                return {number(required(value, "value", path), path + "/value")};
             }
 
             /*!
@@ -960,16 +911,16 @@ namespace emberfield::io {
                 if (has(m, "displayName")) {
                     value.displayName_ = text(m.get("displayName"), p + "/displayName");
                 }
-                value.conductivity_ = materialFunction(required(m, "conductivity", p), p + "/conductivity");
+                value.conductivity_ = scalarFunction(required(m, "conductivity", p), p + "/conductivity");
                 if (has(m, "density")) {
-                    value.density_ = field(m.get("density"), p + "/density");
+                    value.density_ = constantField(m.get("density"), p + "/density");
                 }
                 if (has(m, "specificHeat")) {
-                    value.specificHeat_ = materialFunction(m.get("specificHeat"), p + "/specificHeat");
+                    value.specificHeat_ = scalarFunction(m.get("specificHeat"), p + "/specificHeat");
                 }
                 if (has(m, "volumetricHeatCapacity")) {
                     value.volumetricHeatCapacity_ =
-                        materialFunction(m.get("volumetricHeatCapacity"), p + "/volumetricHeatCapacity");
+                        scalarFunction(m.get("volumetricHeatCapacity"), p + "/volumetricHeatCapacity");
                 }
                 c.materials_.push_back(std::move(value));
             }
@@ -991,7 +942,7 @@ namespace emberfield::io {
                     literal(required(v, "kind", p), p + "/kind", "volumetric");
                     c.sources_.push_back({text(required(v, "id", p), p + "/id"),
                                           region(required(v, "region", p), p + "/region"),
-                                          field(required(v, "value", p), p + "/value")});
+                                          scalarFunction(required(v, "value", p), p + "/value")});
                 }
             }
             if (has(root, "boundaries")) {
@@ -1008,17 +959,18 @@ namespace emberfield::io {
                     const auto kind = text(required(v, "kind", p), p + "/kind");
                     if (kind == "temperature") {
                         object(v, p, {"id", "region", "kind", "temperature"});
-                        b.value_ = TemperatureBoundary{field(required(v, "temperature", p), p + "/temperature")};
+                        b.value_ =
+                            TemperatureBoundary{scalarFunction(required(v, "temperature", p), p + "/temperature")};
                     }
                     else if (kind == "outwardFlux") {
                         object(v, p, {"id", "region", "kind", "flux"});
-                        b.value_ = FluxBoundary{field(required(v, "flux", p), p + "/flux")};
+                        b.value_ = FluxBoundary{scalarFunction(required(v, "flux", p), p + "/flux")};
                     }
                     else if (kind == "convection") {
                         object(v, p, {"id", "region", "kind", "coefficient", "ambientTemperature"});
-                        b.value_ =
-                            ConvectionBoundary{field(required(v, "coefficient", p), p + "/coefficient"),
-                                               field(required(v, "ambientTemperature", p), p + "/ambientTemperature")};
+                        b.value_ = ConvectionBoundary{
+                            scalarFunction(required(v, "coefficient", p), p + "/coefficient"),
+                            scalarFunction(required(v, "ambientTemperature", p), p + "/ambientTemperature")};
                     }
                     else {
                         fail("UNSUPPORTED_CAPABILITY", p + "/kind", "不支持的边界类型");
@@ -1047,7 +999,8 @@ namespace emberfield::io {
                 const std::string p = "/initialState";
                 object(v, p, {"defaultTemperature", "overrides"});
                 InitialState state;
-                state.defaultTemperature_ = field(required(v, "defaultTemperature", p), p + "/defaultTemperature");
+                state.defaultTemperature_ =
+                    constantField(required(v, "defaultTemperature", p), p + "/defaultTemperature");
                 if (has(v, "overrides")) {
                     const auto& items = array(v.get("overrides"), p + "/overrides");
                     for (std::size_t i = 0; i < items.size(); ++i) {
@@ -1056,7 +1009,7 @@ namespace emberfield::io {
                         object(o, q, {"id", "region", "temperature"});
                         state.overrides_.push_back({text(required(o, "id", q), q + "/id"),
                                                     region(required(o, "region", q), q + "/region"),
-                                                    field(required(o, "temperature", q), q + "/temperature")});
+                                                    constantField(required(o, "temperature", q), q + "/temperature")});
                     }
                 }
                 c.initialState_ = std::move(state);

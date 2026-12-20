@@ -42,10 +42,7 @@
         "tag": 11
       },
       "kind": "volumetric",
-      "value": {
-        "kind": "constant",
-        "value": 100000
-      }
+      "value": {"argument": "t", "default": "100000"}
     }
   ],
   "boundaries": [
@@ -57,10 +54,7 @@
         "tag": 24
       },
       "kind": "temperature",
-      "temperature": {
-        "kind": "constant",
-        "value": 300
-      }
+      "temperature": {"argument": "t", "default": "300"}
     },
     {
       "id": "right",
@@ -70,14 +64,8 @@
         "tag": 22
       },
       "kind": "convection",
-      "coefficient": {
-        "kind": "constant",
-        "value": 20
-      },
-      "ambientTemperature": {
-        "kind": "constant",
-        "value": 293.15
-      }
+      "coefficient": {"argument": "t", "default": "20"},
+      "ambientTemperature": {"argument": "t", "default": "293.15"}
     },
     {
       "id": "top",
@@ -87,10 +75,7 @@
         "tag": 23
       },
       "kind": "outwardFlux",
-      "flux": {
-        "kind": "constant",
-        "value": -10
-      }
+      "flux": {"argument": "t", "default": "-10"}
     }
   ],
   "boundaryPolicy": {

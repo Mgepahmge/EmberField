@@ -41,6 +41,10 @@ def integer(text):
     return value
 
 
+def constantFunction(value, argument="t"):
+    return {"argument": argument, "default": format(value, ".17g")}
+
+
 def constant(value):
     """构造EmberField常量标量字段。"""
     return {"kind": "constant", "value": value}
@@ -177,15 +181,16 @@ def writeBundle(model, output, sourceFormat, sourceName):
     for i, (name, members) in enumerate(model.assignments.items(), 1):
         materialId = f"material-{i}"
         materials.append({"id": materialId, "displayName": name,
-                          **{k: constant(v) if k == "density" else {"argument": "T", "default": format(v, ".17g")}
+                          **{k: constant(v) if k == "density" else constantFunction(v, "T")
                              for k, v in model.materials[name].items()}})
         assignments.append({"id": f"assignment-{i}", "material": materialId,
                             "region": group(model.dimension, members, f"material-{i}")})
     for i, (members, value) in enumerate(model.sources, 1):
         sources.append({"id": f"source-{i}", "region": group(model.dimension, members, f"source-{i}"),
-                        "kind": "volumetric", "value": constant(value)})
+                        "kind": "volumetric", "value": constantFunction(value)})
     for i, (faces, condition) in enumerate(model.boundaries, 1):
-        boundaries.append({"id": f"boundary-{i}", "region": group(model.dimension-1, faces, f"boundary-{i}"), **condition})
+        boundaries.append({"id": f"boundary-{i}", "region": group(model.dimension-1, faces, f"boundary-{i}"), **{key: constantFunction(value["value"]) if key != "kind" else value
+                             for key, value in condition.items()}})
     definition = {"schemaVersion": 1, "name": sourceName,
                   "mesh": {"path": "mesh.msh", "format": "msh", "coordinateScale": 1},
                   "analysis": {"type": "transient" if model.time else "steady",

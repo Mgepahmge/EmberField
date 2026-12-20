@@ -23,9 +23,9 @@ namespace emberfield::problem {
      * @brief 共享热符号计划及有序、去重的时间事件。
      *
      * @details
-     * 由瞬态准备对象构造，保留活动行和边界关联对应的组装映射。事件来自分析区间内的源及边界时间表节点。各快照、游标和数值上下文共享计划身份，各自拥有取样结果、调度位置或缓存。改变原算例时应构建新计划。
+     * 由瞬态准备对象构造，保留活动行和边界关联对应的组装映射。事件来自分析区间内的源及边界表达式的有限分段端点。各快照、游标和数值上下文共享计划身份，各自拥有取样结果、调度位置或缓存。改变原算例时应构建新计划。
      *
-     * 事件来源含规定温度、热流、传热系数、环境温度及体源的时间表节点。包含端点的去重序列可供查询，游标从严格晚于起点的首个事件开始使用。
+     * 事件来源含规定温度、热流、传热系数、环境温度及体源的表达式分段端点。包含端点的去重序列可供查询，游标从严格晚于起点的首个事件开始使用。
      *
      * @par 使用示例
      *
@@ -56,7 +56,7 @@ namespace emberfield::problem {
         friend std::shared_ptr<const ThermalEvolutionPlan>
         buildThermalEvolutionPlan(std::shared_ptr<const PreparedThermalCase> prepared, ThermalAssemblyOptions options);
         std::shared_ptr<const ThermalAssemblyPlan> assemblyPlan_; //!< 全部固定离散关联。
-        std::vector<double> events_; //!< 闭区间内时间表节点。
+        std::vector<double> events_; //!< 闭区间内的表达式断点。
     };
 
     /*!
@@ -147,9 +147,8 @@ namespace emberfield::problem {
      * @param[in] time 求值时刻，单位 s。
      * @return 对应计划与时刻的主机快照。
      * @throws std::invalid_argument 计划为空、时刻非法或标量定义无效。
-     * @throws std::out_of_range 时间表拒绝所需时刻。
-     * @throws std::domain_error 同一受约束自由度的温度值冲突。
-     * @throws std::overflow_error 插值或相关参数乘积不可表示。
+     * @throws std::domain_error 表达式求值失败、工况违反非负约束，或同一受约束自由度的温度值冲突。
+     * @throws std::overflow_error 换热系数与环境温度的乘积非有限。
      */
     EvaluatedThermalState evaluateThermalState(std::shared_ptr<const ThermalEvolutionPlan> plan, double time);
 
